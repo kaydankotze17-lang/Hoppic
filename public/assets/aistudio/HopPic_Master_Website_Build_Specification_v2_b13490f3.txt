@@ -1,0 +1,1033 @@
+HOPPIC — MASTER WEBSITE BUILD SPECIFICATION Version 2.0 — Consolidated
+product, design, technical and launch blueprint Prepared: 12 December
+2026 Status: PLANNING DOCUMENT — NOT AN IMPLEMENTED PRODUCT
+
+============================================================ 0. BUILD
+INSTRUCTIONS — READ THIS FIRST
+============================================================
+
+You are building HopPic, an original short-form video social platform.
+Treat this document as the source of truth for product scope, design,
+architecture, security, and launch sequencing.
+
+Do not silently omit requirements. Do not claim a feature is implemented
+unless it has actually been coded, deployed, and tested. Keep a clear
+status for every feature: - APPROVED / PLANNED: accepted product
+requirement, not yet built. - PROPOSED: an idea that still needs a
+decision. - IN DEVELOPMENT: code is actively being written. -
+IMPLEMENTED: code exists. - TESTED: verified against documented test
+cases. - RELEASED: deployed to the intended users.
+
+Before coding: 1. Read the entire specification. 2. Produce a concise
+implementation plan and identify technical conflicts, costs, provider
+limits, and any missing credentials. 3. Create a maintainable project
+structure and a README. 4. Build the smallest secure vertical slice
+first: authentication, profile, creator-only access gate, upload
+workflow, native playback, and admin controls. 5. Do not build every
+advanced feature in one untestable code dump. 6. Do not use fake
+buttons. Every visible control must work or be clearly labelled as a
+disabled/coming-soon feature. 7. Do not fabricate users, views, likes,
+comments, events, online status, storage amounts, or analytics in
+production. Mock data is permitted only in an explicitly labelled demo.
+8. Never put secrets in frontend code, GitHub, screenshots, logs, URLs,
+or client-side environment variables. 9. Explain the purpose of every
+important file, module, function, database table, policy, and
+environment variable in beginner-friendly comments and documentation.
+10. Generate complete files when handing code to the owner. Avoid
+unexplained diffs. Include exact Android-friendly setup steps where
+possible.
+
+The owner is a beginner developer and primarily uses an Android phone
+with Termux, Acode, ZArchiver, and GitHub. Avoid requiring Android
+Studio or a desktop-only workflow for routine editing. Some deployment,
+security testing, video processing, and native-app work may require a
+qualified developer with a computer. Clearly identify those tasks
+instead of pretending an Android phone can comfortably do everything.
+
+============================================================ 1. PRODUCT
+IDENTITY ============================================================
+
+Product: HopPic Product direction: HopPic Flow Slogan: “Your world. One
+swipe away.” Product type: Short-form video social platform with creator
+communities. Brand: Original HopPic identity. Do not copy another
+platform’s branding, logos, proprietary UI assets, or protected visual
+identity.
+
+Founder identity: - The founder account is the account registered to:
+kaydankotze17@gmail.com - This email is the intended founder identity
+and must receive the initial Founder role after secure account
+verification. - Do NOT hardcode this email as a public frontend
+condition or trust a user-editable email field. - Implement founder
+bootstrap on the server using a private environment variable such as
+HOPPIC_FOUNDER_EMAIL. - During initial setup, compare the authenticated,
+verified account email server-side against the configured founder email
+and assign the immutable Founder role once. - Require verified email and
+strong authentication before enabling founder privileges. - Prevent
+users from promoting themselves, changing their own role, or editing the
+founder allowlist. - Do not expose founder-only controls to other
+staff. - Founder role changes and sensitive founder actions must be
+audited. - Provide a secure recovery and ownership-transfer procedure
+requiring strong identity verification and documented approval. Never
+rely on a frontend role flag. - Never use the founder email as a
+password, API key, or authentication token. - The founder’s email
+address must not be displayed publicly by default.
+
+Core principles: - Mobile-first, fast, accessible, privacy-conscious. -
+Full-screen native-feeling video playback. - Creators retain ownership
+of their work. - HopPic receives only a limited licence needed to host,
+process, display, and distribute content according to the terms users
+accept. - Human-led moderation with appropriate safety tooling. -
+Transparent controls, appeals, and privacy settings. - Build for a
+responsible creator beta before opening a public viewer feed.
+
+============================================================ 2. PRODUCT
+ROADMAP AND RELEASE ORDER
+============================================================
+
+Phase 0 — Readiness: - Consolidate this specification. - Validate stack,
+pricing, provider terms, and storage/video costs. - Create GitHub
+repository and deployment accounts. - Configure secrets securely. -
+Create database schema and threat model. - Set up development, staging,
+and production environments.
+
+Phase 1 — Foundations: - Responsive mobile-first website. - Forest theme
+and reusable design system. - Authentication and verified email. -
+Account profiles and security settings. - Database, row-level security,
+server-side permissions. - Founder bootstrap and staff access model. -
+Creator approval and invite-only beta access. - Basic report, block, and
+support controls. - Audit logs, rate limits, backups, privacy and
+retention basics.
+
+Phase 2 — Creator-only website beta: - Only approved creators can access
+creator upload/publishing tools. - Account/profile editing. - Upload
+videos, drafts, captions, hashtags, thumbnails and sound metadata. -
+Simple mobile-friendly editor: trim clips, add permitted audio/sounds,
+add text overlays. - Creator dashboard and basic analytics. - Video
+management: edit metadata, delete, unpublish, visibility controls. -
+Feedback and bug-reporting. - Admin creator approvals and beta
+controls. - Test uploads, processing, playback, mobile data use,
+profiles, accessibility, and performance. - Do not launch a public
+viewer feed before the creator beta is tested.
+
+Phase 3 — Private social features: - Following, likes, comments,
+replies, notifications. - Discovery and recommendation foundations. -
+Saved videos and collections. - Creator profiles and public video pages.
+
+Phase 4 — Selected viewer beta: - Full-screen vertical feed. - For You
+and Following tabs. - Search and Discover. - Sharing, saving, reporting,
+blocking. - Public groups and group previews. - Controlled viewer cohort
+and safety monitoring.
+
+Phase 5 — Community: - Group system, roles, permissions, channels,
+events, Hype, invites, group progression. - Messaging and private group
+chats. - Bot Developer Platform.
+
+Phase 6 — Advanced safety and trust: - Expanded moderation tooling,
+appeals, transparency reporting. - Independent security assessment and
+remediation. - Mature privacy workflows and incident response. - E2EE
+implementation only using established independently reviewed protocols.
+
+Phase 7 — Expansion: - Android app, then iOS app. - More advanced
+creator tools. - Themes and customisation. - Bot ecosystem expansion. -
+Monetisation only after the product and legal requirements are ready.
+
+Payment target: - Payments are postponed until a target of 100,000
+concurrent users (CCU) has been reached and the business, legal,
+moderation, support, and infrastructure readiness have been reviewed. -
+100K CCU is a planning target, not a promise or automatic payment launch
+trigger. - Do not add payment collection to the initial beta. -
+Financial accounts and contracts must be handled with appropriate
+adult/guardian involvement because the founder is a minor. Never
+misrepresent age.
+
+============================================================ 3. BRAND,
+VISUAL SYSTEM AND ACCESSIBILITY
+============================================================
+
+Default app theme: FOREST. Suggested palette: - Main background:
+#101411 - Surface: #202920 - Secondary surface: #263329 - Lime accent:
+#B8F36B or #C4F47A - Primary text: #F4F7F2 - Secondary text: muted
+grey-green Use lime as an accent, not on every element. Keep the UI
+premium, clean, readable, and restrained.
+
+Themes: - Midnight, Ember, Halloween, Winter/Christmas, anime-inspired
+and community-created themes may be added later. - Vice City-inspired
+optional theme may use a Miami/nightlife colour direction, but must not
+imply official affiliation with GTA, Rockstar, or another brand. - Build
+a theme engine so themes can change colours, typography, app icon,
+profile decorations, animations, loading screens and artwork. - Respect
+contrast, reduced-motion, and accessibility settings.
+
+Typography Studio: - Use properly licensed fonts. - App-wide font
+selection, font sizes, spacing, weights, heading/body pairing, theme
+fonts, previews and sensible fallbacks. - Profile name and bio styling
+may be independently customised. - Basic readability remains free;
+advanced packs may be considered later.
+
+Accessibility: - Keyboard and screen-reader support. - Clear focus
+states. - Adequate contrast and touch targets. - Captions/subtitles
+support where available. - Reduced motion setting. - Do not rely on
+colour alone to communicate status. - Responsive layouts for small
+Android screens and larger displays.
+
+============================================================ 4. MAIN
+NAVIGATION AND VIDEO FEED
+============================================================
+
+Five primary tabs: 1. Home 2. Friends 3. Upload (+) 4. Inbox 5. Profile
+
+Home contains: - Full-screen vertical video feed. - For You and
+Following feed tabs. - Search and Discover entry points. -
+Recommendations and topic discovery.
+
+NON-NEGOTIABLE VIDEO PLAYER LAYOUT: - The video footage itself occupies
+the full screen. - Do not place a large panel, card, banner, logo,
+title, placeholder, or decorative element in the centre of the video. -
+Centre of the screen is video footage only. - Top edge: small HopPic
+logo and feed tabs. - Right edge: lightweight action rail for like,
+comments, repost, share, save. - Bottom-left: creator name, caption,
+hashtags, sound information. - Bottom edge: transparent navigation
+bar. - Controls may use subtle translucent backgrounds for
+readability. - Do not obscure the subject or make the player look like a
+dashboard. - On narrow screens, controls must remain reachable and not
+overlap essential video content more than necessary.
+
+Feed behaviour: - Swipe vertically between videos. - Preserve playback
+context when opening comments or creator details. - Following feed shows
+followed creators. - For You feed uses relevance, freshness, user
+controls, safety and quality signals. - Do not make engagement bait or
+watch-time the only ranking objective. - Give users controls to tune
+recommendations and clear recommendation history. - Do not show
+sensitive or age-inappropriate content to ineligible users.
+
+Playback and loading: - Display the first available frame as soon as
+possible. - Show a subtle loading indicator while buffering. - Do not
+show a fake progress bar before playback starts. - During mid-playback
+buffering, freeze the last rendered frame and resume cleanly. - Preload
+a limited number of nearby videos based on device/network conditions. -
+Avoid uncontrolled background downloads. - Respect data-saver and
+low-storage settings. - Handle offline, unsupported codec, deleted
+video, unavailable source and processing failures with useful recovery
+states. - Never leave a blank screen or retry forever. - Give the user a
+clear Try Again or Next Video option.
+
+Interactions: - Like/unlike. - Comments and threaded replies. - Comment
+likes. - Repost with original attribution; repost is not a re-upload. -
+Share inside HopPic or through Android share sheet. - Save to private
+collections. - Follow creator. - Favourite sound and use sound only when
+permitted. - Report video/comment/user. - Creator pinning of comments,
+with a proposed maximum of three pinned picks. - Creator controls for
+comments, downloads and reuse. - Creator analytics. - No fabricated
+counters or engagement.
+
+Comments: - Screen name: Conversation. - Tabs: Top, Newest, Creator
+Picks. - Compact, readable comment list. - Creator Picks pin
+indicator. - Threaded replies and comment likes. - Image attachments
+supported. - NO GIF uploads, GIF search, or GIF comments. - Video
+attachments are not approved as a comment feature. - Keyword filters,
+comment controls, reporting, blocking and deletion. - Creator controls
+for who can comment. - Do not expose deleted/private content to
+unauthorised users.
+
+============================================================ 5. CREATOR
+PROFILES AND CREATOR BETA
+============================================================
+
+Creator profile: - Custom banner upload. - Banner text, typography,
+placement, colours, gradients, patterns, graphics and optional
+animation. - Large creator identity text supported. - Profile avatar,
+display name, username, bio, follower/following/like counts. - Follow
+and Message actions. - Featured/pinned video. - Video grid/list. -
+Profile themes and decorations. - Creator Theme Studio with preview,
+profile colours/fonts, banner layouts, decorations, unlocked rewards and
+restore default.
+
+Follower milestone rewards: The following thresholds are proposals, not
+final contractual promises: - 100 followers: first profile decoration. -
+500: second banner style. - 1,000: exclusive creator theme. - 5,000:
+animated profile effects. - 10,000: premium creator theme. - 50,000:
+exclusive banner collection. - 100,000: legendary creator theme.
+Thresholds must be configurable and fair. Do not make follower count a
+safety or moderation privilege.
+
+Creator-only beta: - Approved creators only. - Uploads, drafts,
+captions, hashtags, publish/unpublish. - Video processing status and
+upload progress. - Basic analytics with clear definitions. -
+Feedback/bug reports. - Creator approval and revocation tools. - Test on
+real Android devices and low-bandwidth connections. - Do not expose
+public feed access before the selected viewer beta phase.
+
+Simple editor: - Mobile-friendly trimming. - Add permitted
+audio/sounds. - Text overlays. - Preview before upload. - Avoid building
+a complex browser-based desktop editor as the initial experience. - A
+native mobile app may later provide more capable editing.
+
+============================================================ 6. INBOX,
+DIRECT MESSAGES AND ENCRYPTION
+============================================================
+
+Inbox: - Activity summary at top, optional and removable in settings. -
+Compact conversation list, unread indicators, square avatars. - Search,
+compose, Requests and Activity tabs. - Dedicated official Trust & Safety
+card. - Trust & Safety system account cannot be impersonated, replied
+to, reacted to, called, blocked or deleted by users. - Five main app
+tabs remain unchanged.
+
+Direct messages: - Text and emoji. - Image/video attachments and
+previews. - Voice messages. - Replies to specific messages. -
+Reactions. - Edit and delete. - Typing indicators and read receipts,
+configurable. - Message search. - Message requests. -
+Block/report/privacy controls. - Optional calls, not a dominant
+feature. - Disappearing messages remain a proposed future feature, not a
+committed launch requirement.
+
+E2EE: - Personal DMs and private group DMs should use an established,
+independently reviewed protocol. - Unique per-device keys, forward
+secrecy, secure key storage, device verification and new-device
+alerts. - Encrypted attachments. - Safe multi-device key management and
+account recovery. - No staff backdoor. - No plaintext message content or
+keys in analytics. - Reported messages reveal only the messages and
+necessary context explicitly submitted by the reporter. - Local-device
+search where feasible. - Backups require separate encryption and
+recovery. - Notifications should not expose sensitive message content. -
+Never display an encryption lock unless encryption is actually
+established and verified. - Do not claim E2EE is implemented until
+protocol selection, implementation and independent review are complete.
+
+============================================================ 7. GROUPS
+AND COMMUNITY SYSTEM
+============================================================
+
+Group homepage: approved design direction is THE SOCIAL GRID. Group
+owners can rearrange, feature or hide sections: - Chat rooms. - Showcase
+(latest creations). - Events. - Leaderboard. - Featured creators. -
+Latest activity. Layout customisation does not alter security or
+permissions.
+
+Group discovery: approved Community Feed direction: - Editorial-style
+featured communities. - Compact discovery listings. - Freshly created
+communities section. - Recommended, Popular and New discovery filters. -
+Community Spotlights, with weekly featured public groups. - Spotlight
+selection based on quality, safety and community health, not only member
+count. - Search and category discovery. - Do not fabricate popularity or
+activity.
+
+Group profile: approved Community Identity direction: - Custom banner,
+icon, description and accent theme. - Member and online counts, subject
+to privacy. - Group level and Hype level indicators. - Public rules and
+community information. - Featured creators, events and showcases. -
+Public preview and join controls. - Shareable links and QR codes. -
+Report group and view moderation information. - Owner-controlled profile
+layout. - Private groups expose only owner-approved preview information.
+
+Join experience: approved Enter the Community direction: - Public group
+previews before joining. - Previewable public conversations and
+announcements. - Upcoming event previews. - Owner-controlled preview
+content. - One-tap joining for eligible public groups. - No mandatory
+introduction. - Private content remains hidden. - Private groups require
+invitation or approval. - Age eligibility is checked privately. - Banned
+users cannot bypass restrictions using invitations. - Full groups show
+clear capacity status. - Failed joins preserve progress and explain the
+problem.
+
+Member profiles: - Group-specific nickname and profile decorations. -
+Independent group identity that never overwrites main HopPic identity. -
+Custom group badges and achievements. - Role colours and indicators. -
+Contribution history and event participation. - Membership duration. -
+Link to main HopPic profile. - Message and report controls. - Privacy
+settings for activity statistics. - Statistics should not become a
+public popularity contest.
+
+Member directory: approved People Hub direction: - Search by display
+name or username. - Filters: Everyone, Online, Staff, New. - Community
+leadership section. - Role labels and indicators. - Newest-member
+sorting. - Individual member profile access. - Message and report
+controls. - Privacy-respecting online status. - Private group directory
+only visible to authorised members. - No public display of exact ages. -
+Optional Community Connections section may show shared public
+interests/groups without revealing private membership.
+
+Group roles: - Built-in roles: Owner, Admin, Moderator, Helper, VIP,
+Member, plus custom roles. - Owner controls group ownership and
+settings. - Admin manages approved settings, roles and members within
+delegated limits. - Moderator handles permitted group moderation. -
+Helper welcomes and assists. - VIP is cosmetic/support recognition only
+unless separately granted scoped permissions. - Member has ordinary
+access. - Role hierarchy: higher roles may manage lower roles only
+within explicit permission rules. - Temporary and multiple roles may be
+supported. - Role-specific channels and bot roles with scoped
+permissions. - Audit logs and permission preview. - Group admins never
+automatically gain access to HopPic’s platform moderation dashboard. -
+Never trust frontend role values. Enforce permissions on the
+server/database.
+
+Group chat and public/private groups: - Public groups are discoverable
+and may have public descriptions, channels, rules, search and join
+requests. - Private groups are invite-only, hidden from public
+discovery, and require approval or valid invite. - Private group DMs may
+use E2EE; public group content is not E2EE. - Group
+banner/icon/description/member count/online indicators. - Announcements
+and pins. - Images, videos and voice messages subject to safety and
+storage controls. - Replies, reactions, mentions, member list, invites,
+QR codes, settings, reporting and moderation. - Group video shares are
+playable HopPic previews with attribution and permission checks.
+
+Group invites: - Custom public/private links and codes. - Multiple
+invite links. - Expiry, maximum uses, revocation, approval and
+analytics. - QR code and Android share sheet. - Welcome message and
+attribution. - Anti-spam protection. - Rich previews with group
+banner/icon/name/description/member count and public/private status. -
+Never expose private content or private member lists. - Clear states for
+expired, revoked, max uses, already a member or banned.
+
+Group levels: - Group progression is based on genuine participation,
+meaningful activity, events and retention, not member count alone. - No
+spam, bot farming or purchased-member farming. - Suspicious activity
+pauses progression for review. - Proposed level 0–10 and upload caps are
+provisional: L0 10 MB; L1 15 MB; L2 20 MB; L3 30 MB; L4 40 MB; L5 50 MB;
+L6 75 MB; L7 100 MB; L8 150 MB; L9 200 MB; L10 250 MB. - Proposed perks:
+banner, larger attachments, custom URL, more roles, larger uploads,
+custom theme, analytics, channels, animated banner, advanced
+customisation. - Dashboard shows level, progress, unlocks, limits, stats
+and history. - Limits must be validated against real infrastructure
+costs and safety.
+
+Hype: - Hype replaces the conventional boost concept. - Terms: Send
+Hype, Hype Points, Hype Level, Hype Supporter badge, Hype Dashboard,
+Hype Rewards. - Hype should be scarce. - Potential sources: monthly free
+allowance, official events, competitions, exceptional contributions,
+staff recognition and promo codes. - No unlimited purchases. - Paid Hype
+postponed until after the 100K CCU target and review. - Proposed Hype
+thresholds are provisional: L0 0; L1 2; L2 5; L3 10; L4 15; L5 25; L6
+35; L7 50; L8 75; L9 100; L10 150. - Hype grants no moderation
+permissions and cannot bypass age restrictions. - Do not cause loss of
+user content when group levels decrease. - Grace period before loss of
+level perks. - Promo code creation, management and viewing are
+Founder-only. Other staff cannot see codes, create/edit/disable/revoke
+them, or view redemption history/statistics. - Enforce Founder-only
+promo access in backend/database/API, not merely hidden buttons.
+
+Group events: - Event discovery and calendar. - Gaming nights, watch
+parties, competitions, creator showcases, trivia and community events. -
+Event name, description, cover artwork, category, date/time/timezone,
+duration, visibility, capacity, registration, location/meeting link,
+host/co-host. - RSVP statuses: Interested, Going, Can’t Attend. -
+Waitlists, invites, share links, reminders and attendance tracking. -
+Event recaps, optional photos/videos, feedback and history. - Host
+permissions, removal of disruptive participants, event reporting and
+cancellation. - Private event links must not be publicly exposed. - Do
+not expose attendee personal information. - All event examples and mock
+counts must be labelled as demo data until real.
+
+============================================================ 8. AGE
+CATEGORIES AND AGE SAFETY
+============================================================
+
+Group age categories are ONLY: - Teen - Adult (18+)
+
+Rules: - Do not publicly display age category on profile or username. -
+Do not display exact age. - Teen accounts cannot access Adult groups. -
+Adult accounts may access Teen or Adult groups subject to policy. - Use
+private eligibility checks. - Do not create a public “13+” category or
+marker. - Age verification must be privacy-conscious and legally
+reviewed. - Do not ask minors to submit video recordings as an
+improvised verification method. - Prefer a vetted provider and
+minimal-data approach if verification is needed. - Provide deletion,
+appeals and restricted reviewer access. - Teen junior triage members
+must never access adult-sensitive evidence or child-safety/graphic
+queues.
+
+============================================================ 9. TRUST,
+SAFETY, MODERATION AND REPORTING
+============================================================
+
+Account states: - Normal. - Limited: selected permissions disabled while
+the account remains accessible. - Suspended/Banned: account access
+restricted. - Limited users retain access to settings, restriction
+details, support and appeals. - Staff choose exact action, reason and
+duration. - Automatic expiry where applicable. - Do not automatically
+remove every messaging feature; choose scoped restrictions. - Account
+enforcement is not automatically device-wide. - Serious enforcement
+evasion may be investigated under policy with evidence and appeal. - Do
+not permanently ban based only on unverified allegations.
+
+Serious violations that may justify permanent bans after evidence
+review: - Child exploitation/grooming/sexual abuse. - Sexual content
+involving minors. - Credible serious threats. - Doxxing for harm. -
+Severe targeted harassment. - Malicious platform attacks. -
+Impersonation for fraud, threats or serious harm. - Evasion intended to
+continue serious abuse. Ordinary spam, minor violations and arguments
+should use proportionate warnings/restrictions/escalation.
+
+Reports: - Report profile picture, bio, video, user, message, group,
+impersonation and other specific content. - Report exact
+video/creator/timestamp when applicable. - Capture relevant IDs,
+timestamps, explanation and optional screenshots. - Report a specific
+item by default, not the entire account. - Reporter identity hidden by
+default. - No automatic punishment based solely on report count. -
+Anti-retaliation protections.
+
+Safety Centre: - Statuses: Received, Under review, Escalated, Rejected
+with reason, Request more info, Resolved. - History, additional
+evidence, reopen and appeal. - Evidence viewer with relevant context and
+attachments. - Secure storage, immutable originals, restricted access,
+access logs, retention/deletion. - Sensitive content warnings. -
+Reported DM access only to selected message/context explicitly
+submitted. - Reviewer decisions audited. - Transparency Centre with
+aggregate statistics only. - Outcome notices via Safety Centre and
+official Trust & Safety DM; do not disclose confidential disciplinary
+details.
+
+Triage team: - Independent report reviewers, not platform staff. - See
+incoming reports only. - Decide whether to forward to moderator
+dashboard. - No moderation dashboard, staff logs or punishment
+authority. - Public badge: “Report Triage Member” / “Independent report
+reviewer · HopPic Trust & Safety”. - Badge backend-verified,
+automatically removed on departure, cannot be purchased/copied. - Ages
+14–17 may be Teen Junior Triage Members with supervision and restricted
+non-sensitive queues only. - 18+ may be Triage Members; Triage Leads and
+sensitive-case reviewers must be 18+ and trained. - Application,
+scenario assessment, interview, training, supervised trial, audit logs
+and reapplication delay. - Teen reviewers never see NSFW, graphic,
+child-safety or adult-sensitive evidence. - Optional external screening
+only through vetted providers, minimal data and privacy review. -
+Automation classifies and routes; it does not independently ban users.
+
+Fan accounts: - Allowed if clearly labelled fan-operated. -
+Impersonation or pretending to be official is prohibited. - Fan
+edits/photos/parody allowed if non-misleading and rights-respecting. -
+Report profile image, bio or video; human review.
+
+Account deletion/deactivation: - In-app deletion, re-authentication and
+data export. - Proposed 14-day recovery window is provisional and must
+not obstruct applicable privacy rights. - Pending state, scheduled
+deletion, privacy admin dashboard and audit. - Backup/legal retention
+policy must be clear. - Deactivation temporarily hides profile while
+retaining data under policy. - DMs may remain in recipients’ copies
+according to disclosed policy.
+
+============================================================ 10.
+SECURITY STANDARD
+============================================================
+
+Security is a Phase 1 requirement, not a later cosmetic feature.
+
+Account protection: - Short-lived access tokens. - Secure refresh
+tokens, rotation and revocation. - Server-side validation. - Secure
+HTTP-only cookies where appropriate for web. - Session/device management
+and logout all. - Passkeys and TOTP authenticator support. - Recovery
+codes and safe account recovery. - Re-authentication for sensitive
+changes. - Login history, new-device alerts and suspicious login
+alerts. - Never store provider passwords. - OAuth account linking must
+be validated server-side.
+
+Founder and staff protection: - Mandatory 2FA for platform staff. -
+Trusted devices and strict session management. - Fresh authentication
+for sensitive actions. - Dual approval for high-risk permission changes
+where appropriate. - Founder-only controls protected server-side. -
+Audit logs for role and permission changes. - No self-promotion or
+self-elevation. - Session revocation after role changes. - Group
+moderators are not automatically platform staff.
+
+Secret Leak Detection: - Monitor supported public code-hosting sources,
+including GitHub, for HopPic bot tokens, developer API keys, auth
+secrets, DB credentials and private keys. - Optional authorised
+repository integration only with explicit permission. - Identify
+affected owner and alert safely. - Never include the full secret in
+notifications. - Provide safe revoke/rotate workflow. - Do not request
+GitHub passwords or private repository access without explicit
+authorisation.
+
+Secret Send Warning: - Scan outgoing text before sending
+messages/comments/group posts for likely credentials. - Warn the user
+and allow edit/remove or Send Anyway. - Never display full secret. -
+Avoid storing secret text in logs. - Provide false-positive reporting. -
+This is a warning, not a guarantee; public leak detection remains
+separate. - The user explicitly approved Send Anyway.
+
+Anti-abuse: - Rate limits and suspicious automation detection. -
+Anti-selfbot and spam controls. - Approved proposed three-strike selfbot
+policy: 1st/2nd confirmed incident: warning and password reset. 3rd
+confirmed incident: final warning and reset. 4th confirmed incident:
+temporary 24-hour account limitation. - Only confirmed incidents
+count. - Compromise response is separate from punishment. - Provide
+appeal. - Strike expiry after a clean period must be defined. - A
+24-hour limitation expires exactly 24 hours after it begins, not at
+midnight. - Restrict only relevant spam actions such as sending
+messages/comments, following, creating groups, invitations and
+uploading. - Retain account settings, security, support and appeal
+access.
+
+Upload Guard: - Malware scan. - Actual file-type/content validation. -
+Corrupt-file detection. - Size enforcement. - Quarantine and isolated
+processing. - Scan avatars, attachments and videos. - Do not trust
+filename extension alone.
+
+Network Shield: - DDoS protection. - Traffic filtering, rate limits and
+suspicious traffic monitoring. - Emergency traffic mode. - Traffic
+spikes must not automatically ban legitimate users.
+
+Database/API: - PostgreSQL row-level security on every exposed user-data
+table. - Server-side auth and permissions. - Parameterised queries and
+SQL injection prevention. - Protect service-role secrets. - Scoped API
+access and safe errors. - Encryption in transit and at rest where
+supported. - Least privilege. - Database activity monitoring. - Never
+trust frontend roles or user-provided permission values. - Audit
+protected actions. - Founder cannot self-promote. - Test RLS policies
+with multiple user roles.
+
+Backups/disaster recovery: - Automated encrypted database backups. -
+Separate backup storage. - Media backup/replication strategy. -
+Integrity checks and restore tests. - Document recovery procedures. -
+Failed-backup alerts. - Proposed RPO 24 hours / RTO 8 hours are targets
+only, pending provider validation.
+
+Vulnerability disclosure: - Private reporting channel. - Case IDs and
+severity. - Responsible disclosure and safe harbour for authorised
+good-faith tests. - Independent security testing for auth/recovery,
+APIs, RLS, staff access, tokens, group permissions, E2EE, uploads, rate
+limits and payments before payments launch. - Fix and retest findings.
+
+Privacy/POPIA: - Data minimisation. - Transparent purposes and
+retention. - Access, correction and deletion processes. - Staff
+restrictions and audit. - Third-party provider review. - Breach
+procedures. - Children’s personal information safeguards. - Information
+Officer and POPIA legal review before public launch.
+
+Security email notifications: - Password resets. - Suspicious logins. -
+Exposed credentials. - Session revocation. - New devices. - Restrictions
+and account recovery. - Verified email, secure short-lived links. -
+Never email passwords or tokens. - Notify email changes and protect
+delivery.
+
+Security release gates for Creator Beta: - Auth/recovery tested. - Staff
+2FA and Staff Shield. - RLS/backend permissions tested. - Secret leak
+and send warning. - Upload malware scanning. - DDoS/rate limiting. -
+Backup/restore tested. - Security email. - Privacy/POPIA review. -
+Incident response procedure. - Independent review of critical surfaces.
+
+============================================================ 11. BOT
+DEVELOPER PLATFORM
+============================================================
+
+Build a programmable Bot API, not only a no-code bot builder.
+
+Developer Portal: - Developers sign in with normal HopPic account. -
+Apply/enable developer access. - Create bot application with name,
+username, avatar, description and category. - Configure permission
+scopes. - Generate separate bot token. - Test in private testing
+group/sandbox. - Publish private, unlisted or public; Bot Store
+submission. - Developer profile and documentation.
+
+Bot categories: - Entertainment: games, trivia, jokes, quizzes, random
+challenges. - Community: welcome, polls, events. - Utility: reminders,
+calculators, converters. - Gaming: leaderboards, tournaments, game
+stats. - Safety, creator and platform tools subject to review.
+
+Permissions: - Read permitted group messages. - Send messages. - Manage
+permitted group content. - View group analytics. - Send announcements. -
+Manage commands. - Group owners approve requested scopes and can revoke
+individually. - No automatic access to private DMs/E2EE. - No
+impersonating users.
+
+Developer tools: - Bot API docs. - JavaScript/TypeScript SDK. - Python
+SDK. - REST API. - WebSockets/event interactions. - Webhooks. - Command
+registration. - Interactive buttons and menus. - Sandbox. - Usage
+dashboard and error logs. - Version management. - Token
+rotation/revocation.
+
+Bot Store: - Name, avatar, description, category, developer profile,
+permissions, screenshots/demos, version history, reviews, reporting and
+install. - Private/unlisted/public/verified listing. - Verification
+cannot be purchased. - Bots run on developer hosting by default; HopPic
+provides API/connection infrastructure. - Optional no-code Bot Studio
+may be explored, but does not replace code-based bots.
+
+Bot safety: - Separate bot tokens from user tokens. - Scoped
+permissions, rate limits and rotation. - Secret Leak Detection. - No
+unsolicited mass messaging. - No unpermitted data collection. - No
+bypassing group restrictions. - No selfbotting through human accounts. -
+Audit bot actions. - Group owners can remove bots. - HopPic can suspend
+malicious bots and revoke credentials.
+
+============================================================ 12. VIDEO
+SOURCING, LAUNCH LIBRARY AND NATIVE PLAYBACK
+============================================================
+
+Important requirement: The launch feed should have a substantial curated
+selection of good videos, but do not promise an infinite number of
+videos or copy content without rights.
+
+External sources: - Integrate only with platforms that explicitly allow
+the intended API use, export, licensing or creator-authorised
+transfer. - Use official APIs, approved partner programmes,
+creator-authorised uploads or direct creator submissions. - Do not
+scrape, rip, download, bypass DRM, or rehost videos against source terms
+or copyright. - Do not assume an API that exposes a video URL permits
+HopPic to host a copy. - Store source platform, original creator,
+original URL/ID, licence/permission basis, permitted territories,
+expiry/revocation conditions, import date and attribution. - Provide a
+rights verification workflow and takedown/appeal system. - If a source
+permits only embeds, do not disguise the embed or bypass its player.
+Either use the authorised embed with clear disclosure or do not include
+that video in native playback. - Prefer creators granting HopPic
+permission to host a native copy.
+
+Native player: - For videos with valid native-hosting rights, ingest
+into HopPic’s video pipeline, transcode to supported adaptive streaming
+formats and serve through HopPic’s player. - Preserve original creator
+attribution. - Provide captions, content labels, sound rights metadata
+and reporting. - Do not show an external platform’s player UI when a
+lawful native asset is available. - Never alter branding/attribution to
+mislead viewers. - Handle revoked permission, copyright notices and
+source deletion according to the licence and policy. - If rights are
+withdrawn, stop distribution and remove or restrict the asset as
+required.
+
+Launch catalogue: - Curated seed library of authorised creator videos. -
+Creator beta submissions. - Licensed stock/partner content if terms
+allow social distribution. - Organise by category, freshness, quality,
+safety and creator consent. - Do not fabricate likes/views/comments. -
+Do not auto-publish imported content without rights and safety checks. -
+Build ingestion tools that can add more authorised content over time. -
+No system can guarantee infinite content; design for continuous creator
+supply.
+
+============================================================ 13.
+STORAGE, VIDEO INFRASTRUCTURE AND REAL LIMITS
+============================================================
+
+Proposed architecture (must be validated against current provider
+terms/prices before implementation):
+
+A. Playbook: - Previously discussed allowance: 100 GB, subject to the
+plan’s asset-count and account limits. - Use as an
+asset-management/curation workspace for authorised source media,
+artwork, banners and production files, if the current terms permit this
+use. - Do NOT assume Playbook is a public CDN, production streaming
+service, unrestricted API origin, or permanent free video-hosting
+backend. - Verify current plan, asset count, sharing, API, bandwidth,
+hotlinking, public delivery, commercial use, and storage-retention terms
+before relying on it. - The 100 GB is not automatically 100 GB of HopPic
+production streaming capacity. - Keep a migration/export plan so HopPic
+is not locked to Playbook.
+
+B. Cloudflare R2: - Proposed app asset/object storage. - Previously
+discussed free allowance: 10 GB-month, subject to current
+plan/pricing/terms. - Use for suitable images, thumbnails, exports and
+permitted object storage. - Verify egress, request pricing, lifecycle
+rules, domain delivery, access control and commercial terms. - Do not
+treat 10 GB as unlimited.
+
+C. Cloudflare Stream: - Proposed video ingest, encoding, adaptive
+streaming and delivery. - Usage-based paid service; verify current
+storage and delivery pricing before launch. - Use signed/private
+playback where appropriate. - Track minutes stored/delivered and
+costs. - Configure upload limits, allowed formats, duration, moderation
+state and deletion lifecycle. - Do not assume Stream is free or
+unlimited.
+
+D. Supabase: - Authentication, PostgreSQL database and limited
+application file storage. - Previously discussed free allowance: 500 MB
+database and 1 GB file storage, subject to current plan terms. - Do not
+store the full video library in the database. - Use RLS, private buckets
+and server-side validation. - Upgrade before production needs exceed
+free limits.
+
+Storage rules: - Keep source assets, thumbnails, avatars, banners,
+attachments and videos separated by purpose. - Apply file size/type
+limits. - Scan uploads. - Use lifecycle policies and deletion
+workflows. - Track storage use and cost per account/group. - Add admin
+storage dashboard and alerts. - No false claims of unlimited storage. -
+User-facing quotas must match actual backend limits. - Backups must be
+separate from primary storage. - Test restores and media recovery.
+
+Do not hard-code provider quotas. Store configurable limits in
+server-side configuration and update them when provider terms change.
+
+============================================================ 14. TECH
+STACK AND DEPLOYMENT PLAN
+============================================================
+
+Proposed stack, subject to a technical validation spike:
+
+Frontend: - React. - TypeScript. - Tailwind CSS. - Responsive web
+application. - PWA support only after mobile web is stable.
+
+Backend/data: - Supabase Auth. - Supabase PostgreSQL. - RLS for user
+data. - Server-side functions/API for privileged operations. - Never
+expose service-role keys to the browser.
+
+Hosting/deployment: - GitHub for source control. - Cloudflare Pages is
+the proposed frontend deployment target. - Supabase for database/auth. -
+Cloudflare R2 for suitable object storage. - Cloudflare Stream for video
+processing/streaming. - Playbook as an asset-management workspace only,
+after terms are verified. - Configure staging and production
+separately. - Use preview deployments for review. - Configure custom
+domain and HTTPS before public beta. - Add error monitoring, uptime
+checks and deployment rollback. - Validate whether Cloudflare Pages is
+the best fit for any server-side routes; use a supported
+serverless/worker backend where needed.
+
+Do not claim any provider account, domain, storage bucket, API key or
+deployment already exists. The owner must create/connect accounts and
+supply credentials securely.
+
+Deployment sequence: 1. Create private GitHub repository. 2. Add README,
+licence decision and .gitignore. 3. Create Supabase project. 4. Apply
+schema and RLS migrations. 5. Create storage buckets and access rules.
+6. Configure Cloudflare project and deployment. 7. Add environment
+variables through provider dashboards. 8. Deploy staging. 9. Run smoke
+tests and security checks. 10. Deploy production only after release
+gates pass. 11. Configure domain, HTTPS, backups, monitoring and
+incident contacts.
+
+============================================================ 15.
+ENVIRONMENT VARIABLES — BEGINNER SETUP GUIDE
+============================================================
+
+Explain that environment variables are configuration values used by the
+application. They keep environment-specific settings and secrets out of
+source code.
+
+Rules: - Never commit .env files. - Commit only .env.example with
+placeholder values. - Frontend-exposed variables are public. Anything
+prefixed with a framework’s public prefix must never contain a secret. -
+Server secrets belong only in server-side environment configuration. -
+Do not paste real keys into chat, screenshots, GitHub issues or public
+files. - Rotate any secret that is accidentally exposed.
+
+Example .env.example (all values are placeholders, not real
+credentials):
+
+Public browser configuration — these values are not secrets.
+
+VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_OR_PUBLISHABLE_KEY
+
+Server-only configuration — NEVER expose these to the browser.
+
+SUPABASE_SERVICE_ROLE_KEY=SET_ONLY_IN_SERVER_SECRET_MANAGER
+HOPPIC_FOUNDER_EMAIL=kaydankotze17@gmail.com
+HOPPIC_ENVIRONMENT=development HOPPIC_APP_URL=http://localhost:5173
+
+Video service — server-side only where applicable.
+
+CLOUDFLARE_ACCOUNT_ID=SET_IN_SECRET_MANAGER
+CLOUDFLARE_STREAM_API_TOKEN=SET_IN_SECRET_MANAGER
+CLOUDFLARE_STREAM_CUSTOMER_CODE=SET_IF_REQUIRED
+
+R2 object storage — server-side only.
+
+R2_ACCOUNT_ID=SET_IN_SECRET_MANAGER
+R2_ACCESS_KEY_ID=SET_IN_SECRET_MANAGER
+R2_SECRET_ACCESS_KEY=SET_IN_SECRET_MANAGER
+R2_BUCKET_NAME=SET_BUCKET_NAME
+R2_PUBLIC_BASE_URL=SET_APPROVED_PUBLIC_ASSET_DOMAIN
+
+Optional email provider — server-side only.
+
+EMAIL_PROVIDER_API_KEY=SET_IN_SECRET_MANAGER
+EMAIL_FROM_ADDRESS=SET_VERIFIED_SENDER
+
+Optional monitoring.
+
+ERROR_MONITORING_DSN=SET_IF_USED
+
+Important: - The exact public variable prefix depends on the chosen
+build tool. If using Vite, VITE_ values are exposed to the browser. -
+Supabase anon/publishable key is intended for browser use only when RLS
+is correctly configured. - Supabase service-role key bypasses RLS and
+must remain server-only. - Cloudflare tokens, R2 secret keys, email keys
+and database credentials are always secret. - HOPPIC_FOUNDER_EMAIL is
+read only by server-side founder bootstrap logic. Do not rely on
+client-side email comparisons. - Use different values for development,
+staging and production. - Do not invent API keys. Ask the owner to
+create provider credentials.
+
+Step-by-step variable setup: 1. Copy .env.example to .env for local
+development. 2. Fill in only values obtained from the provider
+dashboards. 3. Keep .env ignored by Git. 4. Restart the development
+server after changing variables. 5. Configure production variables in
+the hosting provider’s secret/environment settings, not in the
+repository. 6. Verify the server can read the secrets without printing
+them. 7. Confirm frontend bundles contain no server-only secret. 8.
+Rotate a secret immediately if exposed. 9. Document what each variable
+does and which service issues it. 10. Remove unused variables and
+credentials.
+
+============================================================ 16.
+DATABASE AND API DESIGN REQUIREMENTS
+============================================================
+
+Design a documented relational schema. Expected domains include: -
+accounts/profiles. - authentication identities and sessions
+(provider-managed secrets must not be copied unnecessarily). - roles and
+permission grants. - creator applications and beta approvals. - videos,
+video assets, processing jobs and rights records. - captions, sounds and
+licences. - follows, likes, reposts, saves and collections. - comments,
+replies and reactions. - notifications and inbox metadata. -
+conversations and message metadata. - groups, memberships, roles,
+channels and invites. - Hype ledger, promo codes and redemption
+history. - group levels and progression events. - events, RSVPs and
+attendance. - reports, evidence metadata, appeals and moderation
+actions. - bots, developer applications, scopes, tokens and audit
+records. - storage usage and quotas. - security events, sessions and
+audit logs.
+
+Database rules: - Use migrations; do not manually change production
+schema without migration history. - Add indexes for common queries. -
+Use foreign keys and constraints. - Use transaction-safe operations for
+counters, Hype, invitations and payments if added later. - RLS on every
+exposed user-data table. - Test policies with owner, staff, creator,
+normal user, guest and unauthorised user roles. - Use server-side
+functions for privileged actions. - Never accept a role, price, Hype
+balance, ownership state or moderation result from the client as
+trusted. - Do not store raw passwords, provider passwords, full access
+tokens or private keys. - Keep an audit trail for sensitive
+operations. - Provide data retention and deletion policies.
+
+API rules: - Validate input on the server. - Authenticate and authorise
+every request. - Rate-limit sensitive endpoints. - Use idempotency for
+operations that may be retried. - Avoid leaking internal stack traces or
+secrets in errors. - Version APIs and document request/response
+schemas. - Add automated tests for permission boundaries.
+
+============================================================ 17. CODE
+QUALITY AND DOCUMENTATION
+============================================================
+
+The owner is learning to code. The generated code must teach as well as
+work.
+
+Requirements: - TypeScript strict mode where practical. - Clear,
+descriptive names. - Small reusable components and functions. - Avoid
+duplicated code. - Keep UI, business logic, data access and security
+policy separated. - Comment important logic in plain English, especially
+unfamiliar concepts. - Do not add meaningless comments to every line. -
+Explain what each major file does in README and docs. - Explain
+functions, hooks, components, API routes, database tables and RLS
+policies. - Add setup, run, build, test, deploy, modify and troubleshoot
+instructions. - Include a glossary for beginner terms. - Include a
+project tree and explain folders. - Include sample data only in
+development/demo seed scripts. - Add linting, formatting, type checks
+and tests. - Never put secrets in source. - Do not create one giant file
+containing the whole application. - Provide full files when asked for
+changes, with exact paths and copy/paste commands. - Include rollback
+and recovery instructions for database migrations and deployments.
+
+README must explain: - What HopPic is. - Current development status. -
+Prerequisites. - How to install dependencies. - How to configure
+variables. - How to run locally. - How to test. - How to deploy. - How
+to create/restore database migrations. - How to upload and process a
+test video. - How to troubleshoot common problems. - Which features are
+placeholders and which are actually working.
+
+============================================================ 18. ADMIN,
+FOUNDER AND STAFF CONSOLE
+============================================================
+
+Founder: - Initial founder identity is kaydankotze17@gmail.com after
+verified server-side bootstrap. - Founder-only controls are enforced on
+backend and database. - Founder can manage platform configuration and
+approved staff roles. - Hype promo code visibility/management is
+Founder-only. - No other staff member can view founder-only promo codes
+or redemption history. - Founder actions are audited. - Do not expose
+the founder’s email publicly. - Founder status must not be assignable by
+ordinary profile edits or frontend state.
+
+Platform staff: - Separate platform roles from group roles. - Mandatory
+2FA. - Least privilege. - Scoped dashboards and permissions. - Audit
+logs. - Fresh auth for sensitive operations. - No automatic access to
+private E2EE content.
+
+Admin console: - Creator approvals. - Beta access management. - Reports
+and moderation queues according to role. - Account restrictions and
+appeals. - Group and bot reports. - Storage and processing health. -
+Upload quarantine. - Security alerts. - Audit history. - Feature flags
+and rollout controls. - No unrestricted access to private messages. - No
+secret/token display in dashboards.
+
+============================================================ 19.
+TESTING, PERFORMANCE AND RELEASE CHECKLIST
+============================================================
+
+Functional: - Sign-up, email verification, login, logout, recovery. -
+Founder bootstrap and role boundaries. - Creator application and
+approval. - Upload, scan, transcode, publish, unpublish and delete. -
+Native video playback on Android. - Feed navigation and data saver. -
+Comments and replies. - Profile privacy. - Group join and private group
+access. - Role/permission boundaries. - Hype ledger and founder-only
+codes. - Event creation and RSVP. - Reports, evidence access and
+appeals. - Bot scopes and revocation. - Account deletion/export.
+
+Security: - RLS tests. - API auth tests. - Privilege escalation tests. -
+Token revocation and session tests. - Upload validation and malware
+scan. - Rate limiting and abuse tests. - Secret scanning. - Dependency
+vulnerability review. - Backup restore test. - Independent review before
+public launch.
+
+Performance: - Low-end Android device tests. - Slow 3G/4G and unstable
+Wi-Fi. - Small-screen layouts. - Startup and feed load time. - Video
+buffering and adaptive quality. - Memory use and battery impact. -
+Image/video compression. - Caching and preload limits. - Large group and
+directory pagination. - Accessibility and reduced-motion testing.
+
+Launch: - Terms, privacy notice and community guidelines reviewed. -
+POPIA and children’s privacy review. - Copyright process and appeals. -
+Creator rights/permission process. - Support and incident response. -
+Backups and restore procedures. - Monitoring and alerts. - Staging
+sign-off. - Creator beta sign-off before viewer beta. - No public launch
+with unresolved critical security issues.
+
+============================================================ 20. FINAL
+BUILD PROMPT TO THE AI DEVELOPER
+============================================================
+
+Build HopPic as specified in this document.
+
+Start by auditing this specification and producing: 1. A system
+architecture diagram. 2. A project folder structure. 3. A database
+schema and migration plan. 4. A threat model and permission matrix. 5. A
+provider cost/limit validation report. 6. A phased implementation
+checklist. 7. A list of credentials/accounts the owner must create.
+
+Then implement Phase 1 foundations and the Creator-only Beta in small,
+testable milestones. Do not skip security to make a demo look finished.
+Do not build a public viewer feed before creator beta testing is
+complete.
+
+Use React, TypeScript and Tailwind CSS for the mobile-first website,
+with Supabase for authentication/database, GitHub for source control,
+Cloudflare Pages as the proposed frontend deployment, Cloudflare R2 for
+suitable object storage, and Cloudflare Stream for video
+processing/streaming, subject to validation. Use Playbook’s discussed
+100 GB allowance as an asset-management workspace only if current plan
+terms permit; do not treat it as unlimited public streaming storage.
+
+The founder account is kaydankotze17@gmail.com. Configure
+HOPPIC_FOUNDER_EMAIL server-side and assign Founder only after verified
+authentication. Never expose founder controls or rely on a frontend
+email check.
+
+Build the video player with actual full-screen footage and lightweight
+edge overlays. The centre must remain video-only. Do not place a large
+UI panel in the middle of the video. Use native playback for videos
+HopPic has permission to host. Do not scrape or rehost unauthorised
+videos. A large curated launch library is a goal, but do not promise
+infinite supply.
+
+Explain every major file, component, function, variable and database
+policy in beginner-friendly documentation. Include an Android-friendly
+setup guide, complete-file instructions, deployment guide, environment
+variable tutorial, testing instructions and troubleshooting guide.
+
+Keep a visible status ledger. Never claim code, infrastructure, storage,
+security or deployment is complete until it has been implemented and
+verified.
+
+If a requirement is legally, technically or commercially impossible,
+explain the exact issue and propose the closest compliant alternative
+instead of silently ignoring it.
+
+END OF SPECIFICATION
