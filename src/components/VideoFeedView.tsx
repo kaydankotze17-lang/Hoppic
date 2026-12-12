@@ -10,6 +10,7 @@ import {
   ExternalLink,
   EyeOff,
   Flag,
+  Globe,
   Heart,
   Image as ImageIcon,
   Info,
@@ -17,6 +18,7 @@ import {
   MoreVertical,
   Music2,
   Pin,
+  Play,
   PlusSquare,
   Repeat2,
   RotateCcw,
@@ -81,6 +83,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [isMuted, setIsMuted] = useState(true);
   const [pausedById, setPausedById] = useState<Record<string, boolean>>({});
   const [bufferingById, setBufferingById] = useState<Record<string, boolean>>({});
+  const [embedPlayingById, setEmbedPlayingById] = useState<Record<string, boolean>>({});
+  const [embedBlockedById, setEmbedBlockedById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, string | null>>({});
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -123,6 +127,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const feedScrollerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
 
   const menuVideo = menuVideoId ? videos.find((v) => v.id === menuVideoId) || null : null;
 
@@ -184,18 +189,140 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     return () => observer.disconnect();
   }, [videos.length]);
 
-  // Auto-play active video slide and pause off-screen slides
+  function sendEmbedCommand(video: VideoRecord, action: 'play' | 'pause' | 'mute' | 'unmute' | 'handshake') {
+    const iframe = iframeRefs.current[video.id];
+    const embedUrl = video.externalEmbedUrl || '';
+    if (!iframe?.contentWindow || !embedUrl) return;
+    try {
+      if (embedUrl.includes('youtube-nocookie.com') || embedUrl.includes('youtube.com')) {
+        if (action === 'handshake') {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: video.id }), '*');
+          return;
+        }
+        const funcMap = {
+          play: 'playVideo',
+          pause: 'pauseVideo',
+          mute: 'mute',
+          unmute: 'unMute',
+        };
+        iframe.contentWindow.postMessage(
+          JSON.stringify({ event: 'command', func: funcMap[action], args: [] }),
+          '*',
+        );
+      } else if (embedUrl.includes('player.vimeo.com')) {
+        if (action === 'handshake') {
+          iframe.contentWindow.postMessage(JSON.stringify({ method: 'addEventListener', value: 'play' }), '*');
+          iframe.contentWindow.postMessage(JSON.stringify({ method: 'addEventListener', value: 'pause' }), '*');
+          return;
+        }
+        const payload =
+          action === 'play'
+            ? { method: 'play' }
+            : action === 'pause'
+            ? { method: 'pause' }
+            : { method: 'setMuted', value: action === 'mute' };
+        iframe.contentWindow.postMessage(JSON.stringify(payload), '*');
+      } else if (embedUrl.includes('tiktok.com')) {
+        if (action === 'handshake') return;
+        const typeMap = {
+          play: 'play',
+          pause: 'pause',
+          mute: 'mute',
+          unmute: 'unMute',
+        };
+        iframe.contentWindow.postMessage({ type: typeMap[action], 'x-tiktok-player': true }, '*');
+      }
+    } catch {
+      // ignore cross-origin postMessage restrictions
+    }
+  }
+
+  // Listen for active playback confirmation from upgraded embeds so third-party chrome or bot walls never show
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!event.origin) return;
+      const isSupportedOrigin =
+        event.origin.includes('youtube-nocookie.com') ||
+        event.origin.includes('youtube.com') ||
+        event.origin.includes('vimeo.com') ||
+        event.origin.includes('tiktok.com');
+      if (!isSupportedOrigin) return;
+
+      let payload: Record<string, unknown> | null = null;
+      if (typeof event.data === 'string') {
+        try {
+          payload = JSON.parse(event.data) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+      } else if (event.data && typeof event.data === 'object') {
+        payload = event.data as Record<string, unknown>;
+      }
+      if (!payload) return;
+
+      // Match which mounted iframe sent this message
+      const matchedEntry = Object.entries(iframeRefs.current).find(
+        ([, el]) => el && el.contentWindow === event.source,
+      );
+      const matchedId = matchedEntry?.[0] || (typeof payload.id === 'string' ? payload.id : null);
+      if (!matchedId) return;
+
+      const info = payload.info as Record<string, unknown> | undefined;
+      const ytState =
+        payload.event === 'onStateChange'
+          ? payload.info
+          : payload.event === 'infoDelivery' && info
+          ? info.playerState
+          : undefined;
+
+      if (ytState === 1 || payload.event === 'play' || payload.type === 'onStateChange') {
+        setEmbedPlayingById((prev) => (prev[matchedId] ? prev : { ...prev, [matchedId]: true }));
+        setEmbedBlockedById((prev) => (prev[matchedId] ? { ...prev, [matchedId]: false } : prev));
+      } else if (payload.event === 'onError') {
+        setEmbedPlayingById((prev) => ({ ...prev, [matchedId]: false }));
+        setEmbedBlockedById((prev) => ({ ...prev, [matchedId]: true }));
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  // If an active upgraded embed has not confirmed playback within 2.4s, keep native HopPic poster + Watch button
+  useEffect(() => {
+    if (!currentVideo || currentVideo.playbackMode !== 'upgraded_embed' || !currentVideo.externalEmbedUrl) return;
+    if (embedPlayingById[currentVideo.id]) return;
+    const timer = setTimeout(() => {
+      setEmbedPlayingById((prev) => {
+        if (!prev[currentVideo.id]) {
+          setEmbedBlockedById((b) => ({ ...b, [currentVideo.id]: true }));
+        }
+        return prev;
+      });
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [currentVideo?.id, embedPlayingById]);
+
+  // Auto-play active video slide and pause off-screen slides (supports native <video> + upgraded embeds)
   useEffect(() => {
     videos.forEach((v, idx) => {
+      const isActive = idx === clampedIndex && !pausedById[v.id];
       const el = videoRefs.current[v.id];
-      if (!el) return;
-      if (idx === clampedIndex && !pausedById[v.id]) {
-        el.play().catch(() => {});
-      } else {
-        el.pause();
+      if (el) {
+        if (isActive) {
+          el.play().catch(() => {});
+        } else {
+          el.pause();
+        }
+      }
+      if (v.playbackMode === 'upgraded_embed' && v.externalEmbedUrl) {
+        sendEmbedCommand(v, isActive ? 'play' : 'pause');
+        if (idx === clampedIndex) {
+          sendEmbedCommand(v, isMuted ? 'mute' : 'unmute');
+        }
       }
     });
-  }, [clampedIndex, videos, pausedById]);
+  }, [clampedIndex, videos, pausedById, isMuted]);
 
   useEffect(() => {
     if (!currentVideo) {
@@ -237,15 +364,21 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [clampedIndex, videos.length]);
 
-  function togglePlayPause(videoId: string) {
-    const el = videoRefs.current[videoId];
+  function togglePlayPause(video: VideoRecord) {
+    if (video.playbackMode === 'upgraded_embed' && video.externalEmbedUrl) {
+      const nextPaused = !pausedById[video.id];
+      setPausedById((prev) => ({ ...prev, [video.id]: nextPaused }));
+      sendEmbedCommand(video, nextPaused ? 'pause' : 'play');
+      return;
+    }
+    const el = videoRefs.current[video.id];
     if (!el) return;
     if (el.paused) {
-      setPausedById((prev) => ({ ...prev, [videoId]: false }));
+      setPausedById((prev) => ({ ...prev, [video.id]: false }));
       el.play().catch(() => {});
     } else {
       el.pause();
-      setPausedById((prev) => ({ ...prev, [videoId]: true }));
+      setPausedById((prev) => ({ ...prev, [video.id]: true }));
     }
   }
 
@@ -866,6 +999,14 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 const isBuffering = Boolean(bufferingById[video.id]);
                 const playbackError = errorById[video.id] || null;
                 const isPaused = Boolean(pausedById[video.id]);
+                const resolvedMode =
+                  video.playbackMode === 'upgraded_embed' && video.externalEmbedUrl
+                    ? 'upgraded_embed'
+                    : video.playbackMode === 'poster_link' || (!video.videoUrl && !video.externalEmbedUrl)
+                    ? 'poster_link'
+                    : 'native_video';
+                const isNearActive = Math.abs(idx - clampedIndex) <= 1;
+                const safeExternalLink = sanitizeExternalHttpUrl(video.externalSourceUrl);
 
                 return (
                   <div
@@ -876,47 +1017,133 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     data-video-index={idx}
                     className="relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black"
                   >
-                    {/* CENTRE OF SCREEN: PURE VIDEO FOOTAGE ONLY */}
-                    <video
-                      ref={(el) => {
-                        videoRefs.current[video.id] = el;
-                      }}
-                      src={video.videoUrl}
-                      poster={video.posterUrl || undefined}
-                      playsInline
-                      loop
-                      muted={isMuted}
-                      preload={currentUser?.dataSaverMode ? 'metadata' : 'auto'}
-                      onClick={() => togglePlayPause(video.id)}
-                      onTimeUpdate={(e) => {
-                        const el = e.currentTarget;
-                        if (video.trimEndSec > video.trimStartSec && el.currentTime >= video.trimEndSec) {
-                          el.currentTime = video.trimStartSec;
-                        }
-                      }}
-                      onWaiting={() => setBufferingById((prev) => ({ ...prev, [video.id]: true }))}
-                      onPlaying={() => {
-                        setBufferingById((prev) => ({ ...prev, [video.id]: false }));
-                        setErrorById((prev) => ({ ...prev, [video.id]: null }));
-                      }}
-                      onCanPlay={() => setBufferingById((prev) => ({ ...prev, [video.id]: false }))}
-                      onError={() => {
-                        setBufferingById((prev) => ({ ...prev, [video.id]: false }));
-                        setErrorById((prev) => ({
-                          ...prev,
-                          [video.id]: 'This video could not be played in this browser.',
-                        }));
-                      }}
-                      className="h-full w-full cursor-pointer object-cover"
-                    />
+                    {/* CENTRE OF SCREEN: NATIVE VIDEO OR UPGRADED CHROMELESS EXTERNAL PLAYER */}
+                    {resolvedMode === 'upgraded_embed' && video.externalEmbedUrl ? (
+                      <div className="relative h-full w-full overflow-hidden bg-black">
+                        {isNearActive && (
+                          <iframe
+                            ref={(el) => {
+                              iframeRefs.current[video.id] = el;
+                            }}
+                            src={video.externalEmbedUrl}
+                            title={video.title}
+                            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            onLoad={() => {
+                              sendEmbedCommand(video, 'handshake');
+                              sendEmbedCommand(video, idx === clampedIndex && !isPaused ? 'play' : 'pause');
+                              sendEmbedCommand(video, isMuted ? 'mute' : 'unmute');
+                            }}
+                            className="pointer-events-none relative z-[1] h-full w-full scale-[1.12] border-0"
+                          />
+                        )}
+                        {/* Native HopPic HD poster cover shields third-party loading/bot UI until embed actively plays */}
+                        <div
+                          className={`pointer-events-none absolute inset-0 z-[2] bg-[#141518] transition-opacity duration-300 ${
+                            embedPlayingById[video.id] ? 'opacity-0' : 'opacity-100'
+                          }`}
+                        >
+                          {video.posterUrl && (
+                            <img
+                              src={video.posterUrl}
+                              alt={video.title}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover opacity-85"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/75" />
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={isPaused ? `Play ${video.title}` : `Pause ${video.title}`}
+                          onClick={() => togglePlayPause(video)}
+                          className="absolute inset-0 z-10 cursor-pointer bg-transparent"
+                        />
+                        {!embedPlayingById[video.id] && embedBlockedById[video.id] && safeExternalLink && (
+                          <div className="pointer-events-none absolute inset-0 z-[12] flex items-center justify-center px-6">
+                            <a
+                              href={safeExternalLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-white/25 bg-black/75 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md hover:bg-black/90"
+                            >
+                              <Play className="h-3.5 w-3.5 fill-white" />
+                              <span>Watch on {video.externalPlatform || 'Original App'}</span>
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    ) : resolvedMode === 'poster_link' ? (
+                      <div className="relative flex h-full w-full items-center justify-center bg-[#18191c]">
+                        {video.posterUrl && (
+                          <img
+                            src={video.posterUrl}
+                            alt={video.title}
+                            referrerPolicy="no-referrer"
+                            className="absolute inset-0 h-full w-full object-cover opacity-75"
+                          />
+                        )}
+                        <div className="relative z-10 mx-6 max-w-xs rounded-xl border border-white/15 bg-black/75 p-5 text-center text-white backdrop-blur-md">
+                          <Globe className="mx-auto h-6 w-6 text-white/85" />
+                          <div className="mt-2 text-xs font-semibold uppercase tracking-wider text-white/75">
+                            External · {video.externalPlatform || 'External'}
+                          </div>
+                          <div className="mt-1 text-sm font-semibold leading-snug">{video.title}</div>
+                          {safeExternalLink && (
+                            <a
+                              href={safeExternalLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-white px-4 text-xs font-semibold text-[#202124]"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              Watch on {video.externalPlatform || 'Original App'}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <video
+                        ref={(el) => {
+                          videoRefs.current[video.id] = el;
+                        }}
+                        src={video.videoUrl}
+                        poster={video.posterUrl || undefined}
+                        playsInline
+                        loop
+                        muted={isMuted}
+                        preload={currentUser?.dataSaverMode ? 'metadata' : 'auto'}
+                        onClick={() => togglePlayPause(video)}
+                        onTimeUpdate={(e) => {
+                          const el = e.currentTarget;
+                          if (video.trimEndSec > video.trimStartSec && el.currentTime >= video.trimEndSec) {
+                            el.currentTime = video.trimStartSec;
+                          }
+                        }}
+                        onWaiting={() => setBufferingById((prev) => ({ ...prev, [video.id]: true }))}
+                        onPlaying={() => {
+                          setBufferingById((prev) => ({ ...prev, [video.id]: false }));
+                          setErrorById((prev) => ({ ...prev, [video.id]: null }));
+                        }}
+                        onCanPlay={() => setBufferingById((prev) => ({ ...prev, [video.id]: false }))}
+                        onError={() => {
+                          setBufferingById((prev) => ({ ...prev, [video.id]: false }));
+                          setErrorById((prev) => ({
+                            ...prev,
+                            [video.id]: 'This video could not be played in this browser.',
+                          }));
+                        }}
+                        className="h-full w-full cursor-pointer object-cover"
+                      />
+                    )}
 
-                    {isBuffering && !playbackError && (
+                    {isBuffering && !playbackError && resolvedMode === 'native_video' && (
                       <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-md bg-black/60 px-3 py-1 text-xs text-white backdrop-blur-sm">
                         Loading...
                       </div>
                     )}
 
-                    {playbackError && (
+                    {playbackError && resolvedMode === 'native_video' && (
                       <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/80 p-6 text-center">
                         <p className="text-base font-semibold text-white">{playbackError}</p>
                         <div className="mt-4 flex gap-3">
@@ -1039,8 +1266,21 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
                     {/* BOTTOM-LEFT METADATA — lowered right above transparent mobile 56px bottom nav */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pt-12 pb-[62px] lg:pb-4 pr-16">
+                      {video.rightsBasis === 'authorised_embed' && (
+                        <div className="mb-1.5 inline-flex items-center gap-1.5 rounded bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                          <Globe className="h-3 w-3 shrink-0" />
+                          <span>External</span>
+                          {video.externalPlatform && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{video.externalPlatform}</span>
+                            </>
+                          )}
+                        </div>
+                      )}
+
                       {video.textOverlay && (
-                        <div className="mb-1.5 inline-block max-w-full rounded-md bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                        <div className="mb-1.5 block max-w-full rounded-md bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
                           {video.textOverlay}
                         </div>
                       )}
@@ -1069,9 +1309,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         {isPaused && <span className="text-[11px] font-medium text-white/80">· Paused</span>}
                       </div>
 
-                      <p className="mt-1 text-sm text-white/95 line-clamp-2 leading-snug">
-                        {video.caption || video.title}
+                      <p className="mt-1 text-sm font-semibold text-white line-clamp-2 leading-snug">
+                        {video.title}
                       </p>
+
+                      {video.caption && video.caption !== video.title && (
+                        <p className="mt-0.5 text-xs text-white/85 line-clamp-2 leading-snug">
+                          {video.caption}
+                        </p>
+                      )}
 
                       {video.hashtags.length > 0 && (
                         <p className="mt-0.5 text-xs text-white/75 truncate">
@@ -1428,9 +1674,19 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     <span className="font-semibold">@{menuVideo.creatorUsername}</span>
                   </div>
                   <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">Title</span>
+                    <span className="font-medium text-right">{menuVideo.title}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
                     <span className="text-[var(--hp-muted)]">Source &amp; Rights</span>
                     <span className="font-medium text-right">{menuVideo.sourceAttribution}</span>
                   </div>
+                  {menuVideo.externalPlatform && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[var(--hp-muted)]">External App</span>
+                      <span className="font-medium text-right">{menuVideo.externalPlatform}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
                     <span className="text-[var(--hp-muted)]">Duration</span>
                     <span className="font-mono-nums">{menuVideo.durationSec}s</span>

@@ -160,3 +160,215 @@ export function formatFileSizeLabel(bytes: number | null | undefined): string {
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+export interface ParsedExternalSocialVideo {
+  valid: boolean;
+  sourceUrl: string | null;
+  platformName: string;
+  embedUrl: string | null;
+  directVideoUrl: string | null;
+  fallbackPosterUrl: string;
+  playbackMode: 'native_video' | 'upgraded_embed' | 'poster_link';
+  providerKind: 'youtube' | 'vimeo' | 'tiktok' | 'dailymotion' | 'instagram' | 'direct' | 'other';
+  externalId: string | null;
+}
+
+/**
+ * Parses an external social video URL (YouTube, Shorts, TikTok, Vimeo, Instagram, Dailymotion,
+ * X, Twitch, or direct HTTPS MP4/WebM) and builds an upgraded chromeless native-style player URL.
+ */
+export function parseExternalSocialVideo(rawUrl: string | null | undefined): ParsedExternalSocialVideo {
+  const safeUrl = sanitizeExternalHttpUrl(rawUrl);
+  if (!safeUrl) {
+    return {
+      valid: false,
+      sourceUrl: null,
+      platformName: 'External',
+      embedUrl: null,
+      directVideoUrl: null,
+      fallbackPosterUrl: '',
+      playbackMode: 'poster_link',
+      providerKind: 'other',
+      externalId: null,
+    };
+  }
+
+  const parsed = new URL(safeUrl);
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  const pathParts = parsed.pathname.split('/').filter(Boolean);
+
+  // Direct MP4 / WebM video URLs play natively inside HopPic's <video> player
+  if (/\.(mp4|webm|m4v)(\?|$)/i.test(parsed.pathname)) {
+    return {
+      valid: true,
+      sourceUrl: safeUrl,
+      platformName: host,
+      embedUrl: null,
+      directVideoUrl: safeUrl,
+      fallbackPosterUrl: '',
+      playbackMode: 'native_video',
+      providerKind: 'direct',
+      externalId: null,
+    };
+  }
+
+  // YouTube / YouTube Shorts (upgraded privacy-enhanced chromeless HD embed)
+  if (host === 'youtube.com' || host === 'youtu.be' || host === 'youtube-nocookie.com') {
+    let videoId: string | null = null;
+    let isShorts = false;
+    if (host === 'youtu.be') {
+      videoId = pathParts[0] || null;
+    } else if (pathParts[0] === 'shorts' && pathParts[1]) {
+      videoId = pathParts[1];
+      isShorts = true;
+    } else if ((pathParts[0] === 'embed' || pathParts[0] === 'live') && pathParts[1]) {
+      videoId = pathParts[1];
+    } else {
+      videoId = parsed.searchParams.get('v');
+    }
+
+    if (videoId && /^[A-Za-z0-9_-]{6,20}$/.test(videoId)) {
+      const embedParams = new URLSearchParams({
+        autoplay: '1',
+        mute: '1',
+        loop: '1',
+        playlist: videoId,
+        controls: '0',
+        modestbranding: '1',
+        rel: '0',
+        playsinline: '1',
+        iv_load_policy: '3',
+        disablekb: '1',
+        enablejsapi: '1',
+        vq: 'hd1080',
+      });
+      return {
+        valid: true,
+        sourceUrl: safeUrl,
+        platformName: isShorts ? 'YouTube Shorts' : 'YouTube',
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?${embedParams.toString()}`,
+        directVideoUrl: null,
+        fallbackPosterUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+        playbackMode: 'upgraded_embed',
+        providerKind: 'youtube',
+        externalId: videoId,
+      };
+    }
+  }
+
+  // Vimeo (background=1 removes player chrome & titles cleanly)
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+    const numericPart = [...pathParts].reverse().find((seg) => /^\d{5,15}$/.test(seg)) || null;
+    if (numericPart) {
+      return {
+        valid: true,
+        sourceUrl: safeUrl,
+        platformName: 'Vimeo',
+        embedUrl: `https://player.vimeo.com/video/${numericPart}?autoplay=1&muted=1&loop=1&background=1&dnt=1&quality=1080p`,
+        directVideoUrl: null,
+        fallbackPosterUrl: '',
+        playbackMode: 'upgraded_embed',
+        providerKind: 'vimeo',
+        externalId: numericPart,
+      };
+    }
+  }
+
+  // TikTok (chromeless Player v1 for standard /video/{id} URLs)
+  if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
+    const vidIdx = pathParts.indexOf('video');
+    const videoId = vidIdx >= 0 ? pathParts[vidIdx + 1] : null;
+    if (videoId && /^\d{8,25}$/.test(videoId)) {
+      return {
+        valid: true,
+        sourceUrl: safeUrl,
+        platformName: 'TikTok',
+        embedUrl: `https://www.tiktok.com/player/v1/${videoId}?music_info=0&description=0&controls=0&autoplay=1&loop=1&rel=0`,
+        directVideoUrl: null,
+        fallbackPosterUrl: '',
+        playbackMode: 'upgraded_embed',
+        providerKind: 'tiktok',
+        externalId: videoId,
+      };
+    }
+    return {
+      valid: true,
+      sourceUrl: safeUrl,
+      platformName: 'TikTok',
+      embedUrl: null,
+      directVideoUrl: null,
+      fallbackPosterUrl: '',
+      playbackMode: 'poster_link',
+      providerKind: 'tiktok',
+      externalId: null,
+    };
+  }
+
+  // Dailymotion
+  if (host === 'dailymotion.com' || host === 'dai.ly') {
+    const id = host === 'dai.ly' ? pathParts[0] : pathParts[0] === 'video' ? pathParts[1] : null;
+    if (id && /^[A-Za-z0-9]{5,15}$/.test(id)) {
+      return {
+        valid: true,
+        sourceUrl: safeUrl,
+        platformName: 'Dailymotion',
+        embedUrl: `https://geo.dailymotion.com/player.html?video=${encodeURIComponent(id)}&mute=true&controls=false&ui-start-screen-info=false&queue-enable=false`,
+        directVideoUrl: null,
+        fallbackPosterUrl: '',
+        playbackMode: 'upgraded_embed',
+        providerKind: 'dailymotion',
+        externalId: id,
+      };
+    }
+  }
+
+  // Instagram Reels / Posts
+  if (host === 'instagram.com') {
+    const kind = pathParts[0] === 'reel' || pathParts[0] === 'reels' ? 'reel' : pathParts[0] === 'p' ? 'p' : null;
+    const code = kind ? pathParts[1] : null;
+    if (kind && code && /^[A-Za-z0-9_-]{5,30}$/.test(code)) {
+      return {
+        valid: true,
+        sourceUrl: safeUrl,
+        platformName: 'Instagram',
+        embedUrl: `https://www.instagram.com/${kind}/${code}/embed/?cr=1&v=14`,
+        directVideoUrl: null,
+        fallbackPosterUrl: '',
+        playbackMode: 'upgraded_embed',
+        providerKind: 'instagram',
+        externalId: code,
+      };
+    }
+    return {
+      valid: true,
+      sourceUrl: safeUrl,
+      platformName: 'Instagram',
+      embedUrl: null,
+      directVideoUrl: null,
+      fallbackPosterUrl: '',
+      playbackMode: 'poster_link',
+      providerKind: 'instagram',
+      externalId: null,
+    };
+  }
+
+  // Other well-known social media apps (X, Twitch, Reddit, Facebook)
+  let platformName = host;
+  if (host === 'x.com' || host === 'twitter.com') platformName = 'X';
+  else if (host === 'twitch.tv' || host === 'clips.twitch.tv') platformName = 'Twitch';
+  else if (host === 'reddit.com' || host === 'redd.it') platformName = 'Reddit';
+  else if (host === 'facebook.com' || host === 'fb.watch') platformName = 'Facebook';
+
+  return {
+    valid: true,
+    sourceUrl: safeUrl,
+    platformName,
+    embedUrl: null,
+    directVideoUrl: null,
+    fallbackPosterUrl: '',
+    playbackMode: 'poster_link',
+    providerKind: 'other',
+    externalId: null,
+  };
+}
+

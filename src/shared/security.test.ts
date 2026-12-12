@@ -29,6 +29,7 @@ import {
   detectVisitorPlatform,
   filterAndRankFeedVideos,
   formatDownloadWatermarkLabel,
+  parseExternalSocialVideo,
   sanitizeExternalHttpUrl,
 } from './videoRules';
 import type { MediaAssetRecord, VideoRecord } from './types';
@@ -419,5 +420,44 @@ test('Platform detector identifies Android, iOS, Windows, macOS, and Linux accur
   assert.equal(detectVisitorPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)'), 'macos');
   assert.equal(detectVisitorPlatform('Mozilla/5.0 (X11; Ubuntu; Linux x86_64)'), 'linux');
 });
+
+test('External social video parser upgrades YouTube, Shorts, Vimeo, TikTok, and direct MP4 safely', () => {
+  const ytShorts = parseExternalSocialVideo('https://www.youtube.com/shorts/dQw4w9WgXcQ');
+  assert.equal(ytShorts.valid, true);
+  assert.equal(ytShorts.platformName, 'YouTube Shorts');
+  assert.equal(ytShorts.playbackMode, 'upgraded_embed');
+  assert.match(ytShorts.embedUrl || '', /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?/);
+  assert.match(ytShorts.embedUrl || '', /controls=0/);
+  assert.match(ytShorts.embedUrl || '', /enablejsapi=1/);
+  assert.equal(ytShorts.fallbackPosterUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
+
+  const ytWatch = parseExternalSocialVideo('https://youtu.be/M7lc1UVf-VE');
+  assert.equal(ytWatch.valid, true);
+  assert.equal(ytWatch.platformName, 'YouTube');
+  assert.equal(ytWatch.playbackMode, 'upgraded_embed');
+  assert.match(ytWatch.embedUrl || '', /youtube-nocookie\.com\/embed\/M7lc1UVf-VE/);
+
+  const vimeo = parseExternalSocialVideo('https://vimeo.com/76979871');
+  assert.equal(vimeo.valid, true);
+  assert.equal(vimeo.platformName, 'Vimeo');
+  assert.equal(vimeo.playbackMode, 'upgraded_embed');
+  assert.match(vimeo.embedUrl || '', /player\.vimeo\.com\/video\/76979871\?.*background=1/);
+
+  const tiktok = parseExternalSocialVideo('https://www.tiktok.com/@scout2015/video/6718335390845095173');
+  assert.equal(tiktok.valid, true);
+  assert.equal(tiktok.platformName, 'TikTok');
+  assert.equal(tiktok.playbackMode, 'upgraded_embed');
+  assert.match(tiktok.embedUrl || '', /tiktok\.com\/player\/v1\/6718335390845095173\?.*controls=0/);
+
+  const directMp4 = parseExternalSocialVideo('https://cdn.example.com/clips/skate_line.mp4');
+  assert.equal(directMp4.valid, true);
+  assert.equal(directMp4.playbackMode, 'native_video');
+  assert.equal(directMp4.directVideoUrl, 'https://cdn.example.com/clips/skate_line.mp4');
+  assert.equal(directMp4.embedUrl, null);
+
+  const unsafe = parseExternalSocialVideo('http://youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(unsafe.valid, false);
+});
+
 
 

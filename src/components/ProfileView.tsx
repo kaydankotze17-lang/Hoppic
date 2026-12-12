@@ -630,14 +630,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   onClick={() => onSelectVideo(v.id)}
                   className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-black text-left"
                 >
-                  <video
-                    src={v.videoUrl}
-                    poster={v.posterUrl || undefined}
-                    muted
-                    playsInline
-                    preload="metadata"
-                    className="h-full w-full object-cover"
-                  />
+                  {v.videoUrl ? (
+                    <video
+                      src={v.videoUrl}
+                      poster={v.posterUrl || undefined}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : v.posterUrl ? (
+                    <img
+                      src={v.posterUrl}
+                      alt={v.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-[#18191c] text-xs text-white/60">
+                      <Play className="h-6 w-6" />
+                    </div>
+                  )}
+                  {v.rightsBasis === 'authorised_embed' && (
+                    <div className="absolute top-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      External{v.externalPlatform ? ` · ${v.externalPlatform}` : ''}
+                    </div>
+                  )}
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-2.5">
                     <div className="truncate text-xs font-semibold text-white">{v.title}</div>
                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/80 font-mono-nums">

@@ -34,6 +34,7 @@ import {
   canDownloadHopPicVideo,
   filterAndRankFeedVideos,
   formatDownloadWatermarkLabel,
+  parseExternalSocialVideo,
   sanitizeExternalHttpUrl,
 } from '../shared/videoRules';
 import type {
@@ -65,6 +66,7 @@ import {
   verifyTotpCode,
 } from './auth';
 import { isEmailProviderConfigured, sendTransactionalCodeEmail } from './email';
+import { inspectExternalVideoSource } from './externalMedia';
 import {
   consumeOAuthState,
   createOAuthState,
@@ -249,6 +251,10 @@ function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser
     downloadsCount: typeof video.downloadsCount === 'number' ? video.downloadsCount : 0,
     watermarkIncludeCreator: video.watermarkIncludeCreator !== false,
     externalSourceUrl: video.externalSourceUrl || null,
+    externalPlatform: video.externalPlatform || null,
+    externalEmbedUrl: video.externalEmbedUrl || null,
+    playbackMode:
+      video.playbackMode || (video.videoUrl ? 'native_video' : video.externalEmbedUrl ? 'upgraded_embed' : 'poster_link'),
     likesCount: db.videoLikes.filter((l) => l.videoId === video.id).length,
     commentsCount: db.comments.filter((c) => c.videoId === video.id).length,
     repostsCount: db.videoReposts.filter((r) => r.videoId === video.id).length,
@@ -1866,6 +1872,7 @@ export function createApiRouter(): express.Router {
         requestedRights === 'authorised_embed' ? false : req.body?.allowDownloads !== 'false';
       const watermarkIncludeCreator = req.body?.watermarkIncludeCreator !== 'false';
 
+      const parsedExternal = sanitizedExternalUrl ? parseExternalSocialVideo(sanitizedExternalUrl) : null;
       const newVideo: VideoRecord = {
         id: videoId,
         creatorId: user.id,
@@ -1891,9 +1898,12 @@ export function createApiRouter(): express.Router {
         rightsBasis: requestedRights,
         sourceAttribution:
           requestedRights === 'authorised_embed'
-            ? `Authorised External Post · @${user.username}`
+            ? `External · ${parsedExternal?.platformName || 'External'} · @${user.username}`
             : `Original Upload by @${user.username}`,
         externalSourceUrl: sanitizedExternalUrl,
+        externalPlatform: requestedRights === 'authorised_embed' ? parsedExternal?.platformName || 'External' : null,
+        externalEmbedUrl: null,
+        playbackMode: 'native_video',
         allowComments: ['everyone', 'followers', 'off'].includes(req.body?.allowComments)
           ? req.body.allowComments
           : 'everyone',
@@ -1942,6 +1952,179 @@ export function createApiRouter(): express.Router {
       res.status(201).json({
         video: enrichVideo(db, newVideo, user),
         duplicateHashDetected: duplicates.length > 0,
+      });
+    },
+  );
+
+  router.post(
+    '/videos/external-inspect',
+    requireAuth,
+    requireApprovedCreator,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.currentUser!;
+      if (!checkRateLimit(`ext_inspect:${user.id}`, 25, 60_000)) {
+        res.status(429).json({ error: 'Too many URL lookups. Please wait a minute.' });
+        return;
+      }
+      const rawUrl = String(req.body?.url || '').trim();
+      const metadata = await inspectExternalVideoSource(rawUrl);
+      if (!metadata) {
+        res.status(400).json({
+          error: 'Enter a valid public HTTPS video link (YouTube, TikTok, Vimeo, Instagram, Dailymotion, or direct MP4/WebM).',
+        });
+        return;
+      }
+      res.json({ metadata });
+    },
+  );
+
+  router.post(
+    '/videos/external',
+    requireAuth,
+    requireApprovedCreator,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const db = req.db!;
+      const user = req.currentUser!;
+      if (db.config.disabledFeatures.uploads) {
+        res.status(503).json({ error: 'Video publishing is temporarily paused for maintenance.' });
+        return;
+      }
+      if (!checkRateLimit(`upload:${user.id}`, 15, 60_000)) {
+        res.status(429).json({ error: 'Publishing rate limit reached. Please wait a minute.' });
+        return;
+      }
+
+      const rawUrl = String(req.body?.externalSourceUrl || '').trim();
+      const parsed = parseExternalSocialVideo(rawUrl);
+      if (!parsed.valid || !parsed.sourceUrl) {
+        res.status(400).json({
+          error: 'Enter a valid public HTTPS video URL from an external social media app or direct MP4/WebM.',
+        });
+        return;
+      }
+
+      let inspectedTitle = String(req.body?.title || '').trim().slice(0, 120);
+      let posterUrl = sanitizeExternalHttpUrl(req.body?.posterUrl) || parsed.fallbackPosterUrl || '';
+      let directVideoUrl = sanitizeExternalHttpUrl(req.body?.directVideoUrl) || parsed.directVideoUrl || '';
+      let embedUrl = parsed.embedUrl;
+      let playbackMode = parsed.playbackMode;
+      let platformName = String(req.body?.platformName || '').trim().slice(0, 40) || parsed.platformName;
+      let creatorHandle = String(req.body?.creatorHandle || '').trim().slice(0, 60);
+      let durationSec = Math.max(1, Number(req.body?.durationSec) || 30);
+
+      // Ensure exact social media app title & upgraded playback metadata are always pulled when missing
+      if (!inspectedTitle || !posterUrl || (!directVideoUrl && !embedUrl)) {
+        const metadata = await inspectExternalVideoSource(parsed.sourceUrl);
+        if (metadata) {
+          if (!inspectedTitle) inspectedTitle = metadata.originalTitle;
+          if (!posterUrl) posterUrl = metadata.posterUrl;
+          if (!directVideoUrl && metadata.directVideoUrl) {
+            directVideoUrl = metadata.directVideoUrl;
+          }
+          if (metadata.playbackMode === 'native_video' && directVideoUrl) {
+            playbackMode = 'native_video';
+            embedUrl = null;
+          } else if (!embedUrl && metadata.embedUrl) {
+            embedUrl = metadata.embedUrl;
+            playbackMode = metadata.playbackMode;
+          }
+          platformName = metadata.platformName || platformName;
+          if (!creatorHandle && metadata.creatorHandle) creatorHandle = metadata.creatorHandle;
+          if (metadata.durationSec > 0) durationSec = metadata.durationSec;
+        }
+      }
+
+      if (directVideoUrl && /\.(mp4|webm|m4v)(\?|$)/i.test(directVideoUrl)) {
+        playbackMode = 'native_video';
+        embedUrl = null;
+      } else if (embedUrl) {
+        playbackMode = 'upgraded_embed';
+      } else {
+        playbackMode = 'poster_link';
+      }
+
+      const finalTitle = (inspectedTitle || `${platformName} Video`).trim().slice(0, 120);
+      const caption = String(req.body?.caption || '').trim().slice(0, 500);
+      const textOverlay = String(req.body?.textOverlay || '').trim().slice(0, 90);
+      const soundTitle = String(
+        req.body?.soundTitle || (creatorHandle ? `${platformName} · ${creatorHandle}` : `${platformName} Audio`),
+      )
+        .trim()
+        .slice(0, 90);
+      const hashtagsRaw = String(req.body?.hashtags || '');
+      const hashtags = hashtagsRaw
+        .split(/[\s,]+/)
+        .map((t) => t.replace(/^#/, '').trim().toLowerCase())
+        .filter(Boolean)
+        .slice(0, 8);
+      const visibility = ['public', 'creator_beta', 'unlisted', 'draft'].includes(req.body?.visibility)
+        ? req.body.visibility
+        : 'public';
+      const allowComments = ['everyone', 'followers', 'off'].includes(req.body?.allowComments)
+        ? req.body.allowComments
+        : 'everyone';
+
+      const videoId = `vid_${crypto.randomBytes(8).toString('hex')}`;
+      const now = new Date().toISOString();
+
+      const newVideo: VideoRecord = {
+        id: videoId,
+        creatorId: user.id,
+        creatorUsername: user.username,
+        creatorDisplayName: user.displayName,
+        creatorAvatarUrl: user.avatarUrl || '',
+        title: finalTitle,
+        caption,
+        hashtags,
+        soundTitle,
+        soundPermittedReuse: false,
+        videoUrl: directVideoUrl,
+        posterUrl,
+        mimeType: directVideoUrl.endsWith('.webm') ? 'video/webm' : 'video/mp4',
+        fileSizeBytes: 0,
+        durationSec,
+        trimStartSec: 0,
+        trimEndSec: durationSec,
+        textOverlay,
+        visibility,
+        processingStatus: 'ready',
+        rightsBasis: 'authorised_embed',
+        sourceAttribution: creatorHandle
+          ? `External · ${platformName} (${creatorHandle})`
+          : `External · ${platformName}`,
+        externalSourceUrl: parsed.sourceUrl,
+        externalPlatform: platformName,
+        externalEmbedUrl: embedUrl,
+        playbackMode,
+        allowComments,
+        allowDownloads: false,
+        watermarkIncludeCreator: false,
+        isFeatured: false,
+        isArchived: false,
+        archivedAt: null,
+        likesCount: 0,
+        commentsCount: 0,
+        repostsCount: 0,
+        savesCount: 0,
+        downloadsCount: 0,
+        viewsCount: 0,
+        createdAt: now,
+      };
+
+      db.videos.unshift(newVideo);
+      addAuditLog(
+        db,
+        user.id,
+        user.username,
+        'VIDEO_EXTERNAL_IMPORTED',
+        'video',
+        newVideo.id,
+        `Published External (${platformName}) "${finalTitle}" [${playbackMode}]`,
+      );
+      saveDb(db);
+
+      res.status(201).json({
+        video: enrichVideo(db, newVideo, user),
       });
     },
   );

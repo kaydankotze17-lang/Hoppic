@@ -8,7 +8,9 @@ import {
   Eye,
   EyeOff,
   Film,
+  Globe,
   HardDrive,
+  Link2,
   Lock,
   Scissors,
   ShieldCheck,
@@ -19,6 +21,7 @@ import {
 import { apiRequest } from '../lib/api';
 import type {
   AccountStorageInsights,
+  ExternalVideoMetadata,
   PrivateAccountDetails,
   RightsBasis,
   VideoRecord,
@@ -58,6 +61,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
 
   const [insights, setInsights] = useState<AccountStorageInsights | null>(null);
 
+  const [sourceMode, setSourceMode] = useState<'file' | 'external'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [durationSec, setDurationSec] = useState<number>(15);
@@ -72,6 +76,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const [allowComments, setAllowComments] = useState<'everyone' | 'followers' | 'off'>('everyone');
   const [rightsBasis, setRightsBasis] = useState<RightsBasis>('original_creator');
   const [externalSourceUrl, setExternalSourceUrl] = useState('');
+  const [inspectingExternal, setInspectingExternal] = useState(false);
+  const [inspectedExternal, setInspectedExternal] = useState<ExternalVideoMetadata | null>(null);
   const [allowDownloads, setAllowDownloads] = useState(true);
   const [watermarkIncludeCreator, setWatermarkIncludeCreator] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -141,16 +147,95 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     }
   }
 
+  async function handleInspectExternalUrl() {
+    const trimmed = externalSourceUrl.trim();
+    if (!trimmed) {
+      setUploadError('Paste a public HTTPS link from YouTube, TikTok, Vimeo, Instagram, or an MP4/WebM URL.');
+      return;
+    }
+    setInspectingExternal(true);
+    setUploadError(null);
+    setUploadSuccess(null);
+    try {
+      const res = await apiRequest<{ metadata: ExternalVideoMetadata }>('/api/videos/external-inspect', {
+        method: 'POST',
+        body: JSON.stringify({ url: trimmed }),
+      });
+      setInspectedExternal(res.metadata);
+      // Always preserve the exact title from the external social media app
+      setTitle(res.metadata.originalTitle);
+      if (res.metadata.creatorHandle) {
+        setSoundTitle(`${res.metadata.platformName} · ${res.metadata.creatorHandle}`);
+      } else {
+        setSoundTitle(`${res.metadata.platformName} Audio`);
+      }
+      if (res.metadata.durationSec > 0) {
+        setDurationSec(res.metadata.durationSec);
+      }
+    } catch (err) {
+      setInspectedExternal(null);
+      setUploadError(err instanceof Error ? err.message : 'Unable to inspect external video URL.');
+    } finally {
+      setInspectingExternal(false);
+    }
+  }
+
   async function handleUploadSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setUploadError(null);
+    setUploadSuccess(null);
+    setDuplicateNotice(null);
+
+    if (sourceMode === 'external') {
+      const trimmedUrl = externalSourceUrl.trim();
+      if (!trimmedUrl) {
+        setUploadError('Enter a valid external social media video URL first.');
+        return;
+      }
+      setUploading(true);
+      try {
+        const res = await apiRequest<{ video: VideoRecord }>('/api/videos/external', {
+          method: 'POST',
+          body: JSON.stringify({
+            externalSourceUrl: trimmedUrl,
+            title: title.trim(),
+            caption,
+            hashtags,
+            soundTitle,
+            textOverlay,
+            visibility,
+            allowComments,
+            posterUrl: inspectedExternal?.posterUrl || '',
+            directVideoUrl: inspectedExternal?.directVideoUrl || '',
+            platformName: inspectedExternal?.platformName || '',
+            creatorHandle: inspectedExternal?.creatorHandle || '',
+            durationSec: inspectedExternal?.durationSec || durationSec,
+          }),
+        });
+        onVideoCreated(res.video);
+        setUploadSuccess(
+          `Published "${res.video.title}" (External · ${res.video.externalPlatform || 'External'}).`,
+        );
+        setExternalSourceUrl('');
+        setInspectedExternal(null);
+        setTitle('');
+        setCaption('');
+        setTextOverlay('');
+        setHashtags('');
+        setSoundTitle('Original Audio');
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Could not publish external video.');
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
+
     if (!selectedFile) {
       setUploadError('Select a real .mp4 or .webm video file first.');
       return;
     }
     setUploading(true);
-    setUploadError(null);
-    setUploadSuccess(null);
-    setDuplicateNotice(null);
     try {
       const form = new FormData();
       form.append('videoFile', selectedFile);
@@ -499,7 +584,39 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
           onSubmit={handleUploadSubmit}
           className="space-y-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-7"
         >
-          <h2 className="text-lg font-semibold">New Video</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">New Video</h2>
+            <div className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSourceMode('file');
+                  setUploadError(null);
+                }}
+                className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors ${
+                  sourceMode === 'file'
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                Upload Video File
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSourceMode('external');
+                  setUploadError(null);
+                }}
+                className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors ${
+                  sourceMode === 'external'
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                External Video Source
+              </button>
+            </div>
+          </div>
 
           {uploadError && (
             <div
@@ -532,111 +649,216 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
             </div>
           )}
 
-          <div>
-            <label
-              htmlFor="video-file-input"
-              className="flex min-h-[84px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 py-4 text-center hover:bg-[var(--hp-surface-2)]/40"
-            >
-              <UploadCloud className="h-6 w-6" />
-              <span className="mt-1.5 text-sm font-medium">
-                {selectedFile ? selectedFile.name : 'Choose MP4 or WebM Video (Max 50 MB)'}
-              </span>
-              <span className="mt-0.5 text-xs text-[var(--hp-muted)]">
-                MP4 and WebM supported · Up to 50 MB per video
-              </span>
-              <input
-                id="video-file-input"
-                type="file"
-                accept="video/mp4,video/webm,.mp4,.webm"
-                onChange={handleFileChange}
-                className="sr-only"
-              />
-            </label>
-          </div>
+          {sourceMode === 'external' ? (
+            <div className="space-y-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--hp-text)]">
+                <Globe className="h-4 w-4 text-[var(--hp-brand)]" />
+                <span>External Social Media Video URL</span>
+              </div>
+              <p className="text-xs text-[var(--hp-muted)]">
+                Paste a link from YouTube, YouTube Shorts, TikTok, Vimeo, Instagram, Dailymotion, or direct MP4/WebM. HopPic upgrades playback into the native feed player, keeps the app&apos;s exact title, and marks it as External.
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+                  <input
+                    id="external-video-url"
+                    type="url"
+                    required
+                    value={externalSourceUrl}
+                    onChange={(e) => {
+                      setExternalSourceUrl(e.target.value);
+                      if (inspectedExternal && inspectedExternal.sourceUrl !== e.target.value.trim()) {
+                        setInspectedExternal(null);
+                      }
+                    }}
+                    placeholder="https://www.youtube.com/shorts/... or https://vimeo.com/..."
+                    className="w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-9 pr-3 text-sm"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleInspectExternalUrl()}
+                  disabled={inspectingExternal}
+                  className="min-h-[44px] shrink-0 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 text-xs font-semibold hover:opacity-90 disabled:opacity-60"
+                >
+                  {inspectingExternal ? 'Fetching...' : 'Fetch App Title & Preview'}
+                </button>
+              </div>
 
-          {previewUrl && (
-            <div className="grid grid-cols-1 gap-4 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 sm:grid-cols-2">
-              <div className="relative mx-auto aspect-[9/16] w-44 overflow-hidden rounded-lg bg-black">
-                <video
-                  src={previewUrl}
-                  controls
-                  playsInline
-                  onLoadedMetadata={(e) => {
-                    const dur = Math.max(1, Math.round(e.currentTarget.duration || 15));
-                    setDurationSec(dur);
-                    setTrimStartSec(0);
-                    setTrimEndSec(dur);
-                  }}
-                  className="h-full w-full object-cover"
-                />
-                {textOverlay && (
-                  <div className="pointer-events-none absolute bottom-10 left-2 right-2 rounded bg-black/65 px-2 py-1 text-center text-xs font-medium text-white">
-                    {textOverlay}
+              {inspectedExternal && (
+                <div className="grid grid-cols-1 gap-4 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5 sm:grid-cols-12">
+                  <div className="relative mx-auto aspect-[9/16] w-36 overflow-hidden rounded-lg bg-black sm:col-span-4">
+                    {inspectedExternal.playbackMode === 'native_video' && inspectedExternal.directVideoUrl ? (
+                      <video
+                        src={inspectedExternal.directVideoUrl}
+                        poster={inspectedExternal.posterUrl || undefined}
+                        muted
+                        playsInline
+                        controls
+                        className="h-full w-full object-cover"
+                      />
+                    ) : inspectedExternal.posterUrl ? (
+                      <img
+                        src={inspectedExternal.posterUrl}
+                        alt={inspectedExternal.originalTitle}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-white/70">
+                        External Preview
+                      </div>
+                    )}
+                    <div className="pointer-events-none absolute top-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      External · {inspectedExternal.platformName}
+                    </div>
                   </div>
-                )}
+                  <div className="space-y-2 text-xs sm:col-span-8">
+                    <div className="font-semibold text-[var(--hp-text)]">
+                      Exact App Title Retrieved
+                    </div>
+                    <div className="rounded-md border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-sm font-medium text-[var(--hp-text)]">
+                      {inspectedExternal.originalTitle}
+                    </div>
+                    <div className="space-y-1 text-[11px] text-[var(--hp-muted)]">
+                      <div>
+                        Platform: <strong className="text-[var(--hp-text)]">{inspectedExternal.platformName}</strong>
+                      </div>
+                      <div>
+                        Playback:{' '}
+                        <strong className="text-[var(--hp-text)]">
+                          {inspectedExternal.playbackMode === 'native_video'
+                            ? 'Direct Native Stream'
+                            : inspectedExternal.playbackMode === 'upgraded_embed'
+                            ? 'Upgraded Native Player'
+                            : 'External Poster Card'}
+                        </strong>
+                      </div>
+                      {inspectedExternal.creatorHandle && (
+                        <div>
+                          Original Creator:{' '}
+                          <strong className="text-[var(--hp-text)]">{inspectedExternal.creatorHandle}</strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div>
+                <label
+                  htmlFor="video-file-input"
+                  className="flex min-h-[84px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 py-4 text-center hover:bg-[var(--hp-surface-2)]/40"
+                >
+                  <UploadCloud className="h-6 w-6" />
+                  <span className="mt-1.5 text-sm font-medium">
+                    {selectedFile ? selectedFile.name : 'Choose MP4 or WebM Video (Max 50 MB)'}
+                  </span>
+                  <span className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    MP4 and WebM supported · Up to 50 MB per video
+                  </span>
+                  <input
+                    id="video-file-input"
+                    type="file"
+                    accept="video/mp4,video/webm,.mp4,.webm"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
+                </label>
               </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor="trim-start" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
-                    <Scissors className="h-3.5 w-3.5" />
-                    Trim Start: <span className="font-mono-nums text-[var(--hp-text)]">{trimStartSec}s</span>
-                  </label>
-                  <input
-                    id="trim-start"
-                    type="range"
-                    min={0}
-                    max={Math.max(0, trimEndSec - 1)}
-                    value={trimStartSec}
-                    onChange={(e) => setTrimStartSec(Number(e.target.value))}
-                    className="mt-1 w-full accent-[var(--hp-accent)]"
-                  />
+              {previewUrl && (
+                <div className="grid grid-cols-1 gap-4 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 sm:grid-cols-2">
+                  <div className="relative mx-auto aspect-[9/16] w-44 overflow-hidden rounded-lg bg-black">
+                    <video
+                      src={previewUrl}
+                      controls
+                      playsInline
+                      onLoadedMetadata={(e) => {
+                        const dur = Math.max(1, Math.round(e.currentTarget.duration || 15));
+                        setDurationSec(dur);
+                        setTrimStartSec(0);
+                        setTrimEndSec(dur);
+                      }}
+                      className="h-full w-full object-cover"
+                    />
+                    {textOverlay && (
+                      <div className="pointer-events-none absolute bottom-10 left-2 right-2 rounded bg-black/65 px-2 py-1 text-center text-xs font-medium text-white">
+                        {textOverlay}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="trim-start" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
+                        <Scissors className="h-3.5 w-3.5" />
+                        Trim Start: <span className="font-mono-nums text-[var(--hp-text)]">{trimStartSec}s</span>
+                      </label>
+                      <input
+                        id="trim-start"
+                        type="range"
+                        min={0}
+                        max={Math.max(0, trimEndSec - 1)}
+                        value={trimStartSec}
+                        onChange={(e) => setTrimStartSec(Number(e.target.value))}
+                        className="mt-1 w-full accent-[var(--hp-accent)]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="trim-end" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
+                        <Scissors className="h-3.5 w-3.5" />
+                        Trim End: <span className="font-mono-nums text-[var(--hp-text)]">{trimEndSec}s</span>
+                      </label>
+                      <input
+                        id="trim-end"
+                        type="range"
+                        min={Math.min(durationSec, trimStartSec + 1)}
+                        max={durationSec}
+                        value={trimEndSec}
+                        onChange={(e) => setTrimEndSec(Number(e.target.value))}
+                        className="mt-1 w-full accent-[var(--hp-accent)]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="text-overlay" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
+                        <Type className="h-3.5 w-3.5" />
+                        Text Overlay
+                      </label>
+                      <input
+                        id="text-overlay"
+                        type="text"
+                        maxLength={90}
+                        value={textOverlay}
+                        onChange={(e) => setTextOverlay(e.target.value)}
+                        placeholder="Optional caption overlay"
+                        className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="trim-end" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
-                    <Scissors className="h-3.5 w-3.5" />
-                    Trim End: <span className="font-mono-nums text-[var(--hp-text)]">{trimEndSec}s</span>
-                  </label>
-                  <input
-                    id="trim-end"
-                    type="range"
-                    min={Math.min(durationSec, trimStartSec + 1)}
-                    max={durationSec}
-                    value={trimEndSec}
-                    onChange={(e) => setTrimEndSec(Number(e.target.value))}
-                    className="mt-1 w-full accent-[var(--hp-accent)]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="text-overlay" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
-                    <Type className="h-3.5 w-3.5" />
-                    Text Overlay
-                  </label>
-                  <input
-                    id="text-overlay"
-                    type="text"
-                    maxLength={90}
-                    value={textOverlay}
-                    onChange={(e) => setTextOverlay(e.target.value)}
-                    placeholder="Optional caption overlay"
-                    className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                  />
-                </div>
-              </div>
-            </div>
+              )}
+            </>
           )}
 
           <div>
             <label htmlFor="vid-title" className="block text-xs font-medium text-[var(--hp-muted)]">
-              Title
+              {sourceMode === 'external' ? 'Title (Synced from External Social Media App)' : 'Title'}
             </label>
             <input
               id="vid-title"
               type="text"
-              required
+              required={sourceMode === 'file'}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Video title"
+              placeholder={
+                sourceMode === 'external'
+                  ? 'Auto-filled from external app (or enter custom title)'
+                  : 'Video title'
+              }
               className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
             />
           </div>
@@ -723,79 +945,87 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="vid-rights" className="block text-xs font-medium text-[var(--hp-muted)]">
-              Content Source
-            </label>
-            <div className="mt-1">
-              <CustomSelect
-                id="vid-rights"
-                ariaLabel="Video content source"
-                value={rightsBasis}
-                onChange={(val) => setRightsBasis(val as RightsBasis)}
-                options={[
-                  { value: 'original_creator', label: 'HopPic Original Upload' },
-                  { value: 'creator_licensed', label: 'Creator Licensed Clip' },
-                  { value: 'authorised_embed', label: 'Authorised External Platform Clip' },
-                ]}
-              />
-            </div>
-          </div>
-
-          {rightsBasis === 'authorised_embed' ? (
-            <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-xs">
-              <label htmlFor="vid-external-url" className="block font-medium text-[var(--hp-muted)]">
-                Original Platform URL (HTTPS only)
-              </label>
-              <input
-                id="vid-external-url"
-                type="url"
-                value={externalSourceUrl}
-                onChange={(e) => setExternalSourceUrl(e.target.value)}
-                placeholder="https://example.com/original-post"
-                className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-              />
-              <p className="text-[var(--hp-muted)]">
-                External-platform videos are never downloadable or branded with a HopPic watermark.
-              </p>
+          {sourceMode === 'external' ? (
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-3 text-xs text-[var(--hp-muted)]">
+              External videos are labelled <strong className="text-[var(--hp-text)]">External</strong>, play inside HopPic&apos;s native feed interface, and are never downloadable or branded with a HopPic watermark.
             </div>
           ) : (
-            <div className="space-y-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-              <div className="text-xs font-semibold text-[var(--hp-text)]">
-                Download &amp; HopPic Watermark Settings
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <ToggleSwitch
-                  checked={allowDownloads}
-                  onChange={setAllowDownloads}
-                  label="Allow video downloads"
-                  description="Viewers can download this clip with a HopPic watermark"
-                />
-                <ToggleSwitch
-                  checked={watermarkIncludeCreator}
-                  onChange={setWatermarkIncludeCreator}
-                  label="Show @username in watermark"
-                  description="Displays creator attribution next to the HopPic logo"
-                />
+            <>
+              <div>
+                <label htmlFor="vid-rights" className="block text-xs font-medium text-[var(--hp-muted)]">
+                  Content Source
+                </label>
+                <div className="mt-1">
+                  <CustomSelect
+                    id="vid-rights"
+                    ariaLabel="Video content source"
+                    value={rightsBasis}
+                    onChange={(val) => setRightsBasis(val as RightsBasis)}
+                    options={[
+                      { value: 'original_creator', label: 'HopPic Original Upload' },
+                      { value: 'creator_licensed', label: 'Creator Licensed Clip' },
+                      { value: 'authorised_embed', label: 'Authorised External Platform Clip' },
+                    ]}
+                  />
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3.5 py-2.5">
-                <div className="text-xs">
-                  <div className="font-medium text-[var(--hp-text)]">Watermark Preview</div>
-                  <div className="text-[11px] text-[var(--hp-muted)]">
-                    {allowDownloads
-                      ? 'Shown subtly on downloaded HopPic videos'
-                      : 'Downloads are currently off for viewers'}
+              {rightsBasis === 'authorised_embed' ? (
+                <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-xs">
+                  <label htmlFor="vid-external-url" className="block font-medium text-[var(--hp-muted)]">
+                    Original Platform URL (HTTPS only)
+                  </label>
+                  <input
+                    id="vid-external-url"
+                    type="url"
+                    value={externalSourceUrl}
+                    onChange={(e) => setExternalSourceUrl(e.target.value)}
+                    placeholder="https://example.com/original-post"
+                    className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                  />
+                  <p className="text-[var(--hp-muted)]">
+                    External-platform videos are never downloadable or branded with a HopPic watermark.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-xs font-semibold text-[var(--hp-text)]">
+                    Download &amp; HopPic Watermark Settings
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <ToggleSwitch
+                      checked={allowDownloads}
+                      onChange={setAllowDownloads}
+                      label="Allow video downloads"
+                      description="Viewers can download this clip with a HopPic watermark"
+                    />
+                    <ToggleSwitch
+                      checked={watermarkIncludeCreator}
+                      onChange={setWatermarkIncludeCreator}
+                      label="Show @username in watermark"
+                      description="Displays creator attribution next to the HopPic logo"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3.5 py-2.5">
+                    <div className="text-xs">
+                      <div className="font-medium text-[var(--hp-text)]">Watermark Preview</div>
+                      <div className="text-[11px] text-[var(--hp-muted)]">
+                        {allowDownloads
+                          ? 'Shown subtly on downloaded HopPic videos'
+                          : 'Downloads are currently off for viewers'}
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1.5 text-white shadow-sm">
+                      <HopPicLogo size="xs" variant="badge" />
+                      <span className="text-[11px] font-semibold tracking-tight">
+                        HopPic{watermarkIncludeCreator ? ` · @${currentUser.username}` : ''}
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1.5 text-white shadow-sm">
-                  <HopPicLogo size="xs" variant="badge" />
-                  <span className="text-[11px] font-semibold tracking-tight">
-                    HopPic{watermarkIncludeCreator ? ` · @${currentUser.username}` : ''}
-                  </span>
-                </div>
-              </div>
-            </div>
+              )}
+            </>
           )}
 
           <button
@@ -803,7 +1033,13 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
             disabled={uploading}
             className="w-full min-h-[46px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
           >
-            {uploading ? 'Uploading...' : 'Publish Video'}
+            {uploading
+              ? sourceMode === 'external'
+                ? 'Publishing External Video...'
+                : 'Uploading...'
+              : sourceMode === 'external'
+              ? 'Publish External Video'
+              : 'Publish Video'}
           </button>
         </form>
 
@@ -838,7 +1074,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                       </div>
                       <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
                         {v.rightsBasis === 'authorised_embed'
-                          ? 'External source (downloads disabled)'
+                          ? `External · ${v.externalPlatform || 'External'} (downloads disabled)`
                           : v.allowDownloads
                           ? `Downloads enabled (${v.watermarkIncludeCreator !== false ? 'with @handle watermark' : 'HopPic watermark'})`
                           : 'Downloads disabled'}

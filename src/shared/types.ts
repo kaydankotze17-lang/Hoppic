@@ -141,6 +141,9 @@ export interface VideoRecord {
   rightsBasis: RightsBasis;
   sourceAttribution: string;
   externalSourceUrl?: string | null;
+  externalPlatform?: string | null;
+  externalEmbedUrl?: string | null;
+  playbackMode?: 'native_video' | 'upgraded_embed' | 'poster_link';
   allowComments: 'everyone' | 'followers' | 'off';
   allowDownloads: boolean;
   watermarkIncludeCreator?: boolean;
@@ -158,6 +161,18 @@ export interface VideoRecord {
   viewerHasSaved?: boolean;
   viewerHasReposted?: boolean;
   viewerFollowsCreator?: boolean;
+}
+
+export interface ExternalVideoMetadata {
+  sourceUrl: string;
+  platformName: string;
+  originalTitle: string;
+  creatorHandle: string;
+  posterUrl: string;
+  directVideoUrl: string;
+  embedUrl: string | null;
+  playbackMode: 'native_video' | 'upgraded_embed' | 'poster_link';
+  durationSec: number;
 }
 
 export type VisitorPlatform = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'other';

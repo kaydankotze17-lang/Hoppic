@@ -306,6 +306,11 @@ function normalizeExistingDb(parsed: StoredDatabase): StoredDatabase {
     if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
     if (typeof v.watermarkIncludeCreator !== 'boolean') v.watermarkIncludeCreator = true;
     if (v.externalSourceUrl === undefined) v.externalSourceUrl = null;
+    if (v.externalPlatform === undefined) v.externalPlatform = null;
+    if (v.externalEmbedUrl === undefined) v.externalEmbedUrl = null;
+    if (!v.playbackMode) {
+      v.playbackMode = v.videoUrl ? 'native_video' : v.externalEmbedUrl ? 'upgraded_embed' : 'poster_link';
+    }
   }
   for (const r of parsed.reports) {
     if (!r.category) r.category = 'other';
