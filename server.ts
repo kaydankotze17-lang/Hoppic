@@ -25,6 +25,8 @@ async function startServer(): Promise<void> {
 
   // Serve real user-uploaded videos
   app.use('/uploads', express.static(path.resolve(process.cwd(), 'public', 'uploads')));
+  // Serve native Android app package downloads
+  app.use('/downloads', express.static(path.resolve(process.cwd(), 'public', 'downloads')));
 
   if (process.env['NODE_ENV'] === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');

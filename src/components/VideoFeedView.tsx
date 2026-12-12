@@ -1,12 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Ban,
   Bookmark,
+  Check,
   ChevronDown,
   ChevronUp,
+  Download,
+  Edit3,
+  ExternalLink,
+  EyeOff,
   Flag,
   Heart,
   Image as ImageIcon,
+  Info,
   MessageCircle,
+  MoreVertical,
   Music2,
   Pin,
   PlusSquare,
@@ -21,8 +29,17 @@ import {
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import { scanForSecrets, validateCommentAttachmentMime, type SecretFinding } from '../shared/security';
-import type { CommentRecord, PrivateAccountDetails, VideoRecord } from '../shared/types';
+import {
+  canDownloadHopPicVideo,
+  formatDownloadWatermarkLabel,
+  formatFileSizeLabel,
+  sanitizeExternalHttpUrl,
+} from '../shared/videoRules';
+import type { CommentRecord, PrivateAccountDetails, VideoRecord, VideoVisibility } from '../shared/types';
+import { HopPicLogo } from './HopPicLogo';
 import { SecretWarningDialog } from './SecretWarningDialog';
+import { CustomSelect } from './ui/CustomSelect';
+import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface VideoFeedViewProps {
   videos: VideoRecord[];
@@ -34,6 +51,8 @@ interface VideoFeedViewProps {
   onRequireAuth: () => void;
   onOpenUploadTab: () => void;
   onVideoUpdated: (updated: VideoRecord) => void;
+  onVideoRemovedFromFeed?: (videoId: string, hiddenTags: string[]) => void;
+  onCreatorBlocked?: (creatorId: string) => void;
   onOpenCreatorProfile: (creatorId: string) => void;
   onOpenReportModal: (target: {
     targetType: 'video' | 'comment';
@@ -53,6 +72,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onRequireAuth,
   onOpenUploadTab,
   onVideoUpdated,
+  onVideoRemovedFromFeed,
+  onCreatorBlocked,
   onOpenCreatorProfile,
   onOpenReportModal,
 }) => {
@@ -75,6 +96,26 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [commentError, setCommentError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
+  // Three-dot video menu & downloads state
+  const [menuVideoId, setMenuVideoId] = useState<string | null>(null);
+  const [menuSubView, setMenuSubView] = useState<'actions' | 'about' | 'edit' | 'block_confirm'>('actions');
+  const [downloadProgress, setDownloadProgress] = useState<{
+    videoId: string;
+    percent: number | null;
+    label: string;
+  } | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  // Creator inline edit form inside 3-dot sheet
+  const [editTitle, setEditTitle] = useState('');
+  const [editCaption, setEditCaption] = useState('');
+  const [editOverlay, setEditOverlay] = useState('');
+  const [editVisibility, setEditVisibility] = useState<VideoVisibility>('public');
+  const [editAllowComments, setEditAllowComments] = useState<'everyone' | 'followers' | 'off'>('everyone');
+  const [editAllowDownloads, setEditAllowDownloads] = useState(true);
+  const [editWatermarkCreator, setEditWatermarkCreator] = useState(true);
+  const [editSaving, setEditSaving] = useState(false);
+
   // Secret Send Warning state
   const [secretFindings, setSecretFindings] = useState<SecretFinding[]>([]);
   const [secretWarningOpen, setSecretWarningOpen] = useState(false);
@@ -82,6 +123,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const feedScrollerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+
+  const menuVideo = menuVideoId ? videos.find((v) => v.id === menuVideoId) || null : null;
 
   const clampedIndex = videos.length > 0 ? Math.min(activeIndex, videos.length - 1) : 0;
   const currentVideo = videos[clampedIndex] || null;
@@ -92,6 +135,27 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       feedScrollerRef.current.scrollTop = 0;
     }
   }, [activeTab, searchQuery]);
+
+  // Support shared ?video= deep links on initial feed load
+  const deepLinkedHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (videos.length === 0) return;
+    try {
+      const targetVideoId = new URLSearchParams(window.location.search).get('video');
+      if (!targetVideoId || deepLinkedHandledRef.current === targetVideoId) return;
+      const idx = videos.findIndex((v) => v.id === targetVideoId);
+      if (idx >= 0) {
+        deepLinkedHandledRef.current = targetVideoId;
+        setActiveIndex(idx);
+        const slide = slideRefs.current[idx];
+        if (slide) {
+          slide.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+      }
+    } catch {
+      // ignore invalid URL params
+    }
+  }, [videos]);
 
   // Smooth snap-scroll detection using IntersectionObserver so the next video slides in continuously
   useEffect(() => {
@@ -235,6 +299,163 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }
   }
 
+  function openThreeDotMenu(video: VideoRecord) {
+    setMenuVideoId(video.id);
+    setMenuSubView('actions');
+    setDownloadError(null);
+    setEditTitle(video.title);
+    setEditCaption(video.caption);
+    setEditOverlay(video.textOverlay || '');
+    setEditVisibility(video.visibility);
+    setEditAllowComments(video.allowComments);
+    setEditAllowDownloads(video.allowDownloads);
+    setEditWatermarkCreator(video.watermarkIncludeCreator !== false);
+  }
+
+  async function handleDownloadVideo(video: VideoRecord) {
+    setDownloadError(null);
+    const policy = canDownloadHopPicVideo(video, currentUser?.id || null);
+    if (!policy.allowed) {
+      setDownloadError(policy.reason || 'Downloads are not available for this video.');
+      return;
+    }
+
+    const watermarkLabel = formatDownloadWatermarkLabel(video);
+    setDownloadProgress({
+      videoId: video.id,
+      percent: 0,
+      label: `Downloading (${watermarkLabel})...`,
+    });
+
+    try {
+      const response = await fetch(`/api/videos/${encodeURIComponent(video.id)}/download`, {
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        let message = 'Download failed.';
+        try {
+          const data = (await response.json()) as { error?: string };
+          if (data.error) message = data.error;
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(message);
+      }
+
+      const contentLengthHeader = response.headers.get('content-length');
+      const totalBytes = contentLengthHeader ? Number(contentLengthHeader) : 0;
+      const disposition = response.headers.get('content-disposition') || '';
+      const fileMatch = disposition.match(/filename="([^"]+)"/i);
+      const ext = video.mimeType === 'video/webm' ? 'webm' : 'mp4';
+      const fallbackName = `hoppic-${video.creatorUsername}.${ext}`;
+      const fileName = fileMatch?.[1] || fallbackName;
+
+      const reader = response.body?.getReader();
+      let blob: Blob;
+      if (reader) {
+        const chunks: BlobPart[] = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : null;
+            setDownloadProgress({
+              videoId: video.id,
+              percent: pct,
+              label:
+                pct !== null
+                  ? `Downloading ${pct}% · ${watermarkLabel}`
+                  : `Downloading · ${watermarkLabel}`,
+            });
+          }
+        }
+        blob = new Blob(chunks, { type: video.mimeType || 'video/mp4' });
+      } else {
+        blob = await response.blob();
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+
+      onVideoUpdated({ ...video, downloadsCount: (video.downloadsCount || 0) + 1 });
+      setDownloadProgress({
+        videoId: video.id,
+        percent: 100,
+        label: `Saved with watermark (${watermarkLabel})`,
+      });
+      setTimeout(() => {
+        setDownloadProgress((curr) => (curr?.videoId === video.id ? null : curr));
+      }, 2800);
+    } catch (err) {
+      setDownloadProgress(null);
+      setDownloadError(err instanceof Error ? err.message : 'Unable to download video.');
+    }
+  }
+
+  async function handleNotInterested(video: VideoRecord) {
+    try {
+      await apiRequest(`/api/videos/${video.id}/not-interested`, { method: 'POST' });
+    } catch {
+      // still update local session view
+    }
+    setMenuVideoId(null);
+    onVideoRemovedFromFeed?.(video.id, video.hashtags || []);
+    setShareNotice("We'll show fewer clips like this");
+    setTimeout(() => setShareNotice(null), 2600);
+  }
+
+  async function handleConfirmBlockCreator(video: VideoRecord) {
+    if (!currentUser) {
+      setMenuVideoId(null);
+      onRequireAuth();
+      return;
+    }
+    try {
+      await apiRequest(`/api/users/${video.creatorId}/block`, { method: 'POST' });
+      setMenuVideoId(null);
+      onCreatorBlocked?.(video.creatorId);
+      setShareNotice(`Blocked @${video.creatorUsername}`);
+      setTimeout(() => setShareNotice(null), 2600);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Could not block creator.');
+    }
+  }
+
+  async function handleSaveCreatorVideoEdits(e: React.FormEvent) {
+    e.preventDefault();
+    if (!menuVideo) return;
+    setEditSaving(true);
+    try {
+      const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${menuVideo.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editTitle,
+          caption: editCaption,
+          textOverlay: editOverlay,
+          visibility: editVisibility,
+          allowComments: editAllowComments,
+          allowDownloads: editAllowDownloads,
+          watermarkIncludeCreator: editWatermarkCreator,
+        }),
+      });
+      onVideoUpdated(res.video);
+      setMenuSubView('actions');
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Could not save changes.');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   async function submitComment(acknowledgeSecretWarning = false) {
     if (!currentVideo) return;
     if (!currentUser) {
@@ -341,7 +562,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         <div>
           <h2 className="text-base font-semibold">Comments</h2>
           <p className="text-xs text-[var(--hp-muted)] tabular-nums">
-            {comments.length} {comments.length === 1 ? 'reply' : 'replies'} · PNG/JPEG images only
+            {comments.length} {comments.length === 1 ? 'reply' : 'replies'}
           </p>
         </div>
         {commentsOpenMobile && (
@@ -524,20 +745,44 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--hp-bg)]">
       {/* Desktop Stage + Right Conversation Dock */}
       <div className="flex h-full w-full items-center justify-center gap-6 lg:px-6 lg:py-4">
-        {/* VERTICAL 9:16 PLAYER VIEWPORT */}
-        <div className="relative h-full w-full overflow-hidden bg-black lg:h-[calc(100vh-2rem)] lg:max-h-[840px] lg:w-auto lg:aspect-[9/16] lg:rounded-xl lg:border lg:border-[var(--hp-border)]">
+        <div
+          className={`relative h-full w-full overflow-hidden lg:h-[calc(100vh-2rem)] lg:max-h-[840px] lg:w-auto lg:aspect-[9/16] lg:rounded-xl lg:border lg:border-[var(--hp-border)] ${
+            videos.length > 0 ? 'bg-black' : 'bg-[var(--hp-surface)]'
+          }`}
+        >
           {/* TOP EDGE OVERLAY: Small HopPic logo, feed tabs, Search */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/65 via-black/25 to-transparent px-4 pt-3 pb-6">
+          <div
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-4 pt-3 ${
+              videos.length > 0
+                ? 'bg-gradient-to-b from-black/65 via-black/25 to-transparent pb-6'
+                : 'border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 pb-3 backdrop-blur-md'
+            }`}
+          >
             <div className="pointer-events-auto flex items-center justify-between gap-2">
-              <span className="text-base font-bold tracking-tight text-white whitespace-nowrap">
-                HopPic
-              </span>
-              <div className="flex items-center gap-1 rounded-lg bg-black/45 p-1 backdrop-blur-md">
+              <HopPicLogo
+                size="xs"
+                showWordmark
+                wordmarkTone={videos.length > 0 ? 'light' : 'theme'}
+                variant="badge"
+              />
+              <div
+                className={`flex items-center gap-1 rounded-lg p-1 ${
+                  videos.length > 0
+                    ? 'bg-black/45 backdrop-blur-md'
+                    : 'border border-[var(--hp-border)] bg-[var(--hp-bg)]'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => onTabChange('for_you')}
                   className={`min-h-[34px] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors ${
-                    activeTab === 'for_you' ? 'bg-white text-[#202124]' : 'text-white/80 hover:text-white'
+                    videos.length > 0
+                      ? activeTab === 'for_you'
+                        ? 'bg-white text-[#202124]'
+                        : 'text-white/80 hover:text-white'
+                      : activeTab === 'for_you'
+                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                      : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
                   For You
@@ -546,7 +791,13 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   type="button"
                   onClick={() => onTabChange('following')}
                   className={`min-h-[34px] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors ${
-                    activeTab === 'following' ? 'bg-white text-[#202124]' : 'text-white/80 hover:text-white'
+                    videos.length > 0
+                      ? activeTab === 'following'
+                        ? 'bg-white text-[#202124]'
+                        : 'text-white/80 hover:text-white'
+                      : activeTab === 'following'
+                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                      : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
                   Following
@@ -556,29 +807,47 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 type="button"
                 onClick={() => setSearchOpen((v) => !v)}
                 aria-label="Search videos"
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-black/45 text-white backdrop-blur-md hover:bg-black/65"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+                  videos.length > 0
+                    ? 'bg-black/45 text-white backdrop-blur-md hover:bg-black/65'
+                    : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
+                }`}
               >
                 <Search className="h-4 w-4" />
               </button>
             </div>
 
             {searchOpen && (
-              <div className="pointer-events-auto mt-2 flex items-center gap-2 rounded-lg border border-white/15 bg-[#202124]/95 px-3 py-1.5 backdrop-blur-md">
-                <Search className="h-4 w-4 text-[#BDC1C6]" />
+              <div
+                className={`pointer-events-auto mt-2 flex items-center gap-2 rounded-lg border px-3 py-1.5 backdrop-blur-md ${
+                  videos.length > 0
+                    ? 'border-white/15 bg-[#202124]/95'
+                    : 'border-[var(--hp-border)] bg-[var(--hp-bg)]'
+                }`}
+              >
+                <Search
+                  className={`h-4 w-4 ${videos.length > 0 ? 'text-[#BDC1C6]' : 'text-[var(--hp-muted)]'}`}
+                />
                 <input
                   type="search"
                   aria-label="Search videos by keyword or hashtag"
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder="Search creators, titles, #hashtags..."
-                  className="w-full bg-transparent py-1 text-sm text-[#E8EAED] placeholder:text-[#BDC1C6]/70 focus:outline-none"
+                  className={`w-full bg-transparent py-1 text-sm focus:outline-none ${
+                    videos.length > 0
+                      ? 'text-[#E8EAED] placeholder:text-[#BDC1C6]/70'
+                      : 'text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70'
+                  }`}
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => onSearchChange('')}
                     aria-label="Clear search"
-                    className="text-xs font-medium text-white"
+                    className={`text-xs font-medium ${
+                      videos.length > 0 ? 'text-white' : 'text-[var(--hp-text)]'
+                    }`}
                   >
                     Clear
                   </button>
@@ -733,6 +1002,22 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         <span className="text-[10px] font-medium">Share</span>
                       </button>
 
+                      {canDownloadHopPicVideo(video, currentUser?.id || null).allowed && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadVideo(video)}
+                          aria-label="Download video"
+                          className="flex min-h-[40px] min-w-[44px] flex-col items-center justify-center rounded-lg px-1.5 py-1 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] hover:bg-black/30"
+                        >
+                          <Download className="h-5 w-5" />
+                          <span className="font-mono-nums text-[10px] font-medium">
+                            {downloadProgress?.videoId === video.id && downloadProgress.percent !== null
+                              ? `${downloadProgress.percent}%`
+                              : video.downloadsCount || 0}
+                          </span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setIsMuted((m) => !m)}
@@ -744,18 +1029,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() =>
-                          onOpenReportModal({
-                            targetType: 'video',
-                            targetId: video.id,
-                            targetLabel: `${video.title} (@${video.creatorUsername})`,
-                            timestampSec: Math.floor(videoRefs.current[video.id]?.currentTime || 0),
-                          })
-                        }
-                        aria-label="Report video"
-                        className="flex h-10 w-10 items-center justify-center rounded-lg bg-black/40 text-white backdrop-blur-sm hover:bg-black/65 hover:text-amber-300"
+                        onClick={() => openThreeDotMenu(video)}
+                        aria-label="More video options"
+                        className="flex h-10 w-10 items-center justify-center rounded-lg bg-black/40 text-white backdrop-blur-sm hover:bg-black/65"
                       >
-                        <Flag className="h-4 w-4" />
+                        <MoreVertical className="h-4 w-4" />
                       </button>
                     </div>
 
@@ -815,6 +1093,16 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           {shareNotice}
                         </div>
                       )}
+
+                      {downloadProgress && downloadProgress.videoId === video.id && (
+                        <div
+                          role="status"
+                          className="mt-2 flex items-center gap-2 rounded-md bg-[#202124]/90 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm"
+                        >
+                          <HopPicLogo size="xs" variant="badge" />
+                          <span>{downloadProgress.label}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -836,7 +1124,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   ? 'Try clearing your search filter or search for another keyword.'
                   : activeTab === 'following'
                   ? 'Follow creators or switch back to For You.'
-                  : 'HopPic starts clean with zero demo media. Upload your first real MP4 or WebM clip in Upload.'}
+                  : 'Nothing here yet. Upload your first MP4 or WebM clip to get started.'}
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 {activeTab === 'following' ? (
@@ -918,6 +1206,398 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         >
           <div className="h-[78dvh] w-full overflow-hidden rounded-t-2xl border-t border-[var(--hp-border)] bg-[var(--hp-surface)]">
             {ConversationPanel}
+          </div>
+        </div>
+      )}
+
+      {/* THREE-DOT VIDEO OPTIONS SHEET / MODAL */}
+      {menuVideo && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="video-options-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMenuVideoId(null);
+          }}
+        >
+          <div className="max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 text-[var(--hp-text)] shadow-2xl sm:rounded-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--hp-border)] pb-3.5">
+              <div className="min-w-0">
+                <h2 id="video-options-title" className="truncate text-base font-semibold">
+                  {menuSubView === 'about'
+                    ? 'About this video'
+                    : menuSubView === 'edit'
+                    ? 'Edit video details'
+                    : menuSubView === 'block_confirm'
+                    ? `Block @${menuVideo.creatorUsername}?`
+                    : menuVideo.title}
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-[var(--hp-muted)]">
+                  @{menuVideo.creatorUsername} · {menuVideo.sourceAttribution}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuVideoId(null)}
+                aria-label="Close video options"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {downloadError && (
+              <div
+                style={{
+                  backgroundColor: 'var(--hp-danger-bg)',
+                  borderColor: 'var(--hp-danger-border)',
+                  color: 'var(--hp-danger-text)',
+                }}
+                className="mt-3 rounded-lg border px-3.5 py-2.5 text-xs"
+              >
+                {downloadError}
+              </div>
+            )}
+
+            {menuSubView === 'actions' && (
+              <div className="mt-4 space-y-2">
+                {(() => {
+                  const dlPolicy = canDownloadHopPicVideo(menuVideo, currentUser?.id || null);
+                  const safeExternal = sanitizeExternalHttpUrl(menuVideo.externalSourceUrl);
+                  const isOwner = Boolean(currentUser && currentUser.id === menuVideo.creatorId);
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuVideoId(null);
+                          void handleShare(menuVideo);
+                        }}
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <Share2 className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                        <span>Share with friends</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await handleAction(menuVideo, 'save');
+                          setMenuVideoId(null);
+                        }}
+                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <span className="flex items-center gap-3">
+                          <Bookmark className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                          <span>{menuVideo.viewerHasSaved ? 'Remove from favourites' : 'Save to favourites'}</span>
+                        </span>
+                        {menuVideo.viewerHasSaved && <Check className="h-4 w-4 text-[var(--hp-brand)]" />}
+                      </button>
+
+                      {menuVideo.rightsBasis !== 'authorised_embed' && (
+                        <button
+                          type="button"
+                          disabled={!dlPolicy.allowed}
+                          onClick={() => void handleDownloadVideo(menuVideo)}
+                          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-left text-sm font-medium hover:bg-[var(--hp-surface-2)] disabled:opacity-55"
+                        >
+                          <span className="flex items-center gap-3">
+                            <Download className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                            <span>
+                              {dlPolicy.allowed
+                                ? 'Download video'
+                                : 'Downloads disabled by creator'}
+                            </span>
+                          </span>
+                          {dlPolicy.allowed && (
+                            <span className="text-[11px] text-[var(--hp-muted)]">
+                              With HopPic watermark
+                            </span>
+                          )}
+                        </button>
+                      )}
+
+                      {safeExternal && (
+                        <a
+                          href={safeExternal}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                        >
+                          <span className="flex items-center gap-3">
+                            <ExternalLink className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                            <span>Visit original platform</span>
+                          </span>
+                          <span className="text-[11px] text-[var(--hp-muted)]">External</span>
+                        </a>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => void handleNotInterested(menuVideo)}
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <EyeOff className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                        <span>Not interested</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setMenuSubView('about')}
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <Info className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                        <span>About this video</span>
+                      </button>
+
+                      {isOwner && (
+                        <div className="mt-3 space-y-2 border-t border-[var(--hp-border)] pt-3">
+                          <div className="text-xs font-semibold text-[var(--hp-muted)]">Creator controls</div>
+                          <button
+                            type="button"
+                            onClick={() => setMenuSubView('edit')}
+                            className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                          >
+                            <Edit3 className="h-4 w-4 shrink-0" />
+                            <span>Edit video details</span>
+                          </button>
+                          {menuVideo.rightsBasis !== 'authorised_embed' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${menuVideo.id}`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ allowDownloads: !menuVideo.allowDownloads }),
+                                });
+                                onVideoUpdated(res.video);
+                              }}
+                              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                            >
+                              <span>Allow downloads</span>
+                              <span className="text-xs text-[var(--hp-muted)]">
+                                {menuVideo.allowDownloads ? 'Enabled' : 'Off'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="mt-3 space-y-2 border-t border-[var(--hp-border)] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const vid = menuVideo;
+                            setMenuVideoId(null);
+                            onOpenReportModal({
+                              targetType: 'video',
+                              targetId: vid.id,
+                              targetLabel: `${vid.title} (@${vid.creatorUsername})`,
+                              timestampSec: Math.floor(videoRefs.current[vid.id]?.currentTime || 0),
+                            });
+                          }}
+                          className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium text-[var(--hp-warn-text)] hover:bg-[var(--hp-surface-2)]"
+                        >
+                          <Flag className="h-4 w-4 shrink-0" />
+                          <span>Report video</span>
+                        </button>
+
+                        {!isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => setMenuSubView('block_confirm')}
+                            style={{ color: 'var(--hp-danger-text)' }}
+                            className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-3.5 text-sm font-medium"
+                          >
+                            <Ban className="h-4 w-4 shrink-0" />
+                            <span>Block @{menuVideo.creatorUsername}</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+            {menuSubView === 'about' && (
+              <div className="mt-4 space-y-3 text-xs">
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-2">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">Creator</span>
+                    <span className="font-semibold">@{menuVideo.creatorUsername}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">Source &amp; Rights</span>
+                    <span className="font-medium text-right">{menuVideo.sourceAttribution}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">Duration</span>
+                    <span className="font-mono-nums">{menuVideo.durationSec}s</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">File size</span>
+                    <span className="font-mono-nums">{formatFileSizeLabel(menuVideo.fileSizeBytes)}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">Published</span>
+                    <span className="font-mono-nums">{new Date(menuVideo.createdAt).toLocaleDateString()}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--hp-muted)]">Downloads</span>
+                    <span className="font-mono-nums">
+                      {menuVideo.rightsBasis === 'authorised_embed'
+                        ? 'External link only'
+                        : `${menuVideo.downloadsCount || 0} · ${
+                            menuVideo.allowDownloads ? 'Enabled' : 'Disabled'
+                          }`}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuSubView('actions')}
+                  className="min-h-[42px] w-full rounded-lg border border-[var(--hp-border-strong)] px-4 text-xs font-semibold"
+                >
+                  Back to options
+                </button>
+              </div>
+            )}
+
+            {menuSubView === 'block_confirm' && (
+              <div className="mt-4 space-y-4 text-sm">
+                <p className="text-xs leading-relaxed text-[var(--hp-muted)]">
+                  Blocking <strong className="text-[var(--hp-text)]">@{menuVideo.creatorUsername}</strong> hides their
+                  videos from your feed and prevents direct messages between your accounts. You can unblock them anytime
+                  from Settings.
+                </p>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMenuSubView('actions')}
+                    className="min-h-[42px] rounded-lg border border-[var(--hp-border)] px-4 text-xs font-medium text-[var(--hp-muted)]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmBlockCreator(menuVideo)}
+                    style={{
+                      backgroundColor: 'var(--hp-danger-bg)',
+                      borderColor: 'var(--hp-danger-border)',
+                      color: 'var(--hp-danger-text)',
+                    }}
+                    className="min-h-[42px] rounded-lg border px-4 text-xs font-semibold"
+                  >
+                    Confirm Block
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {menuSubView === 'edit' && (
+              <form onSubmit={handleSaveCreatorVideoEdits} className="mt-4 space-y-3 text-xs">
+                <div>
+                  <label htmlFor="edit-vid-title" className="block font-medium text-[var(--hp-muted)]">
+                    Title
+                  </label>
+                  <input
+                    id="edit-vid-title"
+                    type="text"
+                    required
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-vid-caption" className="block font-medium text-[var(--hp-muted)]">
+                    Caption
+                  </label>
+                  <textarea
+                    id="edit-vid-caption"
+                    rows={2}
+                    value={editCaption}
+                    onChange={(e) => setEditCaption(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-vid-overlay" className="block font-medium text-[var(--hp-muted)]">
+                    Text overlay
+                  </label>
+                  <input
+                    id="edit-vid-overlay"
+                    type="text"
+                    maxLength={90}
+                    value={editOverlay}
+                    onChange={(e) => setEditOverlay(e.target.value)}
+                    className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="block font-medium text-[var(--hp-muted)] mb-1">Visibility</label>
+                    <CustomSelect
+                      ariaLabel="Edit video visibility"
+                      size="sm"
+                      value={editVisibility}
+                      onChange={(val) => setEditVisibility(val as VideoVisibility)}
+                      options={[
+                        { value: 'public', label: 'Public Feed' },
+                        { value: 'creator_beta', label: 'Signed-In Users' },
+                        { value: 'unlisted', label: 'Unlisted' },
+                        { value: 'draft', label: 'Draft' },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-[var(--hp-muted)] mb-1">Comments</label>
+                    <CustomSelect
+                      ariaLabel="Edit comment permissions"
+                      size="sm"
+                      value={editAllowComments}
+                      onChange={(val) => setEditAllowComments(val as 'everyone' | 'followers' | 'off')}
+                      options={[
+                        { value: 'everyone', label: 'Everyone' },
+                        { value: 'followers', label: 'Followers Only' },
+                        { value: 'off', label: 'Off' },
+                      ]}
+                    />
+                  </div>
+                </div>
+                {menuVideo.rightsBasis !== 'authorised_embed' && (
+                  <div className="space-y-2 pt-1">
+                    <ToggleSwitch
+                      checked={editAllowDownloads}
+                      onChange={setEditAllowDownloads}
+                      label="Allow video downloads"
+                    />
+                    <ToggleSwitch
+                      checked={editWatermarkCreator}
+                      onChange={setEditWatermarkCreator}
+                      label="Show @username in watermark"
+                    />
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setMenuSubView('actions')}
+                    className="min-h-[40px] rounded-lg border border-[var(--hp-border)] px-4 text-xs text-[var(--hp-muted)]"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editSaving}
+                    className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
+                  >
+                    {editSaving ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

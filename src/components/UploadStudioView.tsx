@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   Film,
@@ -19,9 +20,13 @@ import { apiRequest } from '../lib/api';
 import type {
   AccountStorageInsights,
   PrivateAccountDetails,
+  RightsBasis,
   VideoRecord,
   VideoVisibility,
 } from '../shared/types';
+import { HopPicLogo } from './HopPicLogo';
+import { CustomSelect } from './ui/CustomSelect';
+import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface UploadStudioViewProps {
   currentUser: PrivateAccountDetails | null;
@@ -65,6 +70,10 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const [soundTitle, setSoundTitle] = useState('Original Audio');
   const [visibility, setVisibility] = useState<VideoVisibility>('public');
   const [allowComments, setAllowComments] = useState<'everyone' | 'followers' | 'off'>('everyone');
+  const [rightsBasis, setRightsBasis] = useState<RightsBasis>('original_creator');
+  const [externalSourceUrl, setExternalSourceUrl] = useState('');
+  const [allowDownloads, setAllowDownloads] = useState(true);
+  const [watermarkIncludeCreator, setWatermarkIncludeCreator] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
@@ -152,6 +161,10 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       form.append('textOverlay', textOverlay);
       form.append('visibility', visibility);
       form.append('allowComments', allowComments);
+      form.append('rightsBasis', rightsBasis);
+      form.append('externalSourceUrl', rightsBasis === 'authorised_embed' ? externalSourceUrl.trim() : '');
+      form.append('allowDownloads', String(rightsBasis !== 'authorised_embed' && allowDownloads));
+      form.append('watermarkIncludeCreator', String(watermarkIncludeCreator));
       form.append('trimStartSec', String(trimStartSec));
       form.append('trimEndSec', String(trimEndSec));
       form.append('durationSec', String(durationSec));
@@ -167,7 +180,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       setUploadSuccess(`Uploaded "${res.video.title}".`);
       if (res.duplicateHashDetected) {
         setDuplicateNotice(
-          'Duplicate media detected: an active file on your account already matches this SHA-256 content hash.',
+          'Duplicate video detected: you already uploaded an identical clip.',
         );
       }
       setSelectedFile(null);
@@ -177,6 +190,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       setCaption('');
       setTextOverlay('');
       setHashtags('');
+      setExternalSourceUrl('');
       await loadStorageInsights();
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed.');
@@ -190,6 +204,15 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${video.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ visibility: nextVis }),
+    });
+    onVideoUpdated(res.video);
+  }
+
+  async function toggleDownloads(video: VideoRecord) {
+    if (video.rightsBasis === 'authorised_embed') return;
+    const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${video.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ allowDownloads: !video.allowDownloads }),
     });
     onVideoUpdated(res.video);
   }
@@ -324,6 +347,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const totalViews = myVideos.reduce((acc, v) => acc + v.viewsCount, 0);
   const totalLikes = myVideos.reduce((acc, v) => acc + v.likesCount, 0);
   const totalSaves = myVideos.reduce((acc, v) => acc + v.savesCount, 0);
+  const totalDownloads = myVideos.reduce((acc, v) => acc + (v.downloadsCount || 0), 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
@@ -331,7 +355,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Upload Video</h1>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            Trim, add caption overlay, manage storage quota, and publish MP4 or WebM videos
+            Trim, configure download &amp; watermark preferences, and publish MP4 or WebM videos
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-[var(--hp-text)]">
@@ -340,7 +364,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
         <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
           <div className="text-xs text-[var(--hp-muted)]">Videos</div>
           <div className="mt-1 font-mono-nums text-2xl font-bold">{myVideos.length}</div>
@@ -357,6 +381,10 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
           <div className="text-xs text-[var(--hp-muted)]">Saves</div>
           <div className="mt-1 font-mono-nums text-2xl font-bold">{totalSaves}</div>
         </div>
+        <div className="col-span-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 sm:col-span-1">
+          <div className="text-xs text-[var(--hp-muted)]">Downloads</div>
+          <div className="mt-1 font-mono-nums text-2xl font-bold">{totalDownloads}</div>
+        </div>
       </div>
 
       {/* Storage Quota & Insights Panel */}
@@ -367,18 +395,17 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               <HardDrive className="h-4 w-4 text-[var(--hp-muted)]" />
               <h2 className="text-sm font-semibold">Storage Quota &amp; Media Insights</h2>
               {insights.isCustomQuota && (
-                <span className="text-[11px] font-medium text-[var(--hp-muted)]">· Custom Founder Quota</span>
+                <span className="text-[11px] font-medium text-[var(--hp-muted)]">· Custom Quota</span>
               )}
             </div>
-            <label className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
-              <input
-                type="checkbox"
+            <div className="w-full sm:w-auto sm:min-w-[290px]">
+              <ToggleSwitch
                 checked={currentUser.autoArchiveEnabled}
-                onChange={toggleAutoArchive}
-                className="accent-[var(--hp-accent)]"
+                onChange={() => void toggleAutoArchive()}
+                label="Inactive video archive helper"
+                description="Hides old inactive clips from feeds without deleting them"
               />
-              Opt-in inactive archival helper (hides from feed, never auto-deletes)
-            </label>
+            </div>
           </div>
 
           <div className="mt-3">
@@ -430,7 +457,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               </div>
             </div>
             <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs">
-              <div className="text-[var(--hp-muted)]">Attachments &amp; Duplicate Hashes</div>
+              <div className="text-[var(--hp-muted)]">Attachments &amp; Duplicates</div>
               <div className="mt-1 font-mono-nums text-sm font-semibold">
                 {formatMb(insights.breakdown.attachments.bytes)} · {insights.duplicateHintsCount} duplicate sets
               </div>
@@ -515,7 +542,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 {selectedFile ? selectedFile.name : 'Choose MP4 or WebM Video (Max 50 MB)'}
               </span>
               <span className="mt-0.5 text-xs text-[var(--hp-muted)]">
-                Binary signature verified by Upload Guard &amp; SHA-256 quota checked
+                MP4 and WebM supported · Up to 50 MB per video
               </span>
               <input
                 id="video-file-input"
@@ -661,34 +688,115 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               <label htmlFor="vid-visibility" className="block text-xs font-medium text-[var(--hp-muted)]">
                 Visibility
               </label>
-              <select
-                id="vid-visibility"
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value as VideoVisibility)}
-                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
-              >
-                <option value="public">Public Feed</option>
-                <option value="creator_beta">Signed-In Users Only</option>
-                <option value="unlisted">Unlisted</option>
-                <option value="draft">Draft</option>
-              </select>
+              <div className="mt-1">
+                <CustomSelect
+                  id="vid-visibility"
+                  ariaLabel="Video visibility"
+                  value={visibility}
+                  onChange={(val) => setVisibility(val as VideoVisibility)}
+                  options={[
+                    { value: 'public', label: 'Public Feed' },
+                    { value: 'creator_beta', label: 'Signed-In Users Only' },
+                    { value: 'unlisted', label: 'Unlisted' },
+                    { value: 'draft', label: 'Draft' },
+                  ]}
+                />
+              </div>
             </div>
             <div>
               <label htmlFor="vid-comments" className="block text-xs font-medium text-[var(--hp-muted)]">
                 Comments
               </label>
-              <select
-                id="vid-comments"
-                value={allowComments}
-                onChange={(e) => setAllowComments(e.target.value as 'everyone' | 'followers' | 'off')}
-                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
-              >
-                <option value="everyone">Everyone</option>
-                <option value="followers">Followers Only</option>
-                <option value="off">Comments Off</option>
-              </select>
+              <div className="mt-1">
+                <CustomSelect
+                  id="vid-comments"
+                  ariaLabel="Comment permissions"
+                  value={allowComments}
+                  onChange={(val) => setAllowComments(val as 'everyone' | 'followers' | 'off')}
+                  options={[
+                    { value: 'everyone', label: 'Everyone' },
+                    { value: 'followers', label: 'Followers Only' },
+                    { value: 'off', label: 'Comments Off' },
+                  ]}
+                />
+              </div>
             </div>
           </div>
+
+          <div>
+            <label htmlFor="vid-rights" className="block text-xs font-medium text-[var(--hp-muted)]">
+              Content Source
+            </label>
+            <div className="mt-1">
+              <CustomSelect
+                id="vid-rights"
+                ariaLabel="Video content source"
+                value={rightsBasis}
+                onChange={(val) => setRightsBasis(val as RightsBasis)}
+                options={[
+                  { value: 'original_creator', label: 'HopPic Original Upload' },
+                  { value: 'creator_licensed', label: 'Creator Licensed Clip' },
+                  { value: 'authorised_embed', label: 'Authorised External Platform Clip' },
+                ]}
+              />
+            </div>
+          </div>
+
+          {rightsBasis === 'authorised_embed' ? (
+            <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-xs">
+              <label htmlFor="vid-external-url" className="block font-medium text-[var(--hp-muted)]">
+                Original Platform URL (HTTPS only)
+              </label>
+              <input
+                id="vid-external-url"
+                type="url"
+                value={externalSourceUrl}
+                onChange={(e) => setExternalSourceUrl(e.target.value)}
+                placeholder="https://example.com/original-post"
+                className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+              />
+              <p className="text-[var(--hp-muted)]">
+                External-platform videos are never downloadable or branded with a HopPic watermark.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+              <div className="text-xs font-semibold text-[var(--hp-text)]">
+                Download &amp; HopPic Watermark Settings
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <ToggleSwitch
+                  checked={allowDownloads}
+                  onChange={setAllowDownloads}
+                  label="Allow video downloads"
+                  description="Viewers can download this clip with a HopPic watermark"
+                />
+                <ToggleSwitch
+                  checked={watermarkIncludeCreator}
+                  onChange={setWatermarkIncludeCreator}
+                  label="Show @username in watermark"
+                  description="Displays creator attribution next to the HopPic logo"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3.5 py-2.5">
+                <div className="text-xs">
+                  <div className="font-medium text-[var(--hp-text)]">Watermark Preview</div>
+                  <div className="text-[11px] text-[var(--hp-muted)]">
+                    {allowDownloads
+                      ? 'Shown subtly on downloaded HopPic videos'
+                      : 'Downloads are currently off for viewers'}
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1.5 text-white shadow-sm">
+                  <HopPicLogo size="xs" variant="badge" />
+                  <span className="text-[11px] font-semibold tracking-tight">
+                    HopPic{watermarkIncludeCreator ? ` · @${currentUser.username}` : ''}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -702,7 +810,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-5">
           <h2 className="text-lg font-semibold">Your Videos</h2>
           <p className="mt-1 text-xs text-[var(--hp-muted)]">
-            Manage visibility, archive from discovery, or delete your uploads.
+            Manage visibility, downloads, archive from discovery, or delete your uploads.
           </p>
 
           <div className="mt-4 space-y-3">
@@ -725,10 +833,33 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                         )}
                       </div>
                       <div className="mt-0.5 text-xs text-[var(--hp-muted)] tabular-nums">
-                        {v.visibility.replace('_', ' ')} · {v.viewsCount} views · {v.likesCount} likes
+                        {v.visibility.replace('_', ' ')} · {v.viewsCount} views · {v.likesCount} likes ·{' '}
+                        {v.downloadsCount || 0} downloads
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                        {v.rightsBasis === 'authorised_embed'
+                          ? 'External source (downloads disabled)'
+                          : v.allowDownloads
+                          ? `Downloads enabled (${v.watermarkIncludeCreator !== false ? 'with @handle watermark' : 'HopPic watermark'})`
+                          : 'Downloads disabled'}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {v.rightsBasis !== 'authorised_embed' && (
+                        <button
+                          type="button"
+                          onClick={() => toggleDownloads(v)}
+                          title={v.allowDownloads ? 'Disable downloads' : 'Allow downloads'}
+                          aria-label={v.allowDownloads ? `Disable downloads for ${v.title}` : `Allow downloads for ${v.title}`}
+                          className={`flex h-9 w-9 items-center justify-center rounded-md border ${
+                            v.allowDownloads
+                              ? 'border-[var(--hp-brand)] text-[var(--hp-text)]'
+                              : 'border-[var(--hp-border)] text-[var(--hp-muted)]'
+                          }`}
+                        >
+                          <Download className="h-4 w-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => togglePublish(v)}

@@ -8,6 +8,9 @@
   --hp-border-strong: rgba(232, 234, 237, 0.24);
   --hp-accent: #e8eaed;
   --hp-accent-text: #202124;
+  --hp-brand: #8b5cf6;
+  --hp-brand-strong: #7c3aed;
+  --hp-brand-soft: rgba(139, 92, 246, 0.16);
   --hp-text: #e8eaed;
   --hp-muted: #bdc1c6;
   --hp-danger-text: #f28b82;

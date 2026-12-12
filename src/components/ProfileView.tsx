@@ -10,12 +10,21 @@ import {
   Play,
   Shield,
   ShieldAlert,
+  Smartphone,
   Sun,
   Trees,
+  Type as TypeIcon,
   UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import { HOPPIC_FONTS, HOPPIC_THEMES, normalizeThemeId } from '../lib/themes';
+import {
+  formatRoleLabel,
+  HOPPIC_FONTS,
+  HOPPIC_TEXT_SIZES,
+  HOPPIC_THEMES,
+  normalizeTextSizeId,
+  normalizeThemeId,
+} from '../lib/themes';
 import { isStaffOrFounder } from '../shared/security';
 import type {
   FontChoice,
@@ -23,15 +32,19 @@ import type {
   PublicUserSummary,
   ReportTargetType,
   SessionRecord,
+  TextSizeId,
   ThemeId,
   VideoRecord,
 } from '../shared/types';
+import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface ProfileViewProps {
   currentUser: PrivateAccountDetails | null;
   viewingUserId: string | null;
   activeTheme: ThemeId;
+  activeTextSize: TextSizeId;
   onToggleTheme: () => void;
+  onTextSizeChange: (size: TextSizeId) => void;
   onResetToSelf: () => void;
   onRequireAuth: () => void;
   onUserUpdated: (user: PrivateAccountDetails | null) => void;
@@ -42,7 +55,8 @@ interface ProfileViewProps {
     targetLabel: string;
   }) => void;
   onOpenAdminConsole: () => void;
-  onOpenBlueprint: () => void;
+  onOpenGuidelines: () => void;
+  onOpenAndroidApp: () => void;
   onSelectVideo: (videoId: string) => void;
 }
 
@@ -50,14 +64,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   viewingUserId,
   activeTheme,
+  activeTextSize,
   onToggleTheme,
+  onTextSizeChange,
   onResetToSelf,
   onRequireAuth,
   onUserUpdated,
   onOpenSafetyCentre,
   onOpenReportModal,
   onOpenAdminConsole,
-  onOpenBlueprint,
+  onOpenGuidelines,
+  onOpenAndroidApp,
   onSelectVideo,
 }) => {
   const targetId = viewingUserId || currentUser?.id || null;
@@ -77,11 +94,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editBannerUrl, setEditBannerUrl] = useState('');
   const [editTheme, setEditTheme] = useState<ThemeId>('charcoal');
   const [editFont, setEditFont] = useState<FontChoice>('system');
+  const [editTextSize, setEditTextSize] = useState<TextSizeId>(activeTextSize);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [assetError, setAssetError] = useState<string | null>(null);
 
-  // Security & 2FA
+  // Security, 2FA & Safety Lists
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<PublicUserSummary[]>([]);
+  const [mutedUsers, setMutedUsers] = useState<PublicUserSummary[]>([]);
   const [totpSecret, setTotpSecret] = useState<string | null>(null);
   const [totpCodeInput, setTotpCodeInput] = useState('');
   const [securityMsg, setSecurityMsg] = useState<string | null>(null);
@@ -107,8 +127,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setEditBannerUrl(res.profile.bannerUrl || '');
       setEditTheme(normalizeThemeId(res.profile.profileTheme));
       setEditFont(res.profile.profileFont === 'dm_sans' ? 'dm_sans' : 'system');
+      setEditTextSize(normalizeTextSizeId(res.profile.profileTextSize));
     } catch {
       setProfile(null);
+    }
+  }
+
+  async function loadSafetyLists() {
+    try {
+      const r = await apiRequest<{ blocked: PublicUserSummary[]; muted: PublicUserSummary[] }>('/api/profile/safety-lists');
+      setBlockedUsers(r.blocked);
+      setMutedUsers(r.muted);
+    } catch {
+      // ignore
     }
   }
 
@@ -121,15 +152,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       apiRequest<{ sessions: SessionRecord[] }>('/api/auth/sessions')
         .then((r) => setSessions(r.sessions))
         .catch(() => {});
+      void loadSafetyLists();
     }
   }, [isOwnProfile, tab]);
 
   if (!targetId) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-12 pb-24">
+      <div className="mx-auto max-w-xl px-4 py-10 pb-24 space-y-5">
         <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-7 text-center">
           <UserCheck className="mx-auto h-10 w-10 text-[var(--hp-text)]" />
-          <h1 className="mt-4 text-xl font-bold">Profile</h1>
+          <h1 className="mt-4 text-xl font-bold">Profile &amp; Settings</h1>
           <p className="mt-2 text-sm text-[var(--hp-muted)]">
             Sign in with Google or email to manage your videos, security settings, and account preferences.
           </p>
@@ -154,11 +186,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <Moon className="h-4 w-4" />
               )}
               <span>
-                Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'} (Next)
+                Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'}
               </span>
             </button>
           </div>
-          <div className="mt-4 flex justify-center gap-3">
+          <div className="mt-5 flex flex-wrap justify-center gap-4 border-t border-[var(--hp-border)] pt-4">
+            <button
+              type="button"
+              onClick={onOpenAndroidApp}
+              className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--hp-text)] hover:underline"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              Get Android App
+            </button>
             <button
               type="button"
               onClick={onOpenSafetyCentre}
@@ -169,12 +209,40 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={onOpenBlueprint}
+              onClick={onOpenGuidelines}
               className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              Status &amp; Docs
+              Community Guidelines
             </button>
+          </div>
+        </div>
+
+        {/* Custom Text Size Picker for all visitors */}
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <TypeIcon className="h-4 w-4 text-[var(--hp-muted)]" />
+            <span>Text Size</span>
+          </div>
+          <p className="mt-1 text-xs text-[var(--hp-muted)]">
+            Choose a reading size that feels comfortable across HopPic.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {Object.values(HOPPIC_TEXT_SIZES).map((ts) => (
+              <button
+                key={ts.id}
+                type="button"
+                onClick={() => onTextSizeChange(ts.id)}
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  activeTextSize === ts.id
+                    ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)]'
+                    : 'border-[var(--hp-border)] bg-[var(--hp-bg)] hover:border-[var(--hp-border-strong)]'
+                }`}
+              >
+                <div className="text-sm font-semibold">{ts.name}</div>
+                <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">{ts.rootPx}px base</div>
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -215,10 +283,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           bannerText: editBannerText,
           profileTheme: editTheme,
           profileFont: editFont,
+          profileTextSize: editTextSize,
         }),
       });
+      onTextSizeChange(editTextSize);
       onUserUpdated(res.user);
-      setSavedMsg('Profile, assets, and theme updated.');
+      setSavedMsg('Profile, theme, and text size updated.');
       await loadProfile();
     } catch (err) {
       setAssetError(err instanceof Error ? err.message : 'Unable to save profile updates.');
@@ -231,14 +301,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       body: JSON.stringify({
         profileTheme: 'charcoal',
         profileFont: 'system',
+        profileTextSize: 'default',
         bannerText: '',
       }),
     });
     onUserUpdated(res.user);
+    onTextSizeChange('default');
     setEditTheme('charcoal');
     setEditFont('system');
+    setEditTextSize('default');
     setEditBannerText('');
-    setSavedMsg('Restored Charcoal default theme.');
+    setSavedMsg('Restored Charcoal default theme and standard text size.');
   }
 
   async function handleTogglePref(
@@ -457,11 +530,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={onOpenBlueprint}
+                        onClick={onOpenAndroidApp}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <Smartphone className="h-3.5 w-3.5" />
+                        Get HopPic App
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenGuidelines}
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                       >
                         <BookOpen className="h-3.5 w-3.5" />
-                        Docs
+                        Guidelines
                       </button>
                     </>
                   )}
@@ -487,8 +568,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
                 {isOwnProfile && currentUser && (
                   <div className="text-xs text-[var(--hp-muted)] self-center">
-                    Role: <span className="text-[var(--hp-text)] font-medium">{currentUser.role}</span> · Creator:{' '}
-                    <span className="text-[var(--hp-text)] font-medium">{currentUser.creatorStatus}</span>
+                    Role: <span className="text-[var(--hp-text)] font-medium">{formatRoleLabel(currentUser.role)}</span> · Creator:{' '}
+                    <span className="text-[var(--hp-text)] font-medium capitalize">{currentUser.creatorStatus}</span>
                   </div>
                 )}
               </div>
@@ -651,27 +732,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="profile-avatar-url" className="block text-xs font-medium text-[var(--hp-muted)]">
-                    Avatar Image URL (Auto Asset Cleanup)
+                    Avatar Image URL
                   </label>
                   <input
                     id="profile-avatar-url"
                     type="url"
                     value={editAvatarUrl}
                     onChange={(e) => setEditAvatarUrl(e.target.value)}
-                    placeholder="https://... (old asset queued for safe cleanup)"
+                    placeholder="https://..."
                     className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                   />
                 </div>
                 <div>
                   <label htmlFor="profile-banner-url" className="block text-xs font-medium text-[var(--hp-muted)]">
-                    Banner Image URL (Auto Asset Cleanup)
+                    Banner Image URL
                   </label>
                   <input
                     id="profile-banner-url"
                     type="url"
                     value={editBannerUrl}
                     onChange={(e) => setEditBannerUrl(e.target.value)}
-                    placeholder="https://... (saved before queuing old asset)"
+                    placeholder="https://..."
                     className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                   />
                 </div>
@@ -736,6 +817,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         {f.name}
                       </div>
                       <div className="mt-0.5 text-xs text-[var(--hp-muted)]">{f.note}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-[var(--hp-muted)]">Text Size</div>
+                <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {Object.values(HOPPIC_TEXT_SIZES).map((ts) => (
+                    <button
+                      key={ts.id}
+                      type="button"
+                      onClick={() => {
+                        setEditTextSize(ts.id);
+                        onTextSizeChange(ts.id);
+                      }}
+                      className={`rounded-lg border p-3 text-left ${
+                        editTextSize === ts.id
+                          ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)]'
+                          : 'border-[var(--hp-border)] bg-[var(--hp-bg)]'
+                      }`}
+                    >
+                      <div className="text-sm font-semibold">{ts.name}</div>
+                      <div className="mt-0.5 text-xs text-[var(--hp-muted)]">{ts.description}</div>
                     </button>
                   ))}
                 </div>
@@ -826,49 +931,120 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm">
-                  <span>Data-Saver Mode</span>
-                  <input
-                    type="checkbox"
-                    checked={currentUser.dataSaverMode}
-                    onChange={(e) => handleTogglePref('dataSaverMode', e.target.checked)}
-                    className="h-4 w-4 accent-[var(--hp-accent)]"
-                  />
-                </label>
-                <label className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm">
-                  <span>Reduced Motion</span>
-                  <input
-                    type="checkbox"
-                    checked={currentUser.reducedMotion}
-                    onChange={(e) => handleTogglePref('reducedMotion', e.target.checked)}
-                    className="h-4 w-4 accent-[var(--hp-accent)]"
-                  />
-                </label>
-                <label className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm">
-                  <span>Inbox Activity Summary</span>
-                  <input
-                    type="checkbox"
-                    checked={currentUser.showInboxActivitySummary}
-                    onChange={(e) => handleTogglePref('showInboxActivitySummary', e.target.checked)}
-                    className="h-4 w-4 accent-[var(--hp-accent)]"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile/clear-recommendations', {
-                      method: 'POST',
-                    });
-                    onUserUpdated(res.user);
-                    setSecurityMsg('Recommendation history cleared.');
-                  }}
-                  className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm hover:bg-[var(--hp-surface-2)]"
-                >
-                  <span>Clear Recommendation History</span>
-                  <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
-                    {currentUser.recommendationHistoryCount}
-                  </span>
-                </button>
+                <ToggleSwitch
+                  checked={currentUser.dataSaverMode}
+                  onChange={(val) => handleTogglePref('dataSaverMode', val)}
+                  label="Data-Saver Mode"
+                  description="Reduces background video preloading"
+                />
+                <ToggleSwitch
+                  checked={currentUser.reducedMotion}
+                  onChange={(val) => handleTogglePref('reducedMotion', val)}
+                  label="Reduced Motion"
+                  description="Minimizes transitions and animations"
+                />
+                <ToggleSwitch
+                  checked={currentUser.showInboxActivitySummary}
+                  onChange={(val) => handleTogglePref('showInboxActivitySummary', val)}
+                  label="Inbox Activity Summary"
+                  description="Shows active thread summary in Inbox"
+                />
+                <ToggleSwitch
+                  checked={currentUser.readReceiptsEnabled}
+                  onChange={(val) => handleTogglePref('readReceiptsEnabled', val)}
+                  label="Message Read Receipts"
+                  description="Let contacts see when messages are read"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile/clear-recommendations', {
+                    method: 'POST',
+                  });
+                  onUserUpdated(res.user);
+                  setSecurityMsg('Recommendation history cleared.');
+                }}
+                className="flex min-h-[48px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm hover:bg-[var(--hp-surface-2)]"
+              >
+                <span>Clear Recommendation History</span>
+                <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
+                  {currentUser.recommendationHistoryCount}
+                </span>
+              </button>
+
+              {/* Text Size Quick Control in Settings */}
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                <div className="text-sm font-semibold">Text Size</div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {Object.values(HOPPIC_TEXT_SIZES).map((ts) => (
+                    <button
+                      key={ts.id}
+                      type="button"
+                      onClick={() => {
+                        setEditTextSize(ts.id);
+                        onTextSizeChange(ts.id);
+                      }}
+                      className={`rounded-lg border px-3 py-2 text-left text-xs font-medium ${
+                        activeTextSize === ts.id
+                          ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)] font-semibold'
+                          : 'border-[var(--hp-border)] bg-[var(--hp-surface)]'
+                      }`}
+                    >
+                      {ts.name} ({ts.rootPx}px)
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Blocked & Muted Accounts Manager */}
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-3">
+                <div className="text-sm font-semibold">
+                  Blocked &amp; Muted Accounts ({blockedUsers.length + mutedUsers.length})
+                </div>
+                {blockedUsers.length === 0 && mutedUsers.length === 0 ? (
+                  <p className="text-xs text-[var(--hp-muted)]">
+                    No blocked or muted accounts. You can mute or block someone anytime when reporting.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {blockedUsers.map((bu) => (
+                      <div key={`blk-${bu.id}`} className="flex items-center justify-between gap-2 rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs">
+                        <span>
+                          <strong>@{bu.username}</strong> · Blocked
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/api/users/${bu.id}/block`, { method: 'POST' });
+                            await loadSafetyLists();
+                          }}
+                          className="rounded border border-[var(--hp-border-strong)] px-2.5 py-1 text-xs font-medium"
+                        >
+                          Unblock
+                        </button>
+                      </div>
+                    ))}
+                    {mutedUsers.map((mu) => (
+                      <div key={`mute-${mu.id}`} className="flex items-center justify-between gap-2 rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs">
+                        <span>
+                          <strong>@{mu.username}</strong> · Muted
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/api/users/${mu.id}/mute`, { method: 'POST' });
+                            await loadSafetyLists();
+                          }}
+                          className="rounded border border-[var(--hp-border-strong)] px-2.5 py-1 text-xs font-medium"
+                        >
+                          Unmute
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
@@ -912,7 +1088,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[var(--hp-border)] px-4 text-xs font-semibold"
                 >
                   <Download className="h-4 w-4" />
-                  Export My Data (JSON)
+                  Download My Data
                 </button>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -964,9 +1140,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
               <p className="text-[11px] text-[var(--hp-muted)] leading-relaxed">
-                Scheduling deletion immediately hides your profile and videos publicly, revokes active sessions, queues
-                hosted assets in a deletion manifest across connected storage providers, and displays retained conversation
-                messages neutrally as &ldquo;Deleted account&rdquo;. You can sign back in within 14 days to recover.
+                Scheduling deletion immediately hides your profile and videos publicly, signs out active devices, queues
+                all uploaded videos and profile media for permanent removal, and displays past conversation
+                messages as &ldquo;Deleted account&rdquo;. You can sign back in within 14 days to recover.
               </p>
             </div>
           )}

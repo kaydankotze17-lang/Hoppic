@@ -34,8 +34,7 @@ export async function sendTransactionalCodeEmail(options: {
     return {
       configured: false,
       delivered: false,
-      error:
-        'Email delivery is not configured on this server (EMAIL_PROVIDER_API_KEY / EMAIL_FROM_ADDRESS). Use Google Sign-In or ask the administrator to configure email secrets.',
+      error: 'Email verification is temporarily unavailable. Please try Continue with Google instead.',
     };
   }
 
@@ -72,7 +71,7 @@ export async function sendTransactionalCodeEmail(options: {
       return {
         configured: true,
         delivered: false,
-        error: `Email provider rejected delivery (HTTP ${resp.status}). Check EMAIL_FROM_ADDRESS domain verification.`,
+        error: 'Unable to deliver verification email right now. Please try again later.',
       };
     }
 

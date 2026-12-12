@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="hoppic-flow-grad" x1="48" y1="48" x2="464" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+    <linearGradient id="hoppic-flow-sheen" x1="120" y1="80" x2="400" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#202124" />
+  <rect x="28" y="28" width="456" height="456" rx="96" fill="url(#hoppic-flow-grad)" />
+  <rect x="28" y="28" width="456" height="456" rx="96" fill="url(#hoppic-flow-sheen)" />
+  <!-- Motion speed lines on trailing left edge -->
+  <path d="M88 188H116M76 256H112M94 324H116" stroke="#FFFFFF" stroke-opacity="0.58" stroke-width="18" stroke-linecap="round" />
+  <!-- Abstract H pillars + angled Play-button cutout bridge -->
+  <path
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M140 128C140 116.954 148.954 108 160 108H188C199.046 108 208 116.954 208 128V204L304 256L208 308V384C208 395.046 199.046 404 188 404H160C148.954 404 140 395.046 140 384V128ZM304 128C304 116.954 312.954 108 324 108H352C363.046 108 372 116.954 372 128V384C372 395.046 363.046 404 352 404H324C312.954 404 304 395.046 304 384V290L348 265.2C354.6 261.5 354.6 250.5 348 246.8L304 222V128Z"
+    fill="#FFFFFF"
+  />
+</svg>

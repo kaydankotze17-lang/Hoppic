@@ -1,0 +1,216 @@
+HopPic — Latest Product Planning Update
+
+Date: 12 December 2026
+
+Product identity
+
+-   HopPic is strictly a short-form video social platform.
+-   Core experience: vertical short-form video feed.
+-   No long-form video library or traditional long-form video platform
+    features.
+-   Slogan: “Your world. One swipe away.”
+-   Product direction: HopPic Flow.
+
+Logo direction
+
+-   Preferred direction: modern abstract symbol.
+-   Current concept: a distinctive custom H-shaped mark incorporating a
+    play-button cutout and a sense of motion.
+-   Purple/violet is the proposed primary brand colour.
+-   The symbol should work independently as an app icon, watermark,
+    profile badge and website mark.
+-   A matching HopPic wordmark should use a modern custom type
+    treatment.
+-   The generated logo is a concept only; the final logo has not yet
+    been approved.
+
+Video downloads and watermarking
+
+Approved feature: HopPic Video Download & Watermark System.
+
+HopPic-original videos
+
+-   Add a download action to the video controls.
+-   Creators can enable or disable downloads.
+-   Provide download progress and an optimised mobile-friendly file.
+-   Respect privacy settings and permissions.
+-   Downloads of HopPic-original videos should include a subtle,
+    readable HopPic watermark.
+-   Watermark can include the HopPic symbol/wordmark and original
+    creator username.
+-   Creator attribution settings and watermark preview should be
+    available.
+-   Creator dashboard should show download statistics.
+
+External-platform videos
+
+-   Do not download or rehost external videos unless the source platform
+    explicitly permits it and the necessary rights/authorisation exist.
+-   Do not add a HopPic watermark to third-party content without
+    permission.
+-   External-platform download behaviour must follow that platform’s
+    rules.
+
+Three-dot video menu
+
+Approved addition: a three-dot (⋮) menu near the bottom of the video
+controls.
+
+Planned menu actions: - Share with friends (HopPic sharing and supported
+external share options). - Report video. - Save to favourites. - Block
+creator (with confirmation). - Not interested (feed personalisation). -
+About this video (creator, source and video information). - For external
+videos, visit the original platform when applicable.
+
+Behaviour: - Reporting opens a reason-selection flow. - Blocking
+requires confirmation. - Not interested should help reduce similar
+recommendations. - Creators may see additional controls on their own
+videos, such as editing details and managing download permissions. -
+Menu actions must respect privacy, safety and platform permissions.
+
+Hype
+
+Hype is HopPic’s planned engagement and cosmetic-reward system.
+
+Proposed ways to earn Hype: - Participating in community events. -
+Completing platform challenges. - Positive community contributions. -
+Creator milestones and achievements.
+
+Proposed cosmetic rewards: - Profile decorations. - Exclusive themes. -
+Profile effects. - Community customisation. - Limited-time cosmetic
+rewards.
+
+Initial rules: - Hype is not purchasable at launch. - Hype cannot buy
+views or artificial engagement. - No account-to-account transfers
+initially. - Anti-bot and anti-farming protections are required. -
+Promotional codes are Founder-controlled. - Hype must not grant
+moderation privileges or unfair influence. - Hype balances and rewards
+are planned, not implemented.
+
+HopPic LIVE
+
+Approved for the post-launch roadmap, not for initial launch.
+
+Target timing: - Launch: short-form platform. - Month 1: stability,
+feedback and improvements. - Month 2: LIVE development and private
+testing. - Month 3: limited LIVE beta, if safety and infrastructure are
+ready. - Wider rollout only after successful testing.
+
+Planned viewer features: - Live chat. - Likes and reactions. - Follow
+creators. - Share livestreams. - Report and block. - Live viewer count.
+
+Planned creator features: - Start and end streams. - Stream title and
+category. - Live chat moderation. - Moderator permissions. - Viewer
+analytics.
+
+Future possibilities: - Co-hosting and guest invitations. - Creator
+analytics. - Convert authorised livestream highlights into ordinary
+HopPic short videos.
+
+Safety and reliability requirements: - Age-appropriate access
+restrictions. - Active moderation and reporting. - Anti-harassment
+controls. - No unrestricted private interactions with viewers. -
+Emergency stream termination. - Clear community guidelines. - LIVE must
+not launch until moderation, safety and infrastructure are ready.
+
+Cross-platform product roadmap
+
+Approved direction: HopPic should support four platform families while
+sharing one ecosystem.
+
+1. Web
+
+-   First release.
+-   Responsive website and optional PWA.
+-   Works on mobile and desktop browsers.
+
+2. Android
+
+-   Build an installable Android app from the existing web frontend
+    where practical.
+-   Initial technical approach to evaluate: Capacitor.
+-   APK distribution for testing and early access; Google Play
+    distribution may follow.
+-   Native integrations should include notifications, camera/gallery
+    uploads, native sharing, deep links, full-screen video playback,
+    secure authentication and correct Android back-button behaviour.
+-   Keep the website and Android app connected to the same backend and
+    accounts.
+
+3. iOS
+
+-   Build an iPhone/iPad application using the shared web frontend where
+    practical, evaluating Capacitor and native integrations.
+-   iOS builds and App Store distribution require Apple’s supported
+    development tools and account requirements.
+-   Do not assume an iOS app can be distributed as an APK.
+
+4. Desktop
+
+-   Plan installable Windows, macOS and Linux applications.
+-   Evaluate Tauri for packaging the existing web frontend.
+-   Desktop-specific experience should include keyboard shortcuts,
+    mouse-friendly navigation, full-screen vertical video viewing,
+    drag-and-drop uploads, desktop notifications and a creator dashboard
+    optimised for larger screens.
+
+Shared ecosystem requirements
+
+-   One account system.
+-   One backend and database.
+-   Shared videos, messages and communities.
+-   Consistent brand identity and core feature behaviour.
+-   Cross-platform synchronisation and notifications where supported.
+-   Avoid four independent backends or separate social networks.
+-   Web first; then expand to Android, iOS and desktop in manageable
+    stages.
+
+Website app-promotion popup
+
+Approved website feature: promote the official HopPic app when an app is
+available for the visitor’s platform.
+
+Popup behaviour: - Show after the visitor has spent some time on the
+website, not immediately on page load. - Android visitors see the
+Android app option. - iPhone/iPad visitors see the iOS app option. -
+Desktop visitors see relevant desktop app options when available. - If
+an app has not been released, do not show a broken or misleading
+download button. - “Download” opens the official HopPic
+download/distribution page. - “Maybe later” dismisses the popup. -
+Remember dismissal so it does not repeatedly interrupt every visit. -
+Provide a permanent route in Settings, such as “Get HopPic for
+Android/iOS/Desktop”, showing only available apps. - The download page
+should show app version, file size where applicable, release information
+and a trustworthy official source. - Never distribute modified or
+misleading installers.
+
+HopPic Edge Cache — postponed
+
+The idea of using consenting users’ spare device storage for temporary
+cache copies was discussed. Decision: postpone this until after launch
+and further research.
+
+If reconsidered in the future: - Participation must be explicitly
+opt-in. - Users choose a storage limit and can disable participation or
+clear cached data. - Cached data must be temporary, protected and
+replaceable. - Never rely on a user’s device being online for permanent
+video availability. - Account for privacy, security, battery, mobile
+data, storage pressure and device availability. - Measure actual cost
+savings against operational complexity. - Do not use personal devices as
+permanent authoritative storage.
+
+Launch storage direction remains: - Cloud storage for permanent
+originals. - Cloudinary or another approved media service for processing
+and delivery, subject to validated pricing and terms. - CDN caching and
+video optimisation to reduce repeated delivery costs. - Existing storage
+optimisation, quotas, cleanup and deletion requirements remain in force.
+
+Status and implementation boundaries
+
+Everything in this document records approved product direction or
+planned concepts from the 12 December 2026 planning conversation. These
+decisions have been added to the HopPic planning specification, but they
+are not evidence that the features have been implemented, tested,
+deployed or released. The existing website, authentication, media
+integrations, app builds and infrastructure must be independently tested
+before being described as complete.

@@ -30,8 +30,16 @@ import {
   findDuplicateAssetsForOwner,
   isAssetStillReferenced,
 } from '../shared/storage';
+import {
+  canDownloadHopPicVideo,
+  filterAndRankFeedVideos,
+  formatDownloadWatermarkLabel,
+  sanitizeExternalHttpUrl,
+} from '../shared/videoRules';
 import type {
   AgeCategory,
+  AppDistributionInfo,
+  AppInstallerEntry,
   BadgeCategory,
   CleanupJobRecord,
   DeletionJobRecord,
@@ -40,6 +48,7 @@ import type {
   PlatformRole,
   ReportCategory,
   ReportStatus,
+  RightsBasis,
   TeamId,
   VideoRecord,
 } from '../shared/types';
@@ -68,7 +77,6 @@ import {
 import {
   addAuditLog,
   getFounderConfiguredEmail,
-  HOPPIC_STATUS_LEDGER,
   loadDb,
   saveDb,
   toPrivateAccount,
@@ -238,6 +246,9 @@ function isUserHiddenPublicly(user: StoredUser | undefined): boolean {
 function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser): VideoRecord {
   return {
     ...video,
+    downloadsCount: typeof video.downloadsCount === 'number' ? video.downloadsCount : 0,
+    watermarkIncludeCreator: video.watermarkIncludeCreator !== false,
+    externalSourceUrl: video.externalSourceUrl || null,
     likesCount: db.videoLikes.filter((l) => l.videoId === video.id).length,
     commentsCount: db.comments.filter((c) => c.videoId === video.id).length,
     repostsCount: db.videoReposts.filter((r) => r.videoId === video.id).length,
@@ -315,7 +326,7 @@ function queueAssetReplacementCleanup(
       category: kind === 'video' ? 'videos' : 'images',
       kind,
       url: oldUrl,
-      provider: oldUrl.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+      provider: oldUrl.startsWith('/uploads/') ? 'local_beta' : 'external_url',
       mimeType: kind === 'video' ? 'video/mp4' : 'image/jpeg',
       sizeBytes: 0,
       sha256: sha256Hex(oldUrl),
@@ -330,7 +341,7 @@ function queueAssetReplacementCleanup(
     id: `cln_${crypto.randomBytes(6).toString('hex')}`,
     assetId,
     url: oldUrl,
-    provider: oldUrl.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+    provider: oldUrl.startsWith('/uploads/') ? 'local_beta' : 'external_url',
     reason,
     status: 'pending',
     attempts: 0,
@@ -438,7 +449,7 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
 
     if (!user) {
       if (db.config.disabledFeatures.registration) {
-        throw new Error('New registrations are temporarily paused during HopPic Shield maintenance.');
+        throw new Error('New registrations are temporarily paused for maintenance.');
       }
       const displayName = (profile.name || normalizedEmail.split('@')[0] || 'HopPic User').trim().slice(0, 50);
       const username = createUniqueUsername(db, normalizedEmail, displayName);
@@ -470,6 +481,7 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
         bio: '',
         profileTheme: 'charcoal',
         profileFont: 'system',
+        profileTextSize: 'default',
         twoFactorEnabled: false,
         totpSecret: null,
         dataSaverMode: false,
@@ -549,13 +561,131 @@ export function createApiRouter(): express.Router {
     });
   });
 
-  router.get('/status-ledger', (req: AuthenticatedRequest, res: Response) => {
-    const db = req.db!;
+  router.get('/android/info', (_req: Request, res: Response) => {
+    const apkUrl = sanitizeExternalHttpUrl(process.env['HOPPIC_ANDROID_APK_URL']);
+    const zipPath = path.resolve(process.cwd(), 'public', 'downloads', 'hoppic-android-app.zip');
+    const packageSizeBytes = fs.existsSync(zipPath) ? fs.statSync(zipPath).size : null;
     res.json({
-      ledger: HOPPIC_STATUS_LEDGER,
-      config: db.config,
-      founderBootstrapped: db.founderBootstrapped,
+      apkUrl,
+      packageUrl: '/downloads/hoppic-android-app.zip',
+      packageSizeBytes,
+      version: '1.0.0-beta',
+      releaseDate: '2026-12-12',
     });
+  });
+
+  router.get('/apps', (_req: Request, res: Response) => {
+    const version = '1.0.0-beta';
+    const releaseDate = '2026-12-12';
+    const officialSource = 'HopPic Official Distribution';
+
+    const apkUrl = sanitizeExternalHttpUrl(process.env['HOPPIC_ANDROID_APK_URL']);
+    const iosUrl = sanitizeExternalHttpUrl(process.env['HOPPIC_IOS_APP_URL']);
+    const winUrl = sanitizeExternalHttpUrl(process.env['HOPPIC_WINDOWS_APP_URL']);
+    const macUrl = sanitizeExternalHttpUrl(process.env['HOPPIC_MAC_APP_URL']);
+    const linuxUrl = sanitizeExternalHttpUrl(process.env['HOPPIC_LINUX_APP_URL']);
+
+    const androidZipPath = path.resolve(process.cwd(), 'public', 'downloads', 'hoppic-android-app.zip');
+    const androidZipBytes = fs.existsSync(androidZipPath) ? fs.statSync(androidZipPath).size : null;
+
+    const apps: AppInstallerEntry[] = [
+      {
+        platform: 'android',
+        name: 'HopPic for Android',
+        packageLabel: apkUrl ? 'Signed APK' : 'Android Studio APK Project (.zip)',
+        version,
+        releaseDate,
+        available: Boolean(apkUrl || androidZipBytes !== null),
+        downloadUrl: apkUrl || (androidZipBytes !== null ? '/downloads/hoppic-android-app.zip' : null),
+        fileName: apkUrl ? 'hoppic-android.apk' : 'hoppic-android-app.zip',
+        sizeBytes: apkUrl ? null : androidZipBytes,
+        officialSource,
+        note: apkUrl
+          ? 'Official signed Android APK installer.'
+          : 'Complete native Android Kotlin WebView project ready to build into an APK.',
+      },
+      {
+        platform: 'web',
+        name: 'HopPic Installable Web App',
+        packageLabel: 'Home Screen / Desktop PWA',
+        version,
+        releaseDate,
+        available: true,
+        downloadUrl: null,
+        fileName: null,
+        sizeBytes: null,
+        officialSource,
+        note: 'Installs directly from Chrome, Edge, or Safari with offline shell support.',
+      },
+      {
+        platform: 'ios',
+        name: 'HopPic for iOS',
+        packageLabel: 'App Store / TestFlight',
+        version,
+        releaseDate,
+        available: Boolean(iosUrl),
+        downloadUrl: iosUrl,
+        fileName: null,
+        sizeBytes: null,
+        officialSource,
+        note: iosUrl
+          ? 'Official iOS TestFlight / App Store release.'
+          : 'Native iOS build requires Apple Xcode signing; use Safari Add to Home Screen meanwhile.',
+      },
+      {
+        platform: 'windows',
+        name: 'HopPic for Windows',
+        packageLabel: 'Tauri Desktop (.msi / .exe)',
+        version,
+        releaseDate,
+        available: Boolean(winUrl),
+        downloadUrl: winUrl,
+        fileName: winUrl ? 'HopPic-Setup.exe' : null,
+        sizeBytes: null,
+        officialSource,
+        note: winUrl
+          ? 'Official Windows desktop installer.'
+          : 'Planned Tauri desktop release; install as a desktop app via Edge or Chrome meanwhile.',
+      },
+      {
+        platform: 'macos',
+        name: 'HopPic for macOS',
+        packageLabel: 'Tauri Desktop (.dmg)',
+        version,
+        releaseDate,
+        available: Boolean(macUrl),
+        downloadUrl: macUrl,
+        fileName: macUrl ? 'HopPic.dmg' : null,
+        sizeBytes: null,
+        officialSource,
+        note: macUrl
+          ? 'Official macOS desktop installer.'
+          : 'Planned Tauri desktop release; install via Chrome or Safari meanwhile.',
+      },
+      {
+        platform: 'linux',
+        name: 'HopPic for Linux',
+        packageLabel: 'AppImage / .deb',
+        version,
+        releaseDate,
+        available: Boolean(linuxUrl),
+        downloadUrl: linuxUrl,
+        fileName: linuxUrl ? 'HopPic.AppImage' : null,
+        sizeBytes: null,
+        officialSource,
+        note: linuxUrl
+          ? 'Official Linux package.'
+          : 'Planned Tauri desktop release; install via Chrome or Chromium meanwhile.',
+      },
+    ];
+
+    const payload: AppDistributionInfo = {
+      version,
+      releaseDate,
+      officialSource,
+      apps,
+    };
+    res.json(payload);
   });
 
   // ==========================================================================
@@ -567,8 +697,7 @@ export function createApiRouter(): express.Router {
     if (!clientId || !clientSecret) {
       res.status(400).json({
         configured: false,
-        error:
-          'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your environment secrets.',
+        error: 'Google Sign-In is temporarily unavailable right now.',
       });
       return;
     }
@@ -629,7 +758,7 @@ export function createApiRouter(): express.Router {
   router.post('/auth/register', async (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     if (db.config.disabledFeatures.registration) {
-      res.status(503).json({ error: 'New registrations are temporarily paused by HopPic Shield.' });
+      res.status(503).json({ error: 'New registrations are temporarily paused for maintenance.' });
       return;
     }
     const ip = req.ip || 'local';
@@ -700,6 +829,7 @@ export function createApiRouter(): express.Router {
       bio: '',
       profileTheme: 'charcoal',
       profileFont: 'system',
+      profileTextSize: 'default',
       twoFactorEnabled: false,
       totpSecret: null,
       dataSaverMode: false,
@@ -1288,6 +1418,7 @@ export function createApiRouter(): express.Router {
       bannerText,
       profileTheme,
       profileFont,
+      profileTextSize,
       dataSaverMode,
       reducedMotion,
       showInboxActivitySummary,
@@ -1310,6 +1441,9 @@ export function createApiRouter(): express.Router {
     }
     if (['system', 'dm_sans'].includes(profileFont)) {
       user.profileFont = profileFont;
+    }
+    if (['small', 'default', 'large', 'xlarge'].includes(profileTextSize)) {
+      user.profileTextSize = profileTextSize;
     }
     if (typeof dataSaverMode === 'boolean') user.dataSaverMode = dataSaverMode;
     if (typeof reducedMotion === 'boolean') user.reducedMotion = reducedMotion;
@@ -1360,7 +1494,7 @@ export function createApiRouter(): express.Router {
           category: 'images',
           kind: 'avatar',
           url: nextAvatarRaw,
-          provider: nextAvatarRaw.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+          provider: nextAvatarRaw.startsWith('/uploads/') ? 'local_beta' : 'external_url',
           mimeType: 'image/jpeg',
           sizeBytes: 0,
           sha256: sha256Hex(nextAvatarRaw),
@@ -1386,7 +1520,7 @@ export function createApiRouter(): express.Router {
           category: 'images',
           kind: 'banner',
           url: nextBannerRaw,
-          provider: nextBannerRaw.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+          provider: nextBannerRaw.startsWith('/uploads/') ? 'local_beta' : 'external_url',
           mimeType: 'image/jpeg',
           sizeBytes: 0,
           sha256: sha256Hex(nextBannerRaw),
@@ -1463,6 +1597,20 @@ export function createApiRouter(): express.Router {
     }
     saveDb(db);
     res.json({ muted: idx === -1, user: toPrivateAccount(db, user) });
+  });
+
+  router.get('/profile/safety-lists', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const blocked = user.blockedUserIds
+      .map((id) => db.users.find((u) => u.id === id))
+      .filter((u): u is StoredUser => Boolean(u))
+      .map((u) => toPublicUser(db, u));
+    const muted = user.mutedUserIds
+      .map((id) => db.users.find((u) => u.id === id))
+      .filter((u): u is StoredUser => Boolean(u))
+      .map((u) => toPublicUser(db, u));
+    res.json({ blocked, muted });
   });
 
   // ==========================================================================
@@ -1572,6 +1720,22 @@ export function createApiRouter(): express.Router {
       );
     }
 
+    const excludeIdsParam = String(req.query.excludeIds || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 100);
+    const deprioritizeTagsParam = String(req.query.deprioritizeTags || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    items = filterAndRankFeedVideos(items, {
+      notInterestedVideoIds: [...(viewer?.notInterestedVideoIds || []), ...excludeIdsParam],
+      notInterestedTags: [...(viewer?.notInterestedTags || []), ...deprioritizeTagsParam],
+    });
+
     res.json({
       videos: items.map((v) => enrichVideo(db, v, viewer)),
       creatorBetaOnlyMode: db.config.creatorBetaOnlyMode,
@@ -1588,7 +1752,7 @@ export function createApiRouter(): express.Router {
       const db = req.db!;
       const user = req.currentUser!;
       if (db.config.disabledFeatures.uploads) {
-        res.status(503).json({ error: 'Video uploads are temporarily paused by HopPic Shield maintenance.' });
+        res.status(503).json({ error: 'Video uploads are temporarily paused for maintenance.' });
         return;
       }
       if (!checkRateLimit(`upload:${user.id}`, 12, 60_000)) {
@@ -1692,6 +1856,16 @@ export function createApiRouter(): express.Router {
       const videoId = `vid_${crypto.randomBytes(8).toString('hex')}`;
       const now = new Date().toISOString();
 
+      const requestedRights: RightsBasis =
+        req.body?.rightsBasis === 'creator_licensed' || req.body?.rightsBasis === 'authorised_embed'
+          ? req.body.rightsBasis
+          : 'original_creator';
+      const sanitizedExternalUrl =
+        requestedRights === 'authorised_embed' ? sanitizeExternalHttpUrl(req.body?.externalSourceUrl) : null;
+      const allowDownloads =
+        requestedRights === 'authorised_embed' ? false : req.body?.allowDownloads !== 'false';
+      const watermarkIncludeCreator = req.body?.watermarkIncludeCreator !== 'false';
+
       const newVideo: VideoRecord = {
         id: videoId,
         creatorId: user.id,
@@ -1714,12 +1888,17 @@ export function createApiRouter(): express.Router {
         textOverlay,
         visibility,
         processingStatus: 'ready',
-        rightsBasis: 'original_creator',
-        sourceAttribution: `Original Upload by @${user.username}`,
+        rightsBasis: requestedRights,
+        sourceAttribution:
+          requestedRights === 'authorised_embed'
+            ? `Authorised External Post · @${user.username}`
+            : `Original Upload by @${user.username}`,
+        externalSourceUrl: sanitizedExternalUrl,
         allowComments: ['everyone', 'followers', 'off'].includes(req.body?.allowComments)
           ? req.body.allowComments
           : 'everyone',
-        allowDownloads: req.body?.allowDownloads === 'true',
+        allowDownloads,
+        watermarkIncludeCreator,
         isFeatured: false,
         isArchived: false,
         archivedAt: null,
@@ -1727,6 +1906,7 @@ export function createApiRouter(): express.Router {
         commentsCount: 0,
         repostsCount: 0,
         savesCount: 0,
+        downloadsCount: 0,
         viewsCount: 0,
         createdAt: now,
       };
@@ -1755,7 +1935,7 @@ export function createApiRouter(): express.Router {
         'VIDEO_UPLOADED',
         'video',
         newVideo.id,
-        `Uploaded ${ext.toUpperCase()} (${Math.round(req.file.size / 1024)} KB, sha256=${contentHash.slice(0, 12)})`,
+        `Uploaded ${ext.toUpperCase()} (${Math.round(req.file.size / 1024)} KB)`,
       );
       saveDb(db);
 
@@ -1803,15 +1983,122 @@ export function createApiRouter(): express.Router {
       res.status(403).json({ error: 'You can only edit your own videos.' });
       return;
     }
-    if (typeof req.body?.title === 'string' && req.body.title.trim()) video.title = req.body.title.trim();
-    if (typeof req.body?.caption === 'string') video.caption = req.body.caption.trim();
+    if (typeof req.body?.title === 'string' && req.body.title.trim()) video.title = req.body.title.trim().slice(0, 120);
+    if (typeof req.body?.caption === 'string') video.caption = req.body.caption.trim().slice(0, 500);
     if (typeof req.body?.textOverlay === 'string') video.textOverlay = req.body.textOverlay.trim().slice(0, 90);
     if (['public', 'creator_beta', 'unlisted', 'draft'].includes(req.body?.visibility)) {
       video.visibility = req.body.visibility;
     }
+    if (['everyone', 'followers', 'off'].includes(req.body?.allowComments)) {
+      video.allowComments = req.body.allowComments;
+    }
+    if (typeof req.body?.allowDownloads === 'boolean') {
+      video.allowDownloads = video.rightsBasis === 'authorised_embed' ? false : req.body.allowDownloads;
+    }
+    if (typeof req.body?.watermarkIncludeCreator === 'boolean') {
+      video.watermarkIncludeCreator = req.body.watermarkIncludeCreator;
+    }
     if (typeof req.body?.isFeatured === 'boolean') video.isFeatured = req.body.isFeatured;
     saveDb(db);
     res.json({ video: enrichVideo(db, video, req.currentUser) });
+  });
+
+  router.get('/videos/:id/download', (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const viewer = req.currentUser;
+    const video = db.videos.find((v) => v.id === req.params.id);
+    if (!video) {
+      res.status(404).json({ error: 'Video not found.' });
+      return;
+    }
+    const creator = db.users.find((u) => u.id === video.creatorId);
+    const isOwner = Boolean(viewer && viewer.id === video.creatorId);
+    if (!isOwner && isUserHiddenPublicly(creator)) {
+      res.status(404).json({ error: 'Video not available.' });
+      return;
+    }
+    if (!isOwner && video.isArchived) {
+      res.status(403).json({ error: 'Archived videos cannot be downloaded.' });
+      return;
+    }
+    if (!isOwner && viewer?.blockedUserIds.includes(video.creatorId)) {
+      res.status(403).json({ error: 'Video unavailable due to account block settings.' });
+      return;
+    }
+    if (video.visibility === 'creator_beta' && !viewer) {
+      res.status(401).json({ error: 'Sign in required to download this video.' });
+      return;
+    }
+
+    const policy = canDownloadHopPicVideo(video, viewer?.id || null);
+    if (!policy.allowed) {
+      res.status(403).json({ error: policy.reason || 'Downloads are disabled for this video.' });
+      return;
+    }
+
+    if (!video.videoUrl.startsWith('/uploads/')) {
+      res.status(400).json({ error: 'Local HopPic media file is required for direct download.' });
+      return;
+    }
+
+    const safeFileName = path.basename(video.videoUrl);
+    const resolvedPath = path.resolve(UPLOADS_DIR, safeFileName);
+    if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
+      res.status(404).json({ error: 'Video file not found on server.' });
+      return;
+    }
+
+    video.downloadsCount = (video.downloadsCount || 0) + 1;
+    saveDb(db);
+
+    const ext = video.mimeType === 'video/webm' ? 'webm' : 'mp4';
+    const slugTitle = video.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'hoppic-video';
+    const downloadName = `${slugTitle}-hoppic-${video.creatorUsername}.${ext}`;
+    const stat = fs.statSync(resolvedPath);
+
+    res.setHeader('Content-Type', video.mimeType || 'video/mp4');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('X-HopPic-Watermark', formatDownloadWatermarkLabel(video));
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(resolvedPath);
+  });
+
+  router.post('/videos/:id/not-interested', (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const video = db.videos.find((v) => v.id === req.params.id);
+    if (!video) {
+      res.status(404).json({ error: 'Video not found.' });
+      return;
+    }
+
+    if (req.currentUser) {
+      const user = req.currentUser;
+      if (!Array.isArray(user.notInterestedVideoIds)) user.notInterestedVideoIds = [];
+      if (!Array.isArray(user.notInterestedTags)) user.notInterestedTags = [];
+      if (!user.notInterestedVideoIds.includes(video.id)) {
+        user.notInterestedVideoIds.unshift(video.id);
+        if (user.notInterestedVideoIds.length > 200) user.notInterestedVideoIds.length = 200;
+      }
+      for (const tag of video.hashtags) {
+        const clean = tag.trim().toLowerCase();
+        if (clean && !user.notInterestedTags.includes(clean)) {
+          user.notInterestedTags.unshift(clean);
+        }
+      }
+      if (user.notInterestedTags.length > 60) user.notInterestedTags.length = 60;
+      saveDb(db);
+    }
+
+    res.json({
+      ok: true,
+      hiddenVideoId: video.id,
+      hiddenTags: video.hashtags,
+    });
   });
 
   router.delete('/videos/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {

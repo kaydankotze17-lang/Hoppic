@@ -23,6 +23,14 @@ import {
   isAssetStillReferenced,
 } from './storage';
 import { createOAuthState, consumeOAuthState } from '../server/oauthHelpers';
+import { formatRoleLabel, normalizeTextSizeId } from '../lib/themes';
+import {
+  canDownloadHopPicVideo,
+  detectVisitorPlatform,
+  filterAndRankFeedVideos,
+  formatDownloadWatermarkLabel,
+  sanitizeExternalHttpUrl,
+} from './videoRules';
 import type { MediaAssetRecord, VideoRecord } from './types';
 
 test('Secret Send Warning detects API tokens and redacts them', () => {
@@ -218,6 +226,7 @@ test('Storage pool classification, duplicate detection, reference checks, and 30
     commentsCount: 0,
     repostsCount: 0,
     savesCount: 0,
+    downloadsCount: 0,
     viewsCount: 4,
     createdAt: new Date(now - 125 * 24 * 60 * 60 * 1000).toISOString(),
   };
@@ -311,3 +320,104 @@ test('Google OAuth CSRF state enforces browser nonce binding and single-use', ()
   const replayAfterSuccess = consumeOAuthState(fresh.state, fresh.nonce);
   assert.equal(replayAfterSuccess.ok, false);
 });
+
+test('Text size normalization and clean role labels work for all inputs', () => {
+  assert.equal(normalizeTextSizeId('small'), 'small');
+  assert.equal(normalizeTextSizeId('large'), 'large');
+  assert.equal(normalizeTextSizeId('xlarge'), 'xlarge');
+  assert.equal(normalizeTextSizeId('invalid'), 'default');
+  assert.equal(normalizeTextSizeId(null), 'default');
+
+  assert.equal(formatRoleLabel('standard'), 'Member');
+  assert.equal(formatRoleLabel('approved_creator'), 'Creator');
+  assert.equal(formatRoleLabel('triage_junior'), 'Junior Triage');
+  assert.equal(formatRoleLabel('founder'), 'Founder');
+});
+
+test('Download & watermark rules block external embeds, honour creator toggle, and format watermark labels', () => {
+  const externalPolicy = canDownloadHopPicVideo(
+    {
+      creatorId: 'u1',
+      processingStatus: 'ready',
+      rightsBasis: 'authorised_embed',
+      visibility: 'public',
+      allowDownloads: true,
+      watermarkIncludeCreator: true,
+    },
+    'u1',
+  );
+  assert.equal(externalPolicy.allowed, false);
+  assert.equal(externalPolicy.isExternal, true);
+  assert.equal(externalPolicy.watermarked, false);
+
+  const disabledForGuest = canDownloadHopPicVideo(
+    {
+      creatorId: 'u1',
+      processingStatus: 'ready',
+      rightsBasis: 'original_creator',
+      visibility: 'public',
+      allowDownloads: false,
+      watermarkIncludeCreator: true,
+    },
+    'u2',
+  );
+  assert.equal(disabledForGuest.allowed, false);
+
+  const allowedOwner = canDownloadHopPicVideo(
+    {
+      creatorId: 'u1',
+      processingStatus: 'ready',
+      rightsBasis: 'original_creator',
+      visibility: 'public',
+      allowDownloads: false,
+      watermarkIncludeCreator: false,
+    },
+    'u1',
+  );
+  assert.equal(allowedOwner.allowed, true);
+  assert.equal(allowedOwner.watermarked, true);
+  assert.equal(allowedOwner.includeCreatorHandle, false);
+
+  assert.equal(
+    formatDownloadWatermarkLabel({ creatorUsername: 'alex', watermarkIncludeCreator: true }),
+    'HopPic · @alex',
+  );
+  assert.equal(
+    formatDownloadWatermarkLabel({ creatorUsername: 'alex', watermarkIncludeCreator: false }),
+    'HopPic',
+  );
+});
+
+test('External URL sanitizer enforces HTTPS and rejects unsafe or local URLs', () => {
+  assert.equal(sanitizeExternalHttpUrl('https://vimeo.com/123456'), 'https://vimeo.com/123456');
+  assert.equal(sanitizeExternalHttpUrl('http://vimeo.com/123'), null);
+  assert.equal(sanitizeExternalHttpUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeExternalHttpUrl('https://localhost:3000/test'), null);
+  assert.equal(sanitizeExternalHttpUrl('https://127.0.0.1/test'), null);
+});
+
+test('Not interested ranking removes dismissed videos and demotes matching hashtags cleanly', () => {
+  const clips = [
+    { id: 'v1', hashtags: ['skate', 'tricks'] },
+    { id: 'v2', hashtags: ['cooking'] },
+    { id: 'v3', hashtags: ['skate'] },
+  ];
+  const ranked = filterAndRankFeedVideos(clips, {
+    notInterestedVideoIds: ['v1'],
+    notInterestedTags: ['skate'],
+  });
+  assert.deepEqual(
+    ranked.map((v) => v.id),
+    ['v2', 'v3'],
+  );
+});
+
+test('Platform detector identifies Android, iOS, Windows, macOS, and Linux accurately', () => {
+  assert.equal(detectVisitorPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36'), 'android');
+  assert.equal(detectVisitorPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)'), 'ios');
+  assert.equal(detectVisitorPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'windows');
+  assert.equal(detectVisitorPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)'), 'macos');
+  assert.equal(detectVisitorPlatform('Mozilla/5.0 (X11; Ubuntu; Linux x86_64)'), 'linux');
+});
+
+

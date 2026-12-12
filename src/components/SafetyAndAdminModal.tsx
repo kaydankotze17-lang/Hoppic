@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { formatRoleLabel } from '../lib/themes';
 import {
   canManageFounderPromos,
   canPerformModerationEnforcement,
@@ -30,7 +31,6 @@ import type {
   DeletionJobRecord,
   HypePromoCodeRecord,
   PlatformConfigState,
-  PlatformFeatureStatusItem,
   PlatformRole,
   PrivateAccountDetails,
   PublicUserSummary,
@@ -40,10 +40,12 @@ import type {
   SafetyReportRecord,
   TeamId,
 } from '../shared/types';
+import { CustomSelect } from './ui/CustomSelect';
+import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface SafetyAndAdminModalProps {
   isOpen: boolean;
-  initialTab: 'safety' | 'admin' | 'blueprint';
+  initialTab: 'safety' | 'admin' | 'guidelines';
   initialReportTarget?: {
     targetType: ReportTargetType;
     targetId: string;
@@ -84,7 +86,7 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
   onRequireAuth,
   onConfigUpdated,
 }) => {
-  const [tab, setTab] = useState<'safety' | 'admin' | 'blueprint'>(initialTab);
+  const [tab, setTab] = useState<'safety' | 'admin' | 'guidelines'>(initialTab);
 
   // Safety Centre
   const [myReports, setMyReports] = useState<SafetyReportRecord[]>([]);
@@ -123,9 +125,6 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
   const [maintenanceMessageDraft, setMaintenanceMessageDraft] = useState('');
   const [rollbackNoteDraft, setRollbackNoteDraft] = useState('');
 
-  // Status Ledger
-  const [ledger, setLedger] = useState<PlatformFeatureStatusItem[]>([]);
-
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab, isOpen]);
@@ -140,13 +139,7 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
 
   async function loadTabData() {
     if (!isOpen) return;
-    if (tab === 'blueprint') {
-      const res = await apiRequest<{ ledger: PlatformFeatureStatusItem[]; config: PlatformConfigState }>(
-        '/api/status-ledger',
-      );
-      setLedger(res.ledger);
-      setConfig(res.config);
-    } else if (tab === 'safety' && currentUser) {
+    if (tab === 'safety' && currentUser) {
       const res = await apiRequest<{ reports: SafetyReportRecord[] }>('/api/safety/reports');
       setMyReports(res.reports);
     } else if (tab === 'admin' && currentUser && isStaffOrFounder(currentUser.role)) {
@@ -212,7 +205,7 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
       setReportDetails('');
       setReportEvidence('');
       setReportBlockMute('none');
-      setReportMsg('Report submitted into the 5-stage Triage queue. Reporter privacy protected by default.');
+      setReportMsg('Report submitted. Our safety team will review it while keeping your identity private.');
       await loadTabData();
     } catch (err) {
       setReportError(err instanceof Error ? err.message : 'Unable to submit report.');
@@ -286,7 +279,7 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
         method: 'POST',
         body: JSON.stringify({ role }),
       });
-      setAdminStatusMsg(`Updated role to ${role} and revoked active sessions for safety.`);
+      setAdminStatusMsg(`Updated role to ${formatRoleLabel(role)} and refreshed active sessions for safety.`);
       await loadTabData();
     } catch (err) {
       setAdminError(err instanceof Error ? err.message : 'Unable to assign role.');
@@ -478,12 +471,12 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
             )}
             <button
               type="button"
-              onClick={() => setTab('blueprint')}
+              onClick={() => setTab('guidelines')}
               className={`min-h-[36px] rounded-md px-3.5 text-xs font-semibold ${
-                tab === 'blueprint' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
+                tab === 'guidelines' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
               }`}
             >
-              Build Status
+              Community Guidelines
             </button>
           </div>
           <button
@@ -536,43 +529,51 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                     <label htmlFor="rep-type" className="block text-xs text-[var(--hp-muted)]">
                       Target Type
                     </label>
-                    <select
-                      id="rep-type"
-                      value={reportTargetType}
-                      onChange={(e) => setReportTargetType(e.target.value as ReportTargetType)}
-                      className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                    >
-                      <option value="video">Video</option>
-                      <option value="comment">Comment</option>
-                      <option value="user">User / Impersonation</option>
-                      <option value="group">Group</option>
-                      <option value="group_message">Group Message</option>
-                      <option value="message">Direct Message Excerpt</option>
-                      <option value="livestream">Livestream</option>
-                      <option value="avatar">Profile Picture</option>
-                      <option value="bio">Profile Bio</option>
-                    </select>
+                    <div className="mt-1">
+                      <CustomSelect
+                        id="rep-type"
+                        ariaLabel="Target Type"
+                        size="sm"
+                        value={reportTargetType}
+                        onChange={(val) => setReportTargetType(val as ReportTargetType)}
+                        options={[
+                          { value: 'video', label: 'Video' },
+                          { value: 'comment', label: 'Comment' },
+                          { value: 'user', label: 'User / Impersonation' },
+                          { value: 'group', label: 'Group' },
+                          { value: 'group_message', label: 'Group Message' },
+                          { value: 'message', label: 'Direct Message Excerpt' },
+                          { value: 'livestream', label: 'Livestream' },
+                          { value: 'avatar', label: 'Profile Picture' },
+                          { value: 'bio', label: 'Profile Bio' },
+                        ]}
+                      />
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="rep-cat" className="block text-xs text-[var(--hp-muted)]">
                       Category
                     </label>
-                    <select
-                      id="rep-cat"
-                      value={reportCategory}
-                      onChange={(e) => setReportCategory(e.target.value as ReportCategory)}
-                      className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                    >
-                      <option value="harassment">Harassment</option>
-                      <option value="spam_abuse">Spam / Abuse</option>
-                      <option value="scam_fraud">Scam / Fraud</option>
-                      <option value="impersonation">Impersonation</option>
-                      <option value="copyright_ip">Copyright / IP</option>
-                      <option value="minor_safety">Minor Safety</option>
-                      <option value="adult_sensitive">Adult / Sensitive</option>
-                      <option value="self_harm">Self Harm</option>
-                      <option value="other">Other</option>
-                    </select>
+                    <div className="mt-1">
+                      <CustomSelect
+                        id="rep-cat"
+                        ariaLabel="Report Category"
+                        size="sm"
+                        value={reportCategory}
+                        onChange={(val) => setReportCategory(val as ReportCategory)}
+                        options={[
+                          { value: 'harassment', label: 'Harassment' },
+                          { value: 'spam_abuse', label: 'Spam / Abuse' },
+                          { value: 'scam_fraud', label: 'Scam / Fraud' },
+                          { value: 'impersonation', label: 'Impersonation' },
+                          { value: 'copyright_ip', label: 'Copyright / IP' },
+                          { value: 'minor_safety', label: 'Minor Safety' },
+                          { value: 'adult_sensitive', label: 'Adult / Sensitive' },
+                          { value: 'self_harm', label: 'Self Harm' },
+                          { value: 'other', label: 'Other' },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -640,27 +641,28 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                   <label htmlFor="rep-block" className="block text-xs text-[var(--hp-muted)]">
                     Optional Instant Safety Action
                   </label>
-                  <select
-                    id="rep-block"
-                    value={reportBlockMute}
-                    onChange={(e) => setReportBlockMute(e.target.value as 'none' | 'mute' | 'block')}
-                    className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                  >
-                    <option value="none">Report only (do not mute or block)</option>
-                    <option value="mute">Mute creator after submitting</option>
-                    <option value="block">Block account after submitting</option>
-                  </select>
+                  <div className="mt-1">
+                    <CustomSelect
+                      id="rep-block"
+                      ariaLabel="Optional Instant Safety Action"
+                      size="sm"
+                      value={reportBlockMute}
+                      onChange={(val) => setReportBlockMute(val as 'none' | 'mute' | 'block')}
+                      options={[
+                        { value: 'none', label: 'Report only (do not mute or block)' },
+                        { value: 'mute', label: 'Mute creator after submitting' },
+                        { value: 'block', label: 'Block account after submitting' },
+                      ]}
+                    />
+                  </div>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
-                  <input
-                    type="checkbox"
-                    checked={reportAdultSensitive}
-                    onChange={(e) => setReportAdultSensitive(e.target.checked)}
-                    className="accent-[var(--hp-accent)]"
-                  />
-                  Mark as 18+ Sensitive (routes only to adult reviewers, hidden from Teen triage)
-                </label>
+                <ToggleSwitch
+                  checked={reportAdultSensitive}
+                  onChange={setReportAdultSensitive}
+                  label="Mark as 18+ Sensitive"
+                  description="Routes only to adult reviewers"
+                />
 
                 <button
                   type="submit"
@@ -765,8 +767,8 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                       {currentUser?.role === 'triage_junior'
                         ? 'Teen Junior Triage (Non-Sensitive Only)'
                         : canModerate
-                        ? `${currentUser?.role} (Enforcement Enabled)`
-                        : `${currentUser?.role} (Triage Review Only — No Bans/Approvals)`}
+                        ? `${formatRoleLabel(currentUser?.role || 'standard')} (Enforcement Enabled)`
+                        : `${formatRoleLabel(currentUser?.role || 'standard')} (Triage Review Only)`}
                     </div>
                   </div>
                 </div>
@@ -816,23 +818,21 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                               placeholder="Internal staff note..."
                               className="min-h-[34px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-xs"
                             />
-                            <select
-                              aria-label={`Update status for ${r.targetLabel}`}
-                              value={r.status}
-                              onChange={(e) => handleUpdateReportStatus(r.id, e.target.value as ReportStatus)}
-                              className="min-h-[36px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-xs"
-                            >
-                              {REPORT_STATUS_WORKFLOW.map((st) => {
-                                const allowed =
-                                  st === r.status ||
-                                  (currentUser ? canRoleSetReportStatus(currentUser.role, st) : false);
-                                return (
-                                  <option key={st} value={st} disabled={!allowed}>
-                                    {st}
-                                  </option>
-                                );
-                              })}
-                            </select>
+                            <div className="min-w-[190px]">
+                              <CustomSelect
+                                ariaLabel={`Update status for ${r.targetLabel}`}
+                                size="sm"
+                                value={r.status}
+                                onChange={(val) => handleUpdateReportStatus(r.id, val as ReportStatus)}
+                                options={REPORT_STATUS_WORKFLOW.map((st) => ({
+                                  value: st,
+                                  label: st,
+                                  disabled:
+                                    st !== r.status &&
+                                    !(currentUser ? canRoleSetReportStatus(currentUser.role, st) : false),
+                                }))}
+                              />
+                            </div>
                           </div>
                         </div>
                         {r.internalNotes?.length > 0 && (
@@ -905,18 +905,21 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                           <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
                             <div>
                               <span className="font-semibold">@{u.username}</span>{' '}
-                              <span className="text-[var(--hp-muted)]">({u.role} · state: {u.accountState})</span>
+                              <span className="text-[var(--hp-muted)]">({formatRoleLabel(u.role)} · {u.accountState})</span>
                             </div>
-                            <select
-                              aria-label={`Enforcement state for ${u.username}`}
-                              value={u.accountState}
-                              onChange={(e) => handleRestrictAccount(u.id, e.target.value as AccountState)}
-                              className="min-h-[34px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2 text-xs"
-                            >
-                              <option value="normal">normal</option>
-                              <option value="limited">limited (comments paused)</option>
-                              <option value="suspended">suspended</option>
-                            </select>
+                            <div className="w-48">
+                              <CustomSelect
+                                ariaLabel={`Enforcement state for ${u.username}`}
+                                size="sm"
+                                value={u.accountState}
+                                onChange={(val) => handleRestrictAccount(u.id, val as AccountState)}
+                                options={[
+                                  { value: 'normal', label: 'Normal' },
+                                  { value: 'limited', label: 'Limited (comments paused)' },
+                                  { value: 'suspended', label: 'Suspended' },
+                                ]}
+                              />
+                            </div>
                           </div>
                         ))}
                     </div>
@@ -948,22 +951,25 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                               <span className="text-[var(--hp-muted)]">({u.displayName})</span>
                             </div>
                             {u.id !== currentUser?.id ? (
-                              <select
-                                aria-label={`Platform role for ${u.username}`}
-                                value={u.role}
-                                onChange={(e) => handleAssignRole(u.id, e.target.value as PlatformRole)}
-                                className="min-h-[34px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2 text-xs"
-                              >
-                                <option value="standard">standard</option>
-                                <option value="approved_creator">approved_creator</option>
-                                <option value="triage_junior">triage_junior (14-17)</option>
-                                <option value="triage_member">triage_member (18+)</option>
-                                <option value="triage_lead">triage_lead (18+)</option>
-                                <option value="support">support</option>
-                                <option value="moderator">moderator</option>
-                                <option value="administrator">administrator</option>
-                                <option value="executive">executive</option>
-                              </select>
+                              <div className="w-52">
+                                <CustomSelect
+                                  ariaLabel={`Platform role for ${u.username}`}
+                                  size="sm"
+                                  value={u.role}
+                                  onChange={(val) => handleAssignRole(u.id, val as PlatformRole)}
+                                  options={[
+                                    { value: 'standard', label: 'Member' },
+                                    { value: 'approved_creator', label: 'Creator' },
+                                    { value: 'triage_junior', label: 'Junior Triage (14-17)' },
+                                    { value: 'triage_member', label: 'Triage Team (18+)' },
+                                    { value: 'triage_lead', label: 'Triage Lead (18+)' },
+                                    { value: 'support', label: 'Support' },
+                                    { value: 'moderator', label: 'Moderator' },
+                                    { value: 'administrator', label: 'Administrator' },
+                                    { value: 'executive', label: 'Executive' },
+                                  ]}
+                                />
+                              </div>
                             ) : (
                               <span className="font-semibold uppercase text-[var(--hp-text)]">Founder</span>
                             )}
@@ -1013,44 +1019,45 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                       ))}
                     </div>
 
-                    <form onSubmit={handleAwardBadge} className="flex flex-wrap gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
-                      <select
-                        value={badgeTargetUserId}
-                        onChange={(e) => setBadgeTargetUserId(e.target.value)}
-                        aria-label="Badge recipient"
-                        className="min-h-[38px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-xs"
-                      >
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            @{u.username}
-                          </option>
-                        ))}
-                      </select>
+                    <form onSubmit={handleAwardBadge} className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="min-w-[150px]">
+                        <CustomSelect
+                          ariaLabel="Badge recipient"
+                          size="sm"
+                          value={badgeTargetUserId}
+                          onChange={setBadgeTargetUserId}
+                          options={users.map((u) => ({ value: u.id, label: `@${u.username}` }))}
+                          placeholder="Select member"
+                        />
+                      </div>
                       <input
                         type="text"
                         required
                         value={badgeLabel}
                         onChange={(e) => setBadgeLabel(e.target.value)}
                         placeholder="Badge label (e.g. Verified Creator)"
-                        className="flex-1 min-w-[160px] min-h-[38px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        className="flex-1 min-w-[160px] min-h-[36px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
                       />
-                      <select
-                        value={badgeCategory}
-                        onChange={(e) => setBadgeCategory(e.target.value as BadgeCategory)}
-                        aria-label="Badge category"
-                        className="min-h-[38px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-xs"
-                      >
-                        <option value="staff">Staff</option>
-                        <option value="triage">Triage</option>
-                        <option value="creator">Creator</option>
-                        <option value="verification">Verification</option>
-                        <option value="achievement">Achievement</option>
-                        <option value="supporter">Supporter</option>
-                        <option value="event">Event</option>
-                      </select>
+                      <div className="min-w-[140px]">
+                        <CustomSelect
+                          ariaLabel="Badge category"
+                          size="sm"
+                          value={badgeCategory}
+                          onChange={(val) => setBadgeCategory(val as BadgeCategory)}
+                          options={[
+                            { value: 'staff', label: 'Staff' },
+                            { value: 'triage', label: 'Triage' },
+                            { value: 'creator', label: 'Creator' },
+                            { value: 'verification', label: 'Verification' },
+                            { value: 'achievement', label: 'Achievement' },
+                            { value: 'supporter', label: 'Supporter' },
+                            { value: 'event', label: 'Event' },
+                          ]}
+                        />
+                      </div>
                       <button
                         type="submit"
-                        className="min-h-[38px] rounded-md bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)]"
+                        className="min-h-[36px] rounded-md bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)]"
                       >
                         Award Badge
                       </button>
@@ -1179,69 +1186,41 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-medium"
                         >
                           <Download className="h-3.5 w-3.5" />
-                          Export JSON Backup
+                          Download Backup
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 sm:grid-cols-2 text-xs">
-                        <label className="flex items-center justify-between gap-2">
-                          <span>Maintenance Mode Banner</span>
-                          <input
-                            type="checkbox"
-                            checked={config.maintenanceMode}
-                            onChange={(e) =>
-                              handleUpdateShield({
-                                maintenanceMode: e.target.checked,
-                                maintenanceMessage: maintenanceMessageDraft,
-                              })
-                            }
-                            className="accent-[var(--hp-accent)]"
-                          />
-                        </label>
-                        <label className="flex items-center justify-between gap-2">
-                          <span>Pause Uploads</span>
-                          <input
-                            type="checkbox"
-                            checked={config.disabledFeatures.uploads}
-                            onChange={(e) =>
-                              handleUpdateShield({ disabledFeatures: { uploads: e.target.checked } })
-                            }
-                            className="accent-[var(--hp-accent)]"
-                          />
-                        </label>
-                        <label className="flex items-center justify-between gap-2">
-                          <span>Pause Registrations</span>
-                          <input
-                            type="checkbox"
-                            checked={config.disabledFeatures.registration}
-                            onChange={(e) =>
-                              handleUpdateShield({ disabledFeatures: { registration: e.target.checked } })
-                            }
-                            className="accent-[var(--hp-accent)]"
-                          />
-                        </label>
-                        <label className="flex items-center justify-between gap-2">
-                          <span>Pause Comments</span>
-                          <input
-                            type="checkbox"
-                            checked={config.disabledFeatures.comments}
-                            onChange={(e) =>
-                              handleUpdateShield({ disabledFeatures: { comments: e.target.checked } })
-                            }
-                            className="accent-[var(--hp-accent)]"
-                          />
-                        </label>
-                        <label className="flex items-center justify-between gap-2">
-                          <span>Pause Group Creation</span>
-                          <input
-                            type="checkbox"
-                            checked={config.disabledFeatures.groups}
-                            onChange={(e) =>
-                              handleUpdateShield({ disabledFeatures: { groups: e.target.checked } })
-                            }
-                            className="accent-[var(--hp-accent)]"
-                          />
-                        </label>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <ToggleSwitch
+                          checked={config.maintenanceMode}
+                          onChange={(checked) =>
+                            handleUpdateShield({
+                              maintenanceMode: checked,
+                              maintenanceMessage: maintenanceMessageDraft,
+                            })
+                          }
+                          label="Maintenance Mode Banner"
+                        />
+                        <ToggleSwitch
+                          checked={config.disabledFeatures.uploads}
+                          onChange={(checked) => handleUpdateShield({ disabledFeatures: { uploads: checked } })}
+                          label="Pause Uploads"
+                        />
+                        <ToggleSwitch
+                          checked={config.disabledFeatures.registration}
+                          onChange={(checked) => handleUpdateShield({ disabledFeatures: { registration: checked } })}
+                          label="Pause Registrations"
+                        />
+                        <ToggleSwitch
+                          checked={config.disabledFeatures.comments}
+                          onChange={(checked) => handleUpdateShield({ disabledFeatures: { comments: checked } })}
+                          label="Pause Comments"
+                        />
+                        <ToggleSwitch
+                          checked={config.disabledFeatures.groups}
+                          onChange={(checked) => handleUpdateShield({ disabledFeatures: { groups: checked } })}
+                          label="Pause Group Creation"
+                        />
                         <button
                           type="button"
                           onClick={async () => {
@@ -1252,7 +1231,7 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                             setConfig(res.config);
                             onConfigUpdated?.(res.config);
                           }}
-                          className="min-h-[34px] rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 text-xs font-medium text-left"
+                          className="min-h-[48px] rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 text-sm font-medium text-left hover:bg-[var(--hp-surface-2)]"
                         >
                           Creator Gate: {config.creatorBetaOnlyMode ? 'Active' : 'Open'}
                         </button>
@@ -1299,7 +1278,7 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
                       {config.deploymentHistory?.length > 0 && (
                         <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs space-y-1">
                           <div className="font-semibold">
-                            Deployment History ({config.environment}) · Last backup:{' '}
+                            Platform Activity Log · Last backup:{' '}
                             {config.lastBackupExportAt
                               ? new Date(config.lastBackupExportAt).toLocaleString()
                               : 'Never'}
@@ -1407,40 +1386,53 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
             </div>
           )}
 
-          {/* BUILD STATUS */}
-          {tab === 'blueprint' && (
-            <div className="space-y-5">
+          {/* COMMUNITY GUIDELINES & PLATFORM ROADMAP */}
+          {tab === 'guidelines' && (
+            <div className="space-y-4">
               <div>
-                <h2 className="text-lg font-semibold">Platform Build Status</h2>
+                <h2 className="text-lg font-semibold">HopPic Community Guidelines &amp; Platform Policy</h2>
                 <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                  Honest implementation ledger. Cloudflare hosting secrets and database guides live in{' '}
-                  <code className="font-mono-nums text-[var(--hp-text)]">README.md</code> and{' '}
-                  <code className="font-mono-nums text-[var(--hp-text)]">supabase/migrations/</code>.
+                  Keep HopPic safe, original, and welcoming across Web, Android, and upcoming desktop &amp; iOS apps.
                 </p>
               </div>
 
-              <div className="space-y-2.5">
-                {ledger.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs text-[var(--hp-muted)]">{item.area}</div>
-                      <div className="mt-0.5 text-sm font-semibold">{item.feature}</div>
-                      <div className="mt-1 text-xs text-[var(--hp-muted)]">{item.notes}</div>
-                    </div>
-                    <span
-                      className={`shrink-0 font-mono-nums text-xs font-semibold ${
-                        item.status === 'IMPLEMENTED' || item.status === 'TESTED'
-                          ? 'text-[var(--hp-text)]'
-                          : 'text-[var(--hp-warn-text)]'
-                      }`}
-                    >
-                      {item.status}
-                    </span>
-                  </div>
-                ))}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-sm font-semibold">Respect &amp; Kindness</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                    No harassment, hate speech, threats, impersonation, or sharing anyone&apos;s private information.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-sm font-semibold">Safety for Young Creators</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                    18+ communities and sensitive reports are separated automatically from teen spaces. Minor safety violations are escalated immediately.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-sm font-semibold">Downloads &amp; Watermark Attribution</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                    HopPic-original clips can be enabled for download with a subtle HopPic watermark and optional @creator handle. External-platform clips link back to their original source and are never downloaded or watermarked on HopPic.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-sm font-semibold">Fair Hype &amp; Anti-Farming</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                    Hype is earned authentically or granted via official Founder promo codes—never sold or pay-to-win. Abuse, spam, or self-botting forfeits Hype progress.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-sm font-semibold">HopPic LIVE Safety Roadmap</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                    HopPic remains strictly short-form at launch. HopPic LIVE will only open in a post-launch Month 2–3 safety-gated beta once live moderation and reporting tools are verified.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="text-sm font-semibold">Reporting, Blocking &amp; Appeals</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                    Every video&apos;s three-dot menu lets you hide clips, report issues with timestamps, or block creators. Moderation appeals are always reviewed by an independent moderator.
+                  </p>
+                </div>
               </div>
             </div>
           )}

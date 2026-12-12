@@ -25,12 +25,12 @@ import type {
   MediaAssetRecord,
   PlatformBadgeRecord,
   PlatformConfigState,
-  PlatformFeatureStatusItem,
   PlatformRole,
   PrivateAccountDetails,
   PublicUserSummary,
   SafetyReportRecord,
   TeamId,
+  TextSizeId,
   ThemeId,
   VideoRecord,
 } from '../shared/types';
@@ -65,6 +65,7 @@ export interface StoredUser {
   bio: string;
   profileTheme: ThemeId;
   profileFont: FontChoice;
+  profileTextSize?: TextSizeId;
   twoFactorEnabled: boolean;
   totpSecret: string | null;
   dataSaverMode: boolean;
@@ -76,6 +77,8 @@ export interface StoredUser {
   storageQuotaBytes: number | null;
   blockedUserIds: string[];
   mutedUserIds: string[];
+  notInterestedVideoIds?: string[];
+  notInterestedTags?: string[];
   recommendationHistoryCount: number;
   deletionScheduledAt: string | null;
   deactivatedAt: string | null;
@@ -285,6 +288,8 @@ function normalizeExistingDb(parsed: StoredDatabase): StoredDatabase {
     if (!Array.isArray(u.badges)) u.badges = [];
     if (!Array.isArray(u.blockedUserIds)) u.blockedUserIds = [];
     if (!Array.isArray(u.mutedUserIds)) u.mutedUserIds = [];
+    if (!Array.isArray(u.notInterestedVideoIds)) u.notInterestedVideoIds = [];
+    if (!Array.isArray(u.notInterestedTags)) u.notInterestedTags = [];
     if (typeof u.autoArchiveEnabled !== 'boolean') u.autoArchiveEnabled = false;
     if (u.storageQuotaBytes === undefined) u.storageQuotaBytes = null;
     if (u.emailVerificationCodeHash === undefined) u.emailVerificationCodeHash = null;
@@ -293,6 +298,14 @@ function normalizeExistingDb(parsed: StoredDatabase): StoredDatabase {
     if (u.passwordResetCodeHash === undefined) u.passwordResetCodeHash = null;
     if (u.passwordResetExpiresAt === undefined) u.passwordResetExpiresAt = null;
     if (typeof u.passwordResetAttempts !== 'number') u.passwordResetAttempts = 0;
+    if (!['small', 'default', 'large', 'xlarge'].includes(String(u.profileTextSize))) {
+      u.profileTextSize = 'default';
+    }
+  }
+  for (const v of parsed.videos) {
+    if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
+    if (typeof v.watermarkIncludeCreator !== 'boolean') v.watermarkIncludeCreator = true;
+    if (v.externalSourceUrl === undefined) v.externalSourceUrl = null;
   }
   for (const r of parsed.reports) {
     if (!r.category) r.category = 'other';
@@ -380,6 +393,9 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     totalLikesReceived,
     profileTheme: theme,
     profileFont: user.profileFont === 'dm_sans' ? 'dm_sans' : 'system',
+    profileTextSize: ['small', 'default', 'large', 'xlarge'].includes(String(user.profileTextSize))
+      ? (user.profileTextSize as TextSizeId)
+      : 'default',
     isVerifiedEmail: user.isVerifiedEmail,
     twoFactorEnabled: user.twoFactorEnabled,
     isPendingDeletion: Boolean(user.deletionScheduledAt),
@@ -402,6 +418,8 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
     storageQuotaBytes: user.storageQuotaBytes ?? null,
     blockedUserIds: user.blockedUserIds || [],
     mutedUserIds: user.mutedUserIds || [],
+    notInterestedVideoIds: user.notInterestedVideoIds || [],
+    notInterestedTags: user.notInterestedTags || [],
     recommendationHistoryCount: user.recommendationHistoryCount,
     deletionScheduledAt: user.deletionScheduledAt,
     deactivatedAt: user.deactivatedAt,
@@ -434,62 +452,3 @@ export function addAuditLog(
     db.auditLogs.length = 250;
   }
 }
-
-export const HOPPIC_STATUS_LEDGER: PlatformFeatureStatusItem[] = [
-  {
-    area: 'Design & Themes',
-    feature: 'Charcoal (#202124/#303134) Default, White & Optional Forest Themes',
-    phase: 'Phase 1',
-    status: 'IMPLEMENTED',
-    notes: 'Persisted in profile settings & localStorage with transparent mobile nav over the video feed.',
-  },
-  {
-    area: 'Authentication & Verification',
-    feature: 'Google Sign-In + Hashed Expiring Email Codes & Account Recovery',
-    phase: 'Phase 1',
-    status: 'IMPLEMENTED',
-    notes: 'Codes are SHA-256 hashed, single-use, 15m TTL, max 5 attempts, never returned to clients; requires EMAIL_PROVIDER_API_KEY.',
-  },
-  {
-    area: 'Storage Pool & Cleanup',
-    feature: 'Per-Account Quotas, Insights, Duplicate Hash Check & Asset Replacement Queue',
-    phase: 'Phase 2',
-    status: 'IMPLEMENTED',
-    notes: 'Local disk storage pool active; Supabase/Cloudinary/R2/Stream/Firebase adapters awaiting configured provider secrets.',
-  },
-  {
-    area: 'Account Deletion & Retention',
-    feature: 'Immediate Hiding, Deletion Manifests & "Deleted account" Message Continuity',
-    phase: 'Phase 2',
-    status: 'IMPLEMENTED',
-    notes: 'Schedules 14-day recovery window, hides profile/videos immediately, revokes sessions, and supports unsend/clear.',
-  },
-  {
-    area: 'Safety, Triage & Governance',
-    feature: '5-Stage Reporting, Triage vs Moderation Separation, Teams & Badges',
-    phase: 'Phase 3',
-    status: 'IMPLEMENTED',
-    notes: 'Teen Junior Triage isolation, different-reviewer appeals, and decoupled Teams/Badges/Roles active.',
-  },
-  {
-    area: 'HopPic Shield',
-    feature: 'Maintenance Mode, Feature Flags, Deployment History & JSON Backup Snapshot',
-    phase: 'Phase 3',
-    status: 'IMPLEMENTED',
-    notes: 'Founder-only controls active for runtime flags/maintenance; external CI rollback scripts depend on Cloudflare deployment pipeline.',
-  },
-  {
-    area: 'Database & External Cloud Providers',
-    feature: 'Supabase PostgreSQL + RLS, Cloudflare R2/Stream, Cloudinary',
-    phase: 'Phase 4–7',
-    status: 'APPROVED / PLANNED',
-    notes: 'SQL migrations and environment variable templates ready; pending production secrets configuration.',
-  },
-  {
-    area: 'E2EE Messaging & Bot SDK',
-    feature: 'Audited End-to-End Private Messaging Encryption & Developer Bot Platform',
-    phase: 'Phase 6–7',
-    status: 'APPROVED / PLANNED',
-    notes: 'HTTPS transport encryption active; audited E2EE protocol and Bot Platform scheduled after Creator Beta.',
-  },
-];

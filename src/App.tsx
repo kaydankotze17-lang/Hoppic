@@ -4,20 +4,40 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Home, Inbox, Moon, PlusSquare, ShieldCheck, Sun, Trees, User, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  Home,
+  Inbox,
+  Moon,
+  PlusSquare,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  Trees,
+  User,
+  Users,
+} from 'lucide-react';
+import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
 import { FriendsGroupsView } from './components/FriendsGroupsView';
+import { HopPicLogo } from './components/HopPicLogo';
 import { InboxView } from './components/InboxView';
 import { ProfileView } from './components/ProfileView';
 import { SafetyAndAdminModal } from './components/SafetyAndAdminModal';
 import { UploadStudioView } from './components/UploadStudioView';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest } from './lib/api';
-import { applyThemeToDocument, normalizeThemeId } from './lib/themes';
+import {
+  applyThemeToDocument,
+  formatRoleLabel,
+  normalizeTextSizeId,
+  normalizeThemeId,
+} from './lib/themes';
 import type {
   PlatformConfigState,
   PrivateAccountDetails,
   ReportTargetType,
+  TextSizeId,
   ThemeId,
   VideoRecord,
 } from './shared/types';
@@ -25,6 +45,20 @@ import type {
 type PrimaryTab = 'home' | 'friends' | 'upload' | 'inbox' | 'profile';
 
 const THEME_PREF_KEY = 'hoppic_guest_theme';
+const TEXT_SIZE_PREF_KEY = 'hoppic_guest_text_size';
+const NOT_INTERESTED_IDS_KEY = 'hoppic_not_interested_ids';
+const NOT_INTERESTED_TAGS_KEY = 'hoppic_not_interested_tags';
+
+function readStoredList(key: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
@@ -39,16 +73,23 @@ export default function App() {
     }
   });
 
+  const [guestTextSize, setGuestTextSize] = useState<TextSizeId>(() => {
+    try {
+      return normalizeTextSizeId(window.localStorage.getItem(TEXT_SIZE_PREF_KEY));
+    } catch {
+      return 'default';
+    }
+  });
+
   const [currentUser, setCurrentUser] = useState<PrivateAccountDetails | null>(null);
-  const [founderBootstrapped, setFounderBootstrapped] = useState(false);
-  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfigState | null>(null);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [androidModalOpen, setAndroidModalOpen] = useState(false);
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
-  const [safetyModalTab, setSafetyModalTab] = useState<'safety' | 'admin' | 'blueprint'>('safety');
+  const [safetyModalTab, setSafetyModalTab] = useState<'safety' | 'admin' | 'guidelines'>('safety');
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
     targetId: string;
@@ -60,13 +101,9 @@ export default function App() {
     try {
       const res = await apiRequest<{
         user: PrivateAccountDetails | null;
-        founderBootstrapped: boolean;
-        googleOAuthEnabled: boolean;
         config?: PlatformConfigState;
       }>('/api/auth/me');
       setCurrentUser(res.user);
-      setFounderBootstrapped(res.founderBootstrapped);
-      setGoogleOAuthEnabled(Boolean(res.googleOAuthEnabled));
       if (res.config) setPlatformConfig(res.config);
       return res.user;
     } catch {
@@ -77,6 +114,10 @@ export default function App() {
   async function refreshFeed(tab = feedTab, q = searchQuery) {
     try {
       const params = new URLSearchParams({ tab, q });
+      const guestHiddenIds = readStoredList(NOT_INTERESTED_IDS_KEY);
+      const guestDemotedTags = readStoredList(NOT_INTERESTED_TAGS_KEY);
+      if (guestHiddenIds.length > 0) params.set('excludeIds', guestHiddenIds.join(','));
+      if (guestDemotedTags.length > 0) params.set('deprioritizeTags', guestDemotedTags.join(','));
       const res = await apiRequest<{ videos: VideoRecord[] }>(`/api/feed?${params.toString()}`);
       setVideos(res.videos);
     } catch {
@@ -93,14 +134,16 @@ export default function App() {
   }, [feedTab, searchQuery, currentUser?.id]);
 
   const activeTheme: ThemeId = normalizeThemeId(currentUser?.profileTheme || guestTheme);
+  const activeTextSize: TextSizeId = normalizeTextSizeId(currentUser?.profileTextSize || guestTextSize);
 
   useEffect(() => {
     applyThemeToDocument(
       activeTheme,
       currentUser?.profileFont || 'system',
+      activeTextSize,
       Boolean(currentUser?.reducedMotion),
     );
-  }, [activeTheme, currentUser?.profileFont, currentUser?.reducedMotion]);
+  }, [activeTheme, activeTextSize, currentUser?.profileFont, currentUser?.reducedMotion]);
 
   async function setThemeChoice(nextTheme: ThemeId) {
     setGuestTheme(nextTheme);
@@ -118,6 +161,26 @@ export default function App() {
         setCurrentUser(res.user);
       } catch {
         // fallback already applied to document via guestTheme if offline
+      }
+    }
+  }
+
+  async function setTextSizeChoice(nextSize: TextSizeId) {
+    setGuestTextSize(nextSize);
+    try {
+      window.localStorage.setItem(TEXT_SIZE_PREF_KEY, nextSize);
+    } catch {
+      // ignore storage failure
+    }
+    if (currentUser) {
+      try {
+        const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ profileTextSize: nextSize }),
+        });
+        setCurrentUser(res.user);
+      } catch {
+        // fallback already applied to document via guestTextSize
       }
     }
   }
@@ -158,10 +221,8 @@ export default function App() {
       <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
         <div>
           <div className="px-2 py-2">
-            <div className="text-xl font-bold tracking-tight text-[var(--hp-text)]">
-              HopPic
-            </div>
-            <p className="mt-0.5 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
+            <HopPicLogo size="md" showWordmark variant="badge" />
+            <p className="mt-1.5 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
           </div>
 
           <nav aria-label="Primary navigation" className="mt-6 space-y-1">
@@ -214,14 +275,23 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setAndroidModalOpen(true)}
+            className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+          >
+            <Smartphone className="h-4 w-4" />
+            <span>Get HopPic App</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
-              setSafetyModalTab('blueprint');
+              setSafetyModalTab('guidelines');
               setSafetyModalOpen(true);
             }}
             className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
           >
             <ShieldCheck className="h-4 w-4" />
-            <span>Status &amp; Safety</span>
+            <span>Safety &amp; Guidelines</span>
           </button>
 
           {currentUser ? (
@@ -235,7 +305,7 @@ export default function App() {
             >
               <div className="min-w-0">
                 <div className="truncate font-semibold text-[var(--hp-text)]">@{currentUser.username}</div>
-                <div className="truncate text-[var(--hp-muted)]">{currentUser.role}</div>
+                <div className="truncate text-[var(--hp-muted)]">{formatRoleLabel(currentUser.role)}</div>
               </div>
               <span className="shrink-0 font-semibold text-[var(--hp-text)]">Account</span>
             </button>
@@ -277,6 +347,31 @@ export default function App() {
             onRequireAuth={() => setAuthModalOpen(true)}
             onOpenUploadTab={() => setActiveTab('upload')}
             onVideoUpdated={handleVideoUpdated}
+            onVideoRemovedFromFeed={(videoId, hiddenTags) => {
+              setVideos((prev) => prev.filter((v) => v.id !== videoId));
+              try {
+                const ids = readStoredList(NOT_INTERESTED_IDS_KEY);
+                if (!ids.includes(videoId)) {
+                  window.localStorage.setItem(
+                    NOT_INTERESTED_IDS_KEY,
+                    JSON.stringify([videoId, ...ids].slice(0, 100)),
+                  );
+                }
+                if (hiddenTags.length > 0) {
+                  const tags = readStoredList(NOT_INTERESTED_TAGS_KEY);
+                  const merged = Array.from(
+                    new Set([...hiddenTags.map((t) => t.toLowerCase()), ...tags]),
+                  ).slice(0, 50);
+                  window.localStorage.setItem(NOT_INTERESTED_TAGS_KEY, JSON.stringify(merged));
+                }
+              } catch {
+                // ignore storage failure
+              }
+            }}
+            onCreatorBlocked={(creatorId) => {
+              setVideos((prev) => prev.filter((v) => v.creatorId !== creatorId));
+              void refreshAuth();
+            }}
             onOpenCreatorProfile={(creatorId) => {
               setViewingProfileId(creatorId);
               setActiveTab('profile');
@@ -334,7 +429,9 @@ export default function App() {
             currentUser={currentUser}
             viewingUserId={viewingProfileId}
             activeTheme={activeTheme}
+            activeTextSize={activeTextSize}
             onToggleTheme={toggleThemeQuick}
+            onTextSizeChange={(size) => void setTextSizeChoice(size)}
             onResetToSelf={() => setViewingProfileId(null)}
             onRequireAuth={() => setAuthModalOpen(true)}
             onUserUpdated={(user) => {
@@ -354,20 +451,21 @@ export default function App() {
               setSafetyModalTab('admin');
               setSafetyModalOpen(true);
             }}
-            onOpenBlueprint={() => {
-              setSafetyModalTab('blueprint');
+            onOpenGuidelines={() => {
+              setSafetyModalTab('guidelines');
               setSafetyModalOpen(true);
             }}
+            onOpenAndroidApp={() => setAndroidModalOpen(true)}
             onSelectVideo={() => setActiveTab('home')}
           />
         )}
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (transparent over Home video feed, themed surface elsewhere) */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (transparent over active Home video feed, themed surface elsewhere) */}
       <nav
         aria-label="Mobile primary navigation"
         className={`fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 items-center lg:hidden ${
-          activeTab === 'home'
+          activeTab === 'home' && videos.length > 0
             ? 'border-t border-transparent bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white'
             : 'border-t border-[var(--hp-border)] bg-[var(--hp-surface)]/95 backdrop-blur-md text-[var(--hp-text)]'
         }`}
@@ -375,6 +473,7 @@ export default function App() {
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
+          const overlayNav = activeTab === 'home' && videos.length > 0;
           return (
             <button
               key={item.id}
@@ -384,7 +483,7 @@ export default function App() {
                 setActiveTab(item.id);
               }}
               className={`flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                activeTab === 'home'
+                overlayNav
                   ? active
                     ? 'text-white font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
                     : 'text-white/75 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
@@ -400,6 +499,12 @@ export default function App() {
         })}
       </nav>
 
+      <AndroidAppPopup
+        modalOpen={androidModalOpen}
+        onOpenModal={() => setAndroidModalOpen(true)}
+        onCloseModal={() => setAndroidModalOpen(false)}
+      />
+
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
@@ -408,8 +513,6 @@ export default function App() {
           refreshAuth();
         }}
         onRefreshSession={refreshAuth}
-        founderBootstrapped={founderBootstrapped}
-        googleOAuthEnabled={googleOAuthEnabled}
       />
 
       <SafetyAndAdminModal

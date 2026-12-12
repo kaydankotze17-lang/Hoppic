@@ -29,6 +29,8 @@ export type ThemeId = 'charcoal' | 'white' | 'forest';
 
 export type FontChoice = 'system' | 'dm_sans';
 
+export type TextSizeId = 'small' | 'default' | 'large' | 'xlarge';
+
 export type VideoVisibility = 'public' | 'creator_beta' | 'unlisted' | 'draft';
 
 export type ProcessingStatus = 'quarantined' | 'processing' | 'ready' | 'failed';
@@ -37,14 +39,6 @@ export type RightsBasis =
   | 'original_creator'
   | 'creator_licensed'
   | 'authorised_embed';
-
-export type FeatureStatus =
-  | 'APPROVED / PLANNED'
-  | 'PROPOSED'
-  | 'IN DEVELOPMENT'
-  | 'IMPLEMENTED'
-  | 'TESTED'
-  | 'RELEASED';
 
 export type TeamId =
   | 'trust_safety'
@@ -91,6 +85,7 @@ export interface PublicUserSummary {
   totalLikesReceived: number;
   profileTheme: ThemeId;
   profileFont: FontChoice;
+  profileTextSize: TextSizeId;
   isVerifiedEmail: boolean;
   twoFactorEnabled: boolean;
   isPendingDeletion?: boolean;
@@ -112,6 +107,8 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   blockedUserIds: string[];
   mutedUserIds: string[];
   recommendationHistoryCount: number;
+  notInterestedVideoIds?: string[];
+  notInterestedTags?: string[];
   deletionScheduledAt: string | null;
   deactivatedAt: string | null;
   restrictionReason: string | null;
@@ -143,8 +140,10 @@ export interface VideoRecord {
   processingStatus: ProcessingStatus;
   rightsBasis: RightsBasis;
   sourceAttribution: string;
+  externalSourceUrl?: string | null;
   allowComments: 'everyone' | 'followers' | 'off';
   allowDownloads: boolean;
+  watermarkIncludeCreator?: boolean;
   isFeatured: boolean;
   isArchived?: boolean;
   archivedAt?: string | null;
@@ -152,12 +151,36 @@ export interface VideoRecord {
   commentsCount: number;
   repostsCount: number;
   savesCount: number;
+  downloadsCount: number;
   viewsCount: number;
   createdAt: string;
   viewerHasLiked?: boolean;
   viewerHasSaved?: boolean;
   viewerHasReposted?: boolean;
   viewerFollowsCreator?: boolean;
+}
+
+export type VisitorPlatform = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'other';
+
+export interface AppInstallerEntry {
+  platform: 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'web';
+  name: string;
+  packageLabel: string;
+  version: string;
+  releaseDate: string;
+  available: boolean;
+  downloadUrl: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  officialSource: string;
+  note: string;
+}
+
+export interface AppDistributionInfo {
+  version: string;
+  releaseDate: string;
+  officialSource: string;
+  apps: AppInstallerEntry[];
 }
 
 export interface CommentRecord {
@@ -347,14 +370,6 @@ export interface SessionRecord {
   isCurrent: boolean;
 }
 
-export interface PlatformFeatureStatusItem {
-  area: string;
-  feature: string;
-  phase: string;
-  status: FeatureStatus;
-  notes: string;
-}
-
 export type StorageCategory = 'videos' | 'images' | 'attachments';
 
 export type StorageProviderId =
@@ -362,8 +377,7 @@ export type StorageProviderId =
   | 'supabase'
   | 'cloudinary'
   | 'firebase_storage'
-  | 'cloudflare_r2'
-  | 'cloudflare_stream';
+  | 'external_url';
 
 export interface MediaAssetRecord {
   id: string;

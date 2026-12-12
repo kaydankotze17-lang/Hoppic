@@ -171,7 +171,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Inbox</h1>
           <p className="mt-1 text-xs text-[var(--hp-muted)]">
-            HTTPS transport security active · Previous DMs from deleted accounts remain as &ldquo;Deleted account&rdquo; for continuity
+            Private messages &amp; official safety notices · Past messages from deleted accounts stay as &ldquo;Deleted account&rdquo;
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

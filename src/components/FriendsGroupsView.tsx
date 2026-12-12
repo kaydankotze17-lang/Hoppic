@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, Flame, Lock, Plus, ShieldAlert, Users } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import type { AgeCategory, CommunityGroupRecord, GroupEventRecord, PrivateAccountDetails } from '../shared/types';
+import { CustomSelect } from './ui/CustomSelect';
 
 interface FriendsGroupsViewProps {
   currentUser: PrivateAccountDetails | null;
@@ -236,14 +237,15 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               placeholder="Category (e.g. Music, Film)"
               className="min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-sm"
             />
-            <select
+            <CustomSelect
+              ariaLabel="Community age eligibility"
               value={newGroupAge}
-              onChange={(e) => setNewGroupAge(e.target.value as AgeCategory)}
-              className="min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-sm"
-            >
-              <option value="teen">All Eligible (Teen &amp; Adult)</option>
-              <option value="adult">Adult 18+ Only</option>
-            </select>
+              onChange={(val) => setNewGroupAge(val as AgeCategory)}
+              options={[
+                { value: 'teen', label: 'All Eligible (Teen & Adult)' },
+                { value: 'adult', label: 'Adult 18+ Only' },
+              ]}
+            />
           </div>
           <textarea
             rows={2}
@@ -296,7 +298,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
           <h2 className="mt-3 text-base font-semibold">No communities created yet</h2>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            HopPic contains zero demo groups. Create the first real community to get started.
+            No communities yet. Create the first community to get started.
           </p>
         </div>
       ) : (

@@ -3,14 +3,13 @@ import { KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import type { AgeCategory, PrivateAccountDetails } from '../shared/types';
+import { CustomSelect } from './ui/CustomSelect';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (user: PrivateAccountDetails) => void;
   onRefreshSession: () => Promise<PrivateAccountDetails | null>;
-  founderBootstrapped: boolean;
-  googleOAuthEnabled: boolean;
 }
 
 type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
@@ -20,8 +19,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
   onRefreshSession,
-  founderBootstrapped,
-  googleOAuthEnabled,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [identifier, setIdentifier] = useState('');
@@ -305,7 +302,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {titleText}
             </h2>
             <p className="text-xs text-[var(--hp-muted)]">
-              Google Sign-In or verified email authentication
+              Sign in with Google or email
             </p>
           </div>
           <button
@@ -347,13 +344,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </svg>
               <span>{googleLoading ? 'Waiting for Google...' : 'Continue with Google'}</span>
             </button>
-
-            {!googleOAuthEnabled && (
-              <p className="mt-1.5 text-[11px] text-[var(--hp-muted)]">
-                Requires <code className="font-mono-nums">GOOGLE_CLIENT_ID</code> and{' '}
-                <code className="font-mono-nums">GOOGLE_CLIENT_SECRET</code> in server secrets.
-              </p>
-            )}
 
             <div className="my-4 flex items-center gap-3 text-xs text-[var(--hp-muted)]">
               <div className="h-px flex-1 bg-[var(--hp-border)]" />
@@ -549,24 +539,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             <div>
               <label htmlFor="reg-age" className="block text-xs font-medium text-[var(--hp-muted)]">
-                Private Age Eligibility (Never displayed publicly)
+                Age Group (Kept private for safety)
               </label>
-              <select
-                id="reg-age"
-                value={regAgeCategory}
-                onChange={(e) => setRegAgeCategory(e.target.value as AgeCategory)}
-                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
-              >
-                <option value="teen">Teen (Private safety eligibility)</option>
-                <option value="adult">Adult 18+ (Private safety eligibility)</option>
-              </select>
+              <div className="mt-1">
+                <CustomSelect
+                  id="reg-age"
+                  ariaLabel="Age Group"
+                  value={regAgeCategory}
+                  onChange={(val) => setRegAgeCategory(val as AgeCategory)}
+                  options={[
+                    { value: 'teen', label: 'Teen', description: 'Standard age-safe communities' },
+                    { value: 'adult', label: 'Adult 18+', description: 'Full access including 18+ communities' },
+                  ]}
+                />
+              </div>
             </div>
-            {!founderBootstrapped && (
-              <p className="text-xs text-[var(--hp-muted)] leading-relaxed">
-                Founder bootstrap runs on the server when{' '}
-                <code className="font-mono-nums text-[var(--hp-text)]">HOPPIC_FOUNDER_EMAIL</code> verifies via Google or email.
-              </p>
-            )}
             <button
               type="submit"
               disabled={loading}
