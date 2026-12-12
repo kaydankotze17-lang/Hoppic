@@ -1,34 +1,29 @@
-import React, { useState } from 'react';
-import { ShieldCheck, X, KeyRound, MailCheck } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
+import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import type { AgeCategory, PrivateAccountDetails } from '../shared/types';
-
-export interface DemoPersona {
-  id: string;
-  username: string;
-  displayName: string;
-  role: string;
-  creatorStatus: string;
-}
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (user: PrivateAccountDetails) => void;
+  onRefreshSession: () => Promise<PrivateAccountDetails | null>;
   founderBootstrapped: boolean;
-  isDevMode: boolean;
-  demoPersonas: DemoPersona[];
+  googleOAuthEnabled: boolean;
 }
+
+type AuthMode = 'login' | 'register' | 'verify' | 'forgot' | 'reset';
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  onRefreshSession,
   founderBootstrapped,
-  isDevMode,
-  demoPersonas,
+  googleOAuthEnabled,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register' | 'verify'>('login');
+  const [mode, setMode] = useState<AuthMode>('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -42,13 +37,101 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const [verifyEmail, setVerifyEmail] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
-  const [devVerifyHint, setDevVerifyHint] = useState<string | null>(null);
+
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const popupRef = useRef<Window | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      if (!isTrustedOAuthOrigin(event.origin)) return;
+      if (!popupRef.current || event.source !== popupRef.current) return;
+
+      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+        stopPolling();
+        popupRef.current = null;
+        setGoogleLoading(false);
+        setError(null);
+        const user = await onRefreshSession();
+        if (user) {
+          onSuccess(user);
+        }
+        onClose();
+      } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
+        stopPolling();
+        popupRef.current = null;
+        setGoogleLoading(false);
+        setError(event.data.error || 'Google sign-in failed.');
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopPolling();
+    };
+  }, [onClose, onRefreshSession, onSuccess]);
 
   if (!isOpen) return null;
+
+  async function handleGoogleSignIn() {
+    setError(null);
+    setNotice(null);
+    setGoogleLoading(true);
+    try {
+      const response = await fetch('/api/auth/google/url', { credentials: 'include' });
+      const data = (await response.json()) as { url?: string; error?: string };
+      if (!response.ok || !data.url) {
+        setGoogleLoading(false);
+        setError(data.error || 'Google Sign-In is unavailable right now.');
+        return;
+      }
+
+      const popup = window.open(data.url, 'hoppic_google_oauth', 'width=520,height=640');
+      if (!popup) {
+        setGoogleLoading(false);
+        setError('Please allow popups for this site to sign in with Google.');
+        return;
+      }
+
+      popupRef.current = popup;
+      stopPolling();
+      pollTimerRef.current = window.setInterval(async () => {
+        if (!popup.closed) return;
+        stopPolling();
+        popupRef.current = null;
+        setGoogleLoading(false);
+        try {
+          const user = await onRefreshSession();
+          if (user) {
+            onSuccess(user);
+            onClose();
+          }
+        } catch {
+          // Ignore transient close check error
+        }
+      }, 500);
+    } catch (err) {
+      setGoogleLoading(false);
+      setError(err instanceof Error ? err.message : 'Unable to start Google Sign-In.');
+    }
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -89,7 +172,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await apiRequest<{
         message: string;
         email: string;
-        devVerificationCode?: string;
+        delivered?: boolean;
+        emailConfigured?: boolean;
       }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -101,7 +185,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }),
       });
       setVerifyEmail(res.email);
-      setDevVerifyHint(res.devVerificationCode || null);
       setNotice(res.message);
       setMode('verify');
     } catch (err) {
@@ -114,6 +197,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setLoading(true);
     try {
       const res = await apiRequest<{
@@ -133,62 +217,164 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }
 
-  async function handleDemoSignIn(userId: string) {
+  async function handleResendVerification() {
+    if (!verifyEmail) return;
     setError(null);
+    setNotice(null);
+    setResending(true);
+    try {
+      const res = await apiRequest<{ message: string }>('/api/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify({ email: verifyEmail }),
+      });
+      setNotice(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+    } finally {
+      setResending(false);
+    }
+  }
+
+  async function handleRequestPasswordReset(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
     setLoading(true);
     try {
-      const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/auth/demo-signin', {
+      const res = await apiRequest<{ message: string }>('/api/auth/forgot-password', {
         method: 'POST',
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ email: recoveryEmail }),
       });
-      onSuccess(res.user);
-      onClose();
+      setNotice(res.message);
+      setMode('reset');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo sign-in failed.');
+      setError(err instanceof Error ? err.message : 'Unable to request password recovery.');
     } finally {
       setLoading(false);
     }
   }
 
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ message: string }>('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: recoveryEmail,
+          code: recoveryCode,
+          newPassword,
+        }),
+      });
+      setNotice(res.message);
+      setPassword('');
+      setRecoveryCode('');
+      setNewPassword('');
+      setMode('login');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset password.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const titleText =
+    mode === 'login'
+      ? 'Sign in to HopPic'
+      : mode === 'register'
+      ? 'Create Account'
+      : mode === 'verify'
+      ? 'Verify Your Email'
+      : mode === 'forgot'
+      ? 'Recover Account'
+      : 'Reset Password';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl">
-        <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl">
+        <div className="flex items-center justify-between gap-4 border-b border-[var(--hp-border)] pb-4">
           <div>
-            <h2 id="auth-modal-title" className="font-display text-lg font-semibold">
-              {mode === 'login' ? 'Sign in to HopPic' : mode === 'register' ? 'Create HopPic Account' : 'Verify Your Email'}
+            <h2 id="auth-modal-title" className="text-lg font-semibold">
+              {titleText}
             </h2>
             <p className="text-xs text-[var(--hp-muted)]">
-              Server-verified authentication · HTTP-only session cookies
+              Google Sign-In or verified email authentication
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close authentication modal"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+            aria-label="Close sign in dialog"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        {/* Real Google OAuth 2.0 Sign-In Button */}
+        {(mode === 'login' || mode === 'register') && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading || loading}
+              className="flex min-h-[44px] w-full items-center justify-center gap-3 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 text-sm font-medium text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)] disabled:opacity-60"
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                />
+              </svg>
+              <span>{googleLoading ? 'Waiting for Google...' : 'Continue with Google'}</span>
+            </button>
+
+            {!googleOAuthEnabled && (
+              <p className="mt-1.5 text-[11px] text-[var(--hp-muted)]">
+                Requires <code className="font-mono-nums">GOOGLE_CLIENT_ID</code> and{' '}
+                <code className="font-mono-nums">GOOGLE_CLIENT_SECRET</code> in server secrets.
+              </p>
+            )}
+
+            <div className="my-4 flex items-center gap-3 text-xs text-[var(--hp-muted)]">
+              <div className="h-px flex-1 bg-[var(--hp-border)]" />
+              <span>or use email</span>
+              <div className="h-px flex-1 bg-[var(--hp-border)]" />
+            </div>
+          </div>
+        )}
+
         {/* Mode switch */}
-        {mode !== 'verify' && (
-          <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[var(--hp-bg)] p-1">
+        {(mode === 'login' || mode === 'register') && (
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--hp-bg)] p-1 border border-[var(--hp-border)]">
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 setError(null);
               }}
-              className={`min-h-[40px] rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] rounded-md px-3 text-sm font-medium transition-colors whitespace-nowrap ${
                 mode === 'login'
-                  ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]'
+                  ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
                   : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
@@ -200,9 +386,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setMode('register');
                 setError(null);
               }}
-              className={`min-h-[40px] rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] rounded-md px-3 text-sm font-medium transition-colors whitespace-nowrap ${
                 mode === 'register'
-                  ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]'
+                  ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
                   : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
@@ -212,12 +398,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {error && (
-          <div className="mt-4 rounded-xl border border-red-400/30 bg-red-950/40 px-3.5 py-2.5 text-sm text-red-200">
+          <div
+            role="alert"
+            style={{
+              backgroundColor: 'var(--hp-danger-bg)',
+              borderColor: 'var(--hp-danger-border)',
+              color: 'var(--hp-danger-text)',
+            }}
+            className="mt-4 rounded-lg border px-3.5 py-2.5 text-sm"
+          >
             {error}
           </div>
         )}
         {notice && (
-          <div className="mt-4 rounded-xl border border-[var(--hp-accent)]/30 bg-[var(--hp-surface-2)] px-3.5 py-2.5 text-sm text-[var(--hp-text)]">
+          <div className="mt-4 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-3.5 py-2.5 text-sm text-[var(--hp-text)]">
             {notice}
           </div>
         )}
@@ -235,13 +429,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="you@example.com or username"
-                className="mt-1.5 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/60"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/60"
               />
             </div>
             <div>
-              <label htmlFor="login-password" className="block text-xs font-medium text-[var(--hp-muted)]">
-                Password
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="login-password" className="block text-xs font-medium text-[var(--hp-muted)]">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setMode('forgot');
+                  }}
+                  className="text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <input
                 id="login-password"
                 type="password"
@@ -249,12 +456,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="mt-1.5 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/60"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/60"
               />
             </div>
             {requires2fa && (
               <div>
-                <label htmlFor="login-totp" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-accent)]">
+                <label htmlFor="login-totp" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-text)]">
                   <KeyRound className="h-3.5 w-3.5" />
                   6-Digit 2FA Authenticator Code
                 </label>
@@ -266,14 +473,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value)}
                   placeholder="123456"
-                  className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[var(--hp-accent)]/40 bg-[var(--hp-bg)] px-3.5 font-mono-nums text-sm text-[var(--hp-text)]"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3.5 font-mono-nums text-sm text-[var(--hp-text)]"
                 />
               </div>
             )}
             <button
               type="submit"
               disabled={loading}
-              className="w-full min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--hp-accent-text)] transition-opacity hover:opacity-95 disabled:opacity-60"
+              className="w-full min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--hp-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-60"
             >
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
@@ -293,7 +500,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={regEmail}
                 onChange={(e) => setRegEmail(e.target.value)}
                 placeholder="name@example.com"
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -308,7 +515,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={regUsername}
                   onChange={(e) => setRegUsername(e.target.value)}
                   placeholder="handle"
-                  className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                 />
               </div>
               <div>
@@ -322,7 +529,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={regDisplayName}
                   onChange={(e) => setRegDisplayName(e.target.value)}
                   placeholder="Your Name"
-                  className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                  className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                 />
               </div>
             </div>
@@ -337,7 +544,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 minLength={8}
                 value={regPassword}
                 onChange={(e) => setRegPassword(e.target.value)}
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               />
             </div>
             <div>
@@ -348,7 +555,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 id="reg-age"
                 value={regAgeCategory}
                 onChange={(e) => setRegAgeCategory(e.target.value as AgeCategory)}
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               >
                 <option value="teen">Teen (Private safety eligibility)</option>
                 <option value="adult">Adult 18+ (Private safety eligibility)</option>
@@ -356,14 +563,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             {!founderBootstrapped && (
               <p className="text-xs text-[var(--hp-muted)] leading-relaxed">
-                Note: Founder bootstrap runs strictly on the server after email verification against{' '}
-                <code className="font-mono-nums text-[var(--hp-text)]">HOPPIC_FOUNDER_EMAIL</code>.
+                Founder bootstrap runs on the server when{' '}
+                <code className="font-mono-nums text-[var(--hp-text)]">HOPPIC_FOUNDER_EMAIL</code> verifies via Google or email.
               </p>
             )}
             <button
               type="submit"
               disabled={loading}
-              className="w-full min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
+              className="w-full min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
             >
               {loading ? 'Creating Account...' : 'Create Account & Verify Email'}
             </button>
@@ -372,16 +579,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {mode === 'verify' && (
           <form onSubmit={handleVerify} className="mt-4 space-y-4">
-            <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-[var(--hp-bg)] p-3.5 text-xs text-[var(--hp-muted)]">
-              <MailCheck className="h-4 w-4 shrink-0 text-[var(--hp-accent)] mt-0.5" />
+            <div className="flex items-start gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-xs text-[var(--hp-muted)]">
+              <MailCheck className="h-4 w-4 shrink-0 text-[var(--hp-text)] mt-0.5" />
               <div>
-                Enter the 6-digit verification code for <strong className="text-[var(--hp-text)]">{verifyEmail}</strong>.
-                {devVerifyHint && (
-                  <div className="mt-1.5 text-[var(--hp-text)]">
-                    Local Dev Verification Code:{' '}
-                    <span className="font-mono-nums font-semibold text-[var(--hp-accent)]">{devVerifyHint}</span>
-                  </div>
-                )}
+                Check the inbox for <strong className="text-[var(--hp-text)]">{verifyEmail}</strong> and enter the
+                6-digit verification code. Codes expire after 15 minutes and are strictly single-use.
               </div>
             </div>
             <div>
@@ -396,21 +598,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={verifyCode}
                 onChange={(e) => setVerifyCode(e.target.value)}
                 placeholder="6-digit code"
-                className="mt-1.5 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 font-mono-nums text-sm"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 font-mono-nums text-sm"
               />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setMode('login')}
-                className="min-h-[44px] rounded-xl border border-white/10 px-4 text-sm text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                className="min-h-[44px] rounded-lg border border-[var(--hp-border)] px-3.5 text-sm text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
               >
                 Back
               </button>
               <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={resending}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] px-3.5 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] disabled:opacity-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {resending ? 'Sending...' : 'Resend Code'}
+              </button>
+              <button
                 type="submit"
                 disabled={loading}
-                className="flex-1 min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+                className="flex-1 min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
               >
                 {loading ? 'Verifying...' : 'Verify & Activate'}
               </button>
@@ -418,37 +629,96 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </form>
         )}
 
-        {/* Explicitly labelled Development Demo Test Personas (never includes Founder) */}
-        {isDevMode && demoPersonas.length > 0 && (
-          <div className="mt-6 border-t border-white/10 pt-4">
-            <div className="flex items-center gap-2 text-xs font-medium text-[var(--hp-muted)]">
-              <ShieldCheck className="h-4 w-4 text-[var(--hp-accent)]" />
-              <span>Local Beta Test Accounts (Demo Mode Only)</span>
+        {mode === 'forgot' && (
+          <form onSubmit={handleRequestPasswordReset} className="mt-4 space-y-4">
+            <p className="text-xs text-[var(--hp-muted)] leading-relaxed">
+              Enter your account email to receive a single-use 6-digit recovery code. Google-only accounts should use
+              Continue with Google.
+            </p>
+            <div>
+              <label htmlFor="recovery-email" className="block text-xs font-medium text-[var(--hp-muted)]">
+                Account Email
+              </label>
+              <input
+                id="recovery-email"
+                type="email"
+                required
+                value={recoveryEmail}
+                onChange={(e) => setRecoveryEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+              />
             </div>
-            <div className="mt-2.5 grid grid-cols-1 gap-2">
-              {demoPersonas.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleDemoSignIn(p.id)}
-                  className="flex min-h-[44px] items-center justify-between rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 py-2 text-left transition-colors hover:border-[var(--hp-accent)]/40 hover:bg-[var(--hp-surface-2)]"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-[var(--hp-text)]">
-                      {p.displayName}
-                    </div>
-                    <div className="text-xs text-[var(--hp-muted)]">
-                      @{p.username} · {p.role.replace('_', ' ')}
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold text-[var(--hp-accent)]">
-                    Switch
-                  </span>
-                </button>
-              ))}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setMode('login');
+                }}
+                className="min-h-[44px] rounded-lg border border-[var(--hp-border)] px-4 text-sm text-[var(--hp-muted)]"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex-1 min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+              >
+                {loading ? 'Sending...' : 'Send Recovery Code'}
+              </button>
             </div>
-          </div>
+          </form>
+        )}
+
+        {mode === 'reset' && (
+          <form onSubmit={handleResetPassword} className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="reset-code" className="block text-xs font-medium text-[var(--hp-muted)]">
+                6-Digit Recovery Code
+              </label>
+              <input
+                id="reset-code"
+                type="text"
+                inputMode="numeric"
+                required
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                placeholder="123456"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 font-mono-nums text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="reset-new-password" className="block text-xs font-medium text-[var(--hp-muted)]">
+                New Password (min 8 characters)
+              </label>
+              <input
+                id="reset-new-password"
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMode('forgot')}
+                className="min-h-[44px] rounded-lg border border-[var(--hp-border)] px-4 text-sm text-[var(--hp-muted)]"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex-1 min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+              >
+                {loading ? 'Resetting...' : 'Reset Password'}
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </div>

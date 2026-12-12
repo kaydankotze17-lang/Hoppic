@@ -2,22 +2,26 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Download,
+  Flag,
   KeyRound,
   LogOut,
+  Moon,
   Palette,
   Play,
   Shield,
   ShieldAlert,
-  Sparkles,
+  Sun,
+  Trees,
   UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import { HOPPIC_FONTS, HOPPIC_THEMES } from '../lib/themes';
+import { HOPPIC_FONTS, HOPPIC_THEMES, normalizeThemeId } from '../lib/themes';
 import { isStaffOrFounder } from '../shared/security';
 import type {
   FontChoice,
   PrivateAccountDetails,
   PublicUserSummary,
+  ReportTargetType,
   SessionRecord,
   ThemeId,
   VideoRecord,
@@ -26,10 +30,17 @@ import type {
 interface ProfileViewProps {
   currentUser: PrivateAccountDetails | null;
   viewingUserId: string | null;
+  activeTheme: ThemeId;
+  onToggleTheme: () => void;
   onResetToSelf: () => void;
   onRequireAuth: () => void;
   onUserUpdated: (user: PrivateAccountDetails | null) => void;
   onOpenSafetyCentre: () => void;
+  onOpenReportModal: (target: {
+    targetType: ReportTargetType;
+    targetId: string;
+    targetLabel: string;
+  }) => void;
   onOpenAdminConsole: () => void;
   onOpenBlueprint: () => void;
   onSelectVideo: (videoId: string) => void;
@@ -38,10 +49,13 @@ interface ProfileViewProps {
 export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   viewingUserId,
+  activeTheme,
+  onToggleTheme,
   onResetToSelf,
   onRequireAuth,
   onUserUpdated,
   onOpenSafetyCentre,
+  onOpenReportModal,
   onOpenAdminConsole,
   onOpenBlueprint,
   onSelectVideo,
@@ -53,15 +67,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [savedVideos, setSavedVideos] = useState<VideoRecord[]>([]);
   const [viewerFollows, setViewerFollows] = useState(false);
-  const [tab, setTab] = useState<'videos' | 'saved' | 'studio' | 'security'>('videos');
+  const [tab, setTab] = useState<'videos' | 'saved' | 'appearance' | 'security'>('videos');
 
-  // Theme & Profile Studio Form
+  // Appearance & Profile Form
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editBannerText, setEditBannerText] = useState('');
-  const [editTheme, setEditTheme] = useState<ThemeId>('forest');
-  const [editFont, setEditFont] = useState<FontChoice>('jakarta');
-  const [studioSavedMsg, setStudioSavedMsg] = useState<string | null>(null);
+  const [editAvatarUrl, setEditAvatarUrl] = useState('');
+  const [editBannerUrl, setEditBannerUrl] = useState('');
+  const [editTheme, setEditTheme] = useState<ThemeId>('charcoal');
+  const [editFont, setEditFont] = useState<FontChoice>('system');
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [assetError, setAssetError] = useState<string | null>(null);
 
   // Security & 2FA
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
@@ -86,8 +103,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setEditDisplayName(res.profile.displayName);
       setEditBio(res.profile.bio);
       setEditBannerText(res.profile.bannerText);
-      setEditTheme(res.profile.profileTheme);
-      setEditFont(res.profile.profileFont);
+      setEditAvatarUrl(res.profile.avatarUrl || '');
+      setEditBannerUrl(res.profile.bannerUrl || '');
+      setEditTheme(normalizeThemeId(res.profile.profileTheme));
+      setEditFont(res.profile.profileFont === 'dm_sans' ? 'dm_sans' : 'system');
     } catch {
       setProfile(null);
     }
@@ -107,27 +126,54 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   if (!targetId) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-8">
-          <UserCheck className="mx-auto h-10 w-10 text-[var(--hp-accent)]" />
-          <h1 className="mt-4 font-display text-2xl font-bold">Your HopPic Profile</h1>
+      <div className="mx-auto max-w-xl px-4 py-12 pb-24">
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-7 text-center">
+          <UserCheck className="mx-auto h-10 w-10 text-[var(--hp-text)]" />
+          <h1 className="mt-4 text-xl font-bold">Profile</h1>
           <p className="mt-2 text-sm text-[var(--hp-muted)]">
-            Sign in to customize your Forest banner, manage security &amp; 2FA, or open the Safety &amp; Admin Consoles.
+            Sign in with Google or email to manage your videos, security settings, and account preferences.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <button
               type="button"
               onClick={onRequireAuth}
-              className="min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
+              className="min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
             >
               Sign In / Create Account
             </button>
             <button
               type="button"
-              onClick={onOpenBlueprint}
-              className="min-h-[44px] rounded-xl border border-white/15 px-5 text-sm font-medium text-[var(--hp-text)]"
+              onClick={onToggleTheme}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 text-sm font-medium text-[var(--hp-text)]"
             >
-              View Platform Blueprint
+              {activeTheme === 'white' ? (
+                <Sun className="h-4 w-4" />
+              ) : activeTheme === 'forest' ? (
+                <Trees className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+              <span>
+                Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'} (Next)
+              </span>
+            </button>
+          </div>
+          <div className="mt-4 flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={onOpenSafetyCentre}
+              className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              Report an Issue
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBlueprint}
+              className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Status &amp; Docs
             </button>
           </div>
         </div>
@@ -147,38 +193,52 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     await loadProfile();
   }
 
-  async function handleSaveStudio(e: React.FormEvent) {
+  async function handleSaveAppearance(e: React.FormEvent) {
     e.preventDefault();
-    setStudioSavedMsg(null);
-    const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        displayName: editDisplayName,
-        bio: editBio,
-        bannerText: editBannerText,
-        profileTheme: editTheme,
-        profileFont: editFont,
-      }),
-    });
-    onUserUpdated(res.user);
-    setStudioSavedMsg('Profile & Theme Studio settings saved.');
-    await loadProfile();
+    setSavedMsg(null);
+    setAssetError(null);
+    try {
+      if (profile && (editAvatarUrl.trim() !== (profile.avatarUrl || '') || editBannerUrl.trim() !== (profile.bannerUrl || ''))) {
+        await apiRequest<{ user: PrivateAccountDetails }>('/api/profile/assets', {
+          method: 'POST',
+          body: JSON.stringify({
+            avatarUrl: editAvatarUrl.trim(),
+            bannerUrl: editBannerUrl.trim(),
+          }),
+        });
+      }
+      const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          displayName: editDisplayName,
+          bio: editBio,
+          bannerText: editBannerText,
+          profileTheme: editTheme,
+          profileFont: editFont,
+        }),
+      });
+      onUserUpdated(res.user);
+      setSavedMsg('Profile, assets, and theme updated.');
+      await loadProfile();
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : 'Unable to save profile updates.');
+    }
   }
 
   async function handleRestoreDefaults() {
     const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
       method: 'PATCH',
       body: JSON.stringify({
-        profileTheme: 'forest',
-        profileFont: 'jakarta',
+        profileTheme: 'charcoal',
+        profileFont: 'system',
         bannerText: '',
       }),
     });
     onUserUpdated(res.user);
-    setEditTheme('forest');
-    setEditFont('jakarta');
+    setEditTheme('charcoal');
+    setEditFont('system');
     setEditBannerText('');
-    setStudioSavedMsg('Restored Forest default theme.');
+    setSavedMsg('Restored Charcoal default theme.');
   }
 
   async function handleTogglePref(
@@ -209,7 +269,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       onUserUpdated(res.user);
       setTotpSecret(null);
       setTotpCodeInput('');
-      setSecurityMsg('TOTP 2FA enabled on this account.');
+      setSecurityMsg('Two-factor authentication enabled.');
     } catch (err) {
       setSecurityErr(err instanceof Error ? err.message : 'Invalid code.');
     }
@@ -236,13 +296,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     onUserUpdated(null);
   }
 
+  function openProfileReport(type: ReportTargetType) {
+    if (!profile) return;
+    onOpenReportModal({
+      targetType: type,
+      targetId: profile.id,
+      targetLabel: `${profile.displayName} (@${profile.username})`,
+    });
+  }
+
+  const initials = profile
+    ? (profile.displayName || profile.username).trim().slice(0, 2).toUpperCase()
+    : 'HP';
+
   return (
-    <div className="mx-auto max-w-5xl px-4 pt-4 pb-24 lg:px-8 lg:py-8">
+    <div className="mx-auto max-w-4xl px-4 pt-4 pb-24 lg:px-8 lg:py-8">
       {viewingUserId && currentUser && viewingUserId !== currentUser.id && (
         <button
           type="button"
           onClick={onResetToSelf}
-          className="mb-3 text-xs font-medium text-[var(--hp-accent)] hover:underline"
+          className="mb-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)] hover:underline"
         >
           ← Back to my profile
         </button>
@@ -250,82 +323,145 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {profile && (
         <>
-          {/* Profile Banner & Identity Card */}
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[var(--hp-surface)]">
-            <div className="relative h-40 sm:h-52 w-full">
-              <img
-                src={profile.bannerUrl || '/src/assets/images/hoppic_forest_banner_1797055147384.jpg'}
-                alt={`${profile.displayName} banner`}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[var(--hp-surface)] via-black/35 to-transparent" />
+          {/* Clean Profile Card (no broken image paths) */}
+          <div className="overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+            <div className="relative h-28 sm:h-36 w-full bg-[var(--hp-surface-2)] border-b border-[var(--hp-border)]">
+              {profile.bannerUrl ? (
+                <img
+                  src={profile.bannerUrl}
+                  alt={`${profile.displayName} banner`}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : null}
               {profile.bannerText && (
-                <div className="absolute top-4 left-5 right-5 font-display text-lg sm:text-2xl font-bold tracking-tight text-white drop-shadow">
+                <div className="absolute inset-x-5 bottom-4 text-base sm:text-xl font-bold tracking-tight text-[var(--hp-text)]">
                   {profile.bannerText}
                 </div>
               )}
             </div>
 
             <div className="px-5 pb-6">
-              <div className="-mt-10 relative flex flex-wrap items-end justify-between gap-4">
-                <div className="flex items-end gap-4">
-                  <img
-                    src={profile.avatarUrl}
-                    alt={profile.displayName}
-                    referrerPolicy="no-referrer"
-                    className="h-20 w-20 rounded-2xl border-2 border-[var(--hp-surface)] object-cover bg-[var(--hp-bg)]"
-                  />
-                  <div className="pt-10 sm:pt-0">
-                    <h1 className="font-display text-xl font-bold">{profile.displayName}</h1>
+              <div className="-mt-9 relative flex flex-wrap items-end justify-between gap-4">
+                <div className="flex items-end gap-3.5">
+                  {profile.avatarUrl ? (
+                    <img
+                      src={profile.avatarUrl}
+                      alt={profile.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-18 w-18 rounded-full border-2 border-[var(--hp-surface)] object-cover bg-[var(--hp-bg)]"
+                    />
+                  ) : (
+                    <div className="flex h-18 w-18 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-bg)] text-lg font-bold text-[var(--hp-text)]">
+                      {initials}
+                    </div>
+                  )}
+                  <div className="pt-9 sm:pt-0">
+                    <h1 className="text-lg font-bold">{profile.displayName}</h1>
                     <p className="text-xs text-[var(--hp-muted)]">
                       @{profile.username}
                       {profile.triageBadge && ` · ${profile.triageBadge}`}
-                      {profile.isDemoAccount && ' · Demo Account'}
                     </p>
+                    {((profile.badges && profile.badges.length > 0) || (profile.teams && profile.teams.length > 0)) && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                        {profile.badges?.map((b) => (
+                          <span
+                            key={b.id}
+                            title={b.description}
+                            className="rounded border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-2 py-0.5 font-medium text-[var(--hp-text)]"
+                          >
+                            {b.label}
+                          </span>
+                        ))}
+                        {profile.teams?.map((team) => (
+                          <span
+                            key={team}
+                            className="rounded border border-[var(--hp-border)] bg-[var(--hp-surface-2)] px-2 py-0.5 text-[var(--hp-muted)]"
+                          >
+                            Team: {team.replace('_', ' ')}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
+                {/* Action buttons — includes explicit Report Profile on viewed profiles + Safety Centre on own profile */}
                 <div className="flex flex-wrap items-center gap-2">
                   {!isOwnProfile ? (
-                    <button
-                      type="button"
-                      onClick={handleFollowToggle}
-                      className={`min-h-[42px] rounded-xl px-4 text-sm font-semibold ${
-                        viewerFollows
-                          ? 'border border-white/15 bg-[var(--hp-bg)] text-[var(--hp-text)]'
-                          : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                      }`}
-                    >
-                      {viewerFollows ? 'Following' : 'Follow'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleFollowToggle}
+                        className={`min-h-[40px] rounded-lg px-4 text-sm font-semibold ${
+                          viewerFollows
+                            ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
+                            : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                        }`}
+                      >
+                        {viewerFollows ? 'Following' : 'Follow'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openProfileReport('user')}
+                        aria-label={`Report @${profile.username}`}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <Flag className="h-3.5 w-3.5" />
+                        <span>Report User</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openProfileReport('bio')}
+                        aria-label={`Report @${profile.username} bio or avatar`}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                      >
+                        Report Bio/Photo
+                      </button>
+                    </>
                   ) : (
                     <>
                       <button
                         type="button"
-                        onClick={onOpenSafetyCentre}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3 text-xs font-medium hover:border-[var(--hp-accent)]/40"
+                        onClick={onToggleTheme}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
                       >
-                        <ShieldAlert className="h-3.5 w-3.5 text-[var(--hp-accent)]" />
-                        Safety Centre
+                        {activeTheme === 'white' ? (
+                          <Sun className="h-3.5 w-3.5" />
+                        ) : activeTheme === 'forest' ? (
+                          <Trees className="h-3.5 w-3.5" />
+                        ) : (
+                          <Moon className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenSafetyCentre}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        Safety &amp; Report
                       </button>
                       {currentUser && isStaffOrFounder(currentUser.role) && (
                         <button
                           type="button"
                           onClick={onOpenAdminConsole}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)]"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)]"
                         >
                           <Shield className="h-3.5 w-3.5" />
-                          Admin &amp; Founder Console
+                          Console
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={onOpenBlueprint}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3 text-xs font-medium"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                       >
                         <BookOpen className="h-3.5 w-3.5" />
-                        Status &amp; Docs
+                        Docs
                       </button>
                     </>
                   )}
@@ -333,7 +469,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               {profile.bio && (
-                <p className="mt-4 max-w-2xl text-sm text-[var(--hp-text)]/90 leading-relaxed">{profile.bio}</p>
+                <p className="mt-4 max-w-2xl text-sm text-[var(--hp-text)] leading-relaxed">{profile.bio}</p>
               )}
 
               <div className="mt-4 flex flex-wrap gap-6 text-sm tabular-nums">
@@ -352,7 +488,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {isOwnProfile && currentUser && (
                   <div className="text-xs text-[var(--hp-muted)] self-center">
                     Role: <span className="text-[var(--hp-text)] font-medium">{currentUser.role}</span> · Creator:{' '}
-                    <span className="text-[var(--hp-accent)] font-medium">{currentUser.creatorStatus}</span>
+                    <span className="text-[var(--hp-text)] font-medium">{currentUser.creatorStatus}</span>
                   </div>
                 )}
               </div>
@@ -360,12 +496,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Profile Tabs */}
-          <div className="mt-5 flex flex-wrap gap-1 rounded-xl bg-[var(--hp-surface)] p-1">
+          <div className="mt-5 flex items-center gap-1 overflow-x-auto no-scrollbar rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1">
             <button
               type="button"
               onClick={() => setTab('videos')}
-              className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold ${
-                tab === 'videos' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]' : 'text-[var(--hp-muted)]'
+              className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
+                tab === 'videos' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
               }`}
             >
               Videos ({videos.length})
@@ -375,26 +511,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setTab('saved')}
-                  className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold ${
-                    tab === 'saved' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]' : 'text-[var(--hp-muted)]'
+                  className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
+                    tab === 'saved' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
                   }`}
                 >
                   Saved ({savedVideos.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('studio')}
-                  className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold ${
-                    tab === 'studio' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]' : 'text-[var(--hp-muted)]'
+                  onClick={() => setTab('appearance')}
+                  className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
+                    tab === 'appearance' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
                   }`}
                 >
-                  Theme &amp; Typography Studio
+                  Edit Profile &amp; Theme
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('security')}
-                  className={`min-h-[40px] rounded-lg px-4 text-xs font-semibold ${
-                    tab === 'security' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]' : 'text-[var(--hp-muted)]'
+                  className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
+                    tab === 'security' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
                   }`}
                 >
                   Security &amp; Privacy
@@ -411,15 +547,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   key={v.id}
                   type="button"
                   onClick={() => onSelectVideo(v.id)}
-                  className="group relative aspect-[9/16] overflow-hidden rounded-xl border border-white/10 bg-black text-left"
+                  className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-black text-left"
                 >
                   <video
                     src={v.videoUrl}
-                    poster={v.posterUrl}
+                    poster={v.posterUrl || undefined}
                     muted
                     playsInline
                     preload="metadata"
-                    className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                    className="h-full w-full object-cover"
                   />
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-2.5">
                     <div className="truncate text-xs font-semibold text-white">{v.title}</div>
@@ -433,99 +569,140 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
               ))}
               {(tab === 'videos' ? videos : savedVideos).length === 0 && (
-                <div className="col-span-full rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-8 text-center text-sm text-[var(--hp-muted)]">
-                  No videos in this view yet.
+                <div className="col-span-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center text-sm text-[var(--hp-muted)]">
+                  No videos here yet.
                 </div>
               )}
             </div>
           )}
 
-          {/* CREATOR THEME & TYPOGRAPHY STUDIO */}
-          {tab === 'studio' && isOwnProfile && (
+          {/* EDIT PROFILE & APPEARANCE */}
+          {tab === 'appearance' && isOwnProfile && (
             <form
-              onSubmit={handleSaveStudio}
-              className="mt-5 space-y-5 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-6"
+              onSubmit={handleSaveAppearance}
+              className="mt-5 space-y-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-                    <Palette className="h-5 w-5 text-[var(--hp-accent)]" />
-                    Creator Theme &amp; Typography Studio
+                  <h2 className="flex items-center gap-2 text-base font-semibold">
+                    <Palette className="h-4 w-4" />
+                    Profile &amp; Theme Settings
                   </h2>
                   <p className="text-xs text-[var(--hp-muted)]">
-                    Customize your Forest theme, banner identity text, and font pairing.
+                    Switch between Charcoal, White, and optional Forest themes, or update replaceable profile assets.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleRestoreDefaults}
-                  className="min-h-[38px] rounded-xl border border-white/10 px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                  className="min-h-[36px] rounded-lg border border-[var(--hp-border)] px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                 >
-                  Restore Default
+                  Reset Default
                 </button>
               </div>
 
-              {studioSavedMsg && (
-                <div className="rounded-xl border border-[var(--hp-accent)]/30 bg-[var(--hp-surface-2)] px-4 py-2.5 text-sm">
-                  {studioSavedMsg}
+              {savedMsg && (
+                <div className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 py-2.5 text-sm">
+                  {savedMsg}
+                </div>
+              )}
+              {assetError && (
+                <div
+                  style={{
+                    backgroundColor: 'var(--hp-danger-bg)',
+                    borderColor: 'var(--hp-danger-border)',
+                    color: 'var(--hp-danger-text)',
+                  }}
+                  className="rounded-lg border px-4 py-2.5 text-sm"
+                >
+                  {assetError}
                 </div>
               )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="studio-display" className="block text-xs font-medium text-[var(--hp-muted)]">
+                  <label htmlFor="profile-display" className="block text-xs font-medium text-[var(--hp-muted)]">
                     Display Name
                   </label>
                   <input
-                    id="studio-display"
+                    id="profile-display"
                     type="text"
                     value={editDisplayName}
                     onChange={(e) => setEditDisplayName(e.target.value)}
-                    className="mt-1 w-full min-h-[42px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                   />
                 </div>
                 <div>
-                  <label htmlFor="studio-banner-text" className="block text-xs font-medium text-[var(--hp-muted)]">
-                    Large Banner Identity Text
+                  <label htmlFor="profile-banner-text" className="block text-xs font-medium text-[var(--hp-muted)]">
+                    Banner Text
                   </label>
                   <input
-                    id="studio-banner-text"
+                    id="profile-banner-text"
                     type="text"
                     maxLength={60}
                     value={editBannerText}
                     onChange={(e) => setEditBannerText(e.target.value)}
-                    placeholder="Optional headline across banner"
-                    className="mt-1 w-full min-h-[42px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                    placeholder="Optional headline on profile header"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="profile-avatar-url" className="block text-xs font-medium text-[var(--hp-muted)]">
+                    Avatar Image URL (Auto Asset Cleanup)
+                  </label>
+                  <input
+                    id="profile-avatar-url"
+                    type="url"
+                    value={editAvatarUrl}
+                    onChange={(e) => setEditAvatarUrl(e.target.value)}
+                    placeholder="https://... (old asset queued for safe cleanup)"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-banner-url" className="block text-xs font-medium text-[var(--hp-muted)]">
+                    Banner Image URL (Auto Asset Cleanup)
+                  </label>
+                  <input
+                    id="profile-banner-url"
+                    type="url"
+                    value={editBannerUrl}
+                    onChange={(e) => setEditBannerUrl(e.target.value)}
+                    placeholder="https://... (saved before queuing old asset)"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="studio-bio" className="block text-xs font-medium text-[var(--hp-muted)]">
+                <label htmlFor="profile-bio" className="block text-xs font-medium text-[var(--hp-muted)]">
                   Bio
                 </label>
                 <textarea
-                  id="studio-bio"
+                  id="profile-bio"
                   rows={2}
                   maxLength={300}
                   value={editBio}
                   onChange={(e) => setEditBio(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--hp-bg)] p-3 text-sm"
+                  className="mt-1 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-sm"
                 />
               </div>
 
               <div>
-                <div className="text-xs font-medium text-[var(--hp-muted)]">Theme Selection</div>
-                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="text-xs font-medium text-[var(--hp-muted)]">Theme</div>
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   {Object.values(HOPPIC_THEMES).map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => setEditTheme(t.id)}
-                      className={`flex items-center justify-between rounded-xl border p-3.5 text-left ${
+                      className={`flex items-center justify-between rounded-lg border p-3.5 text-left ${
                         editTheme === t.id
                           ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)]'
-                          : 'border-white/10 bg-[var(--hp-bg)]'
+                          : 'border-[var(--hp-border)] bg-[var(--hp-bg)]'
                       }`}
                     >
                       <div className="pr-3">
@@ -533,8 +710,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <div className="mt-0.5 text-xs text-[var(--hp-muted)]">{t.description}</div>
                       </div>
                       <span
-                        className="h-6 w-6 shrink-0 rounded-lg border border-white/20"
-                        style={{ backgroundColor: t.accent }}
+                        className="h-6 w-6 shrink-0 rounded-md border border-[var(--hp-border-strong)]"
+                        style={{ backgroundColor: t.bg }}
                       />
                     </button>
                   ))}
@@ -542,17 +719,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <div>
-                <div className="text-xs font-medium text-[var(--hp-muted)]">Typography Studio</div>
-                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="text-xs font-medium text-[var(--hp-muted)]">Font</div>
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {Object.values(HOPPIC_FONTS).map((f) => (
                     <button
                       key={f.id}
                       type="button"
                       onClick={() => setEditFont(f.id)}
-                      className={`rounded-xl border p-3 text-left ${
+                      className={`rounded-lg border p-3 text-left ${
                         editFont === f.id
                           ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)]'
-                          : 'border-white/10 bg-[var(--hp-bg)]'
+                          : 'border-[var(--hp-border)] bg-[var(--hp-bg)]'
                       }`}
                     >
                       <div className="text-sm font-semibold" style={{ fontFamily: f.displayFamily }}>
@@ -564,51 +741,47 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4 text-xs text-[var(--hp-muted)]">
-                <div className="flex items-center gap-1.5 font-semibold text-[var(--hp-text)]">
-                  <Sparkles className="h-4 w-4 text-[var(--hp-accent)]" />
-                  Proposed Follower Milestone Rewards (Beta Proposals)
-                </div>
-                <p className="mt-1">
-                  100: Profile decoration · 500: Banner style · 1,000: Creator theme · 5,000: Animated effects · 10,000+: Premium collections. Follower counts never grant moderation power.
-                </p>
-              </div>
-
               <button
                 type="submit"
-                className="min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
+                className="min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
               >
-                Save Studio Changes
+                Save Changes
               </button>
             </form>
           )}
 
           {/* SECURITY, 2FA, SESSIONS & ACCOUNT LIFECYCLE */}
           {tab === 'security' && isOwnProfile && currentUser && (
-            <div className="mt-5 space-y-5 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-6">
-              <h2 className="font-display text-lg font-semibold">Security, Accessibility &amp; Privacy Controls</h2>
+            <div className="mt-5 space-y-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6">
+              <h2 className="text-base font-semibold">Security, Accessibility &amp; Privacy</h2>
 
               {securityMsg && (
-                <div className="rounded-xl border border-[var(--hp-accent)]/30 bg-[var(--hp-surface-2)] p-3 text-sm">
+                <div className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] p-3 text-sm">
                   {securityMsg}
                 </div>
               )}
               {securityErr && (
-                <div className="rounded-xl border border-red-400/30 bg-red-950/40 p-3 text-sm text-red-200">
+                <div
+                  style={{
+                    backgroundColor: 'var(--hp-danger-bg)',
+                    borderColor: 'var(--hp-danger-border)',
+                    color: 'var(--hp-danger-text)',
+                  }}
+                  className="rounded-lg border p-3 text-sm"
+                >
                   {securityErr}
                 </div>
               )}
 
-              {/* 2FA Enrollment */}
-              <div className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4">
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 text-sm font-semibold">
-                      <KeyRound className="h-4 w-4 text-[var(--hp-accent)]" />
+                      <KeyRound className="h-4 w-4" />
                       Two-Factor Authentication (TOTP)
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
-                      Mandatory for Founder and platform staff. Status:{' '}
+                      Status:{' '}
                       <strong className="text-[var(--hp-text)]">
                         {currentUser.twoFactorEnabled ? 'Enabled' : 'Not enabled'}
                       </strong>
@@ -618,7 +791,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={handleSetup2fa}
-                      className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
+                      className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
                     >
                       Enable 2FA
                     </button>
@@ -626,10 +799,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 {totpSecret && (
-                  <form onSubmit={handleVerify2fa} className="mt-4 space-y-3 border-t border-white/10 pt-3">
+                  <form onSubmit={handleVerify2fa} className="mt-4 space-y-3 border-t border-[var(--hp-border)] pt-3">
                     <div className="text-xs text-[var(--hp-muted)]">
                       Add this secret to your authenticator app:{' '}
-                      <code className="font-mono-nums text-[var(--hp-accent)]">{totpSecret}</code>
+                      <code className="font-mono-nums text-[var(--hp-text)]">{totpSecret}</code>
                     </div>
                     <div className="flex gap-2">
                       <input
@@ -638,24 +811,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         required
                         value={totpCodeInput}
                         onChange={(e) => setTotpCodeInput(e.target.value)}
-                        placeholder="6-digit authenticator code"
-                        className="flex-1 min-h-[40px] rounded-xl border border-white/10 bg-[var(--hp-surface)] px-3 font-mono-nums text-sm"
+                        placeholder="6-digit code"
+                        className="flex-1 min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 font-mono-nums text-sm"
                       />
                       <button
                         type="submit"
-                        className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
+                        className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
                       >
-                        Verify Code
+                        Verify
                       </button>
                     </div>
                   </form>
                 )}
               </div>
 
-              {/* Accessibility & Feed Preferences */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="flex min-h-[48px] items-center justify-between rounded-xl border border-white/10 bg-[var(--hp-bg)] px-4 text-sm">
-                  <span>Data-Saver Mode (Limit Preloads)</span>
+                <label className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm">
+                  <span>Data-Saver Mode</span>
                   <input
                     type="checkbox"
                     checked={currentUser.dataSaverMode}
@@ -663,7 +835,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="h-4 w-4 accent-[var(--hp-accent)]"
                   />
                 </label>
-                <label className="flex min-h-[48px] items-center justify-between rounded-xl border border-white/10 bg-[var(--hp-bg)] px-4 text-sm">
+                <label className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm">
                   <span>Reduced Motion</span>
                   <input
                     type="checkbox"
@@ -672,7 +844,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="h-4 w-4 accent-[var(--hp-accent)]"
                   />
                 </label>
-                <label className="flex min-h-[48px] items-center justify-between rounded-xl border border-white/10 bg-[var(--hp-bg)] px-4 text-sm">
+                <label className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm">
                   <span>Inbox Activity Summary</span>
                   <input
                     type="checkbox"
@@ -690,24 +862,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     onUserUpdated(res.user);
                     setSecurityMsg('Recommendation history cleared.');
                   }}
-                  className="flex min-h-[48px] items-center justify-between rounded-xl border border-white/10 bg-[var(--hp-bg)] px-4 text-sm hover:border-[var(--hp-accent)]/40"
+                  className="flex min-h-[48px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm hover:bg-[var(--hp-surface-2)]"
                 >
                   <span>Clear Recommendation History</span>
                   <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
-                    {currentUser.recommendationHistoryCount} signals
+                    {currentUser.recommendationHistoryCount}
                   </span>
                 </button>
               </div>
 
-              {/* Active Sessions */}
-              <div className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4">
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm font-semibold">Active Sessions ({sessions.length})</div>
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       Sign Out
@@ -715,7 +886,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={handleLogoutAll}
-                      className="min-h-[36px] rounded-lg border border-red-400/30 px-3 text-xs text-red-200"
+                      style={{ borderColor: 'var(--hp-danger-border)', color: 'var(--hp-danger-text)' }}
+                      className="min-h-[36px] rounded-lg border px-3 text-xs"
                     >
                       Log Out All Devices
                     </button>
@@ -726,24 +898,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <li key={s.id} className="flex items-center justify-between gap-2">
                       <span className="truncate">{s.userAgent}</span>
                       <span className="shrink-0 font-mono-nums">
-                        {s.isCurrent ? 'Current session' : new Date(s.lastSeenAt).toLocaleDateString()}
+                        {s.isCurrent ? 'Current' : new Date(s.lastSeenAt).toLocaleDateString()}
                       </span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              {/* POPIA Data Export & Account Deletion */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hp-border)] pt-4">
                 <button
                   type="button"
                   onClick={handleExportData}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 px-4 text-xs font-semibold"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[var(--hp-border)] px-4 text-xs font-semibold"
                 >
                   <Download className="h-4 w-4" />
                   Export My Data (JSON)
                 </button>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={async () => {
@@ -754,26 +925,49 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       onUserUpdated(res.user);
                       setSecurityMsg(res.message);
                     }}
-                    className="min-h-[42px] rounded-xl border border-white/15 px-4 text-xs text-[var(--hp-muted)]"
+                    className="min-h-[42px] rounded-lg border border-[var(--hp-border)] px-4 text-xs text-[var(--hp-muted)]"
                   >
                     Deactivate Profile
                   </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await apiRequest<{ user: PrivateAccountDetails; message: string }>(
-                        '/api/auth/delete-account',
-                        { method: 'POST', body: JSON.stringify({ mode: 'schedule_delete' }) },
-                      );
-                      onUserUpdated(res.user);
-                      setSecurityMsg(res.message);
-                    }}
-                    className="min-h-[42px] rounded-xl border border-red-400/30 px-4 text-xs text-red-200"
-                  >
-                    Schedule Deletion (14d window)
-                  </button>
+                  {currentUser.deletionScheduledAt ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await apiRequest<{ user: PrivateAccountDetails; message: string }>(
+                          '/api/auth/cancel-deletion',
+                          { method: 'POST' },
+                        );
+                        onUserUpdated(res.user);
+                        setSecurityMsg(res.message);
+                      }}
+                      className="min-h-[42px] rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 text-xs font-semibold text-[var(--hp-text)]"
+                    >
+                      Cancel Scheduled Deletion
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await apiRequest<{ user: PrivateAccountDetails | null; message: string }>(
+                          '/api/auth/delete-account',
+                          { method: 'POST', body: JSON.stringify({ mode: 'schedule_delete' }) },
+                        );
+                        setSecurityMsg(res.message);
+                        onUserUpdated(res.user);
+                      }}
+                      style={{ borderColor: 'var(--hp-danger-border)', color: 'var(--hp-danger-text)' }}
+                      className="min-h-[42px] rounded-lg border px-4 text-xs"
+                    >
+                      Schedule Deletion (14d)
+                    </button>
+                  )}
                 </div>
               </div>
+              <p className="text-[11px] text-[var(--hp-muted)] leading-relaxed">
+                Scheduling deletion immediately hides your profile and videos publicly, revokes active sessions, queues
+                hosted assets in a deletion manifest across connected storage providers, and displays retained conversation
+                messages neutrally as &ldquo;Deleted account&rdquo;. You can sign back in within 14 days to recover.
+              </p>
             </div>
           )}
         </>

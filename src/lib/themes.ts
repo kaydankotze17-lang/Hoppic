@@ -1,11 +1,6 @@
 /**
  * @file src/lib/themes.ts
- * @description Theme Engine & Typography Studio definitions for HopPic.
- *
- * Beginner Note:
- * Separating theme colours and fonts into one configuration file makes it easy
- * to apply consistent CSS variables across the entire app while respecting
- * contrast and accessibility rules.
+ * @description Android-inspired Charcoal (default), White, and optional Forest theme engine.
  */
 
 import type { FontChoice, ThemeId } from '../shared/types';
@@ -17,60 +12,72 @@ export interface HopPicThemeConfig {
   bg: string;
   surface: string;
   surface2: string;
+  border: string;
+  borderStrong: string;
   accent: string;
   accentText: string;
   text: string;
   muted: string;
+  dangerText: string;
+  dangerBg: string;
+  dangerBorder: string;
+  warnText: string;
 }
 
 export const HOPPIC_THEMES: Record<ThemeId, HopPicThemeConfig> = {
+  charcoal: {
+    id: 'charcoal',
+    name: 'Charcoal (Default)',
+    description: 'Android-inspired charcoal surface (#202124 / #303134).',
+    bg: '#202124',
+    surface: '#303134',
+    surface2: '#3C4043',
+    border: 'rgba(232, 234, 237, 0.12)',
+    borderStrong: 'rgba(232, 234, 237, 0.24)',
+    accent: '#E8EAED',
+    accentText: '#202124',
+    text: '#E8EAED',
+    muted: '#BDC1C6',
+    dangerText: '#F28B82',
+    dangerBg: 'rgba(242, 139, 130, 0.14)',
+    dangerBorder: 'rgba(242, 139, 130, 0.35)',
+    warnText: '#FDD663',
+  },
+  white: {
+    id: 'white',
+    name: 'White',
+    description: 'Clean light Android-style theme.',
+    bg: '#FFFFFF',
+    surface: '#F8F9FA',
+    surface2: '#E8EAED',
+    border: 'rgba(32, 33, 36, 0.12)',
+    borderStrong: 'rgba(32, 33, 36, 0.24)',
+    accent: '#202124',
+    accentText: '#FFFFFF',
+    text: '#202124',
+    muted: '#5F6368',
+    dangerText: '#C5221F',
+    dangerBg: 'rgba(197, 34, 31, 0.08)',
+    dangerBorder: 'rgba(197, 34, 31, 0.30)',
+    warnText: '#B06000',
+  },
   forest: {
     id: 'forest',
-    name: 'Forest (Default)',
-    description: 'Deep pine canvas, mossy slate surfaces, crisp lime accent.',
-    bg: '#101411',
-    surface: '#202920',
-    surface2: '#263329',
-    accent: '#B8F36B',
-    accentText: '#101411',
-    text: '#F4F7F2',
-    muted: '#9CB09E',
-  },
-  midnight: {
-    id: 'midnight',
-    name: 'Midnight Canopy',
-    description: 'Cool nocturnal slate with soft sage-mint highlights.',
-    bg: '#0E1318',
-    surface: '#19222B',
-    surface2: '#222E3A',
-    accent: '#8CE99A',
-    accentText: '#0E1318',
-    text: '#F1F5F9',
-    muted: '#94A3B8',
-  },
-  ember: {
-    id: 'ember',
-    name: 'Ember Dusk',
-    description: 'Warm charcoal timber with toasted amber accents.',
-    bg: '#14110F',
-    surface: '#231D1A',
-    surface2: '#2E2622',
-    accent: '#F6AD55',
-    accentText: '#14110F',
-    text: '#FAF5F0',
-    muted: '#B8A89E',
-  },
-  nightlife: {
-    id: 'nightlife',
-    name: 'Miami Sunset (Unlicensed Fan Style)',
-    description: 'Warm palm-dusk coral palette. Original HopPic palette, unaffiliated with any external brand.',
-    bg: '#141016',
-    surface: '#221B26',
-    surface2: '#2D2433',
-    accent: '#FF8A65',
-    accentText: '#141016',
-    text: '#F9F5FB',
-    muted: '#B5A8BE',
+    name: 'Forest (Optional)',
+    description: 'Calm deep moss surface with muted sage accents.',
+    bg: '#131C18',
+    surface: '#1C2923',
+    surface2: '#263730',
+    border: 'rgba(226, 238, 231, 0.12)',
+    borderStrong: 'rgba(226, 238, 231, 0.24)',
+    accent: '#81C995',
+    accentText: '#131C18',
+    text: '#E6EFE9',
+    muted: '#A3B8AC',
+    dangerText: '#F28B82',
+    dangerBg: 'rgba(242, 139, 130, 0.14)',
+    dangerBorder: 'rgba(242, 139, 130, 0.35)',
+    warnText: '#FDD663',
   },
 };
 
@@ -78,43 +85,52 @@ export const HOPPIC_FONTS: Record<
   FontChoice,
   { id: FontChoice; name: string; displayFamily: string; bodyFamily: string; note: string }
 > = {
-  jakarta: {
-    id: 'jakarta',
-    name: 'Plus Jakarta Sans',
-    displayFamily: "'Outfit', 'Plus Jakarta Sans', sans-serif",
-    bodyFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-    note: 'Balanced everyday legibility for feeds and comments.',
+  system: {
+    id: 'system',
+    name: 'System Default (Roboto / SF)',
+    displayFamily:
+      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+    bodyFamily:
+      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+    note: 'Native Android & OS typography.',
   },
-  outfit: {
-    id: 'outfit',
-    name: 'Outfit Studio',
-    displayFamily: "'Outfit', sans-serif",
-    bodyFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-    note: 'Clean geometric headlines paired with crisp body text.',
-  },
-  bricolage: {
-    id: 'bricolage',
-    name: 'Bricolage Editorial',
-    displayFamily: "'Bricolage Grotesque', 'Outfit', sans-serif",
-    bodyFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-    note: 'Expressive creator identity typography.',
+  dm_sans: {
+    id: 'dm_sans',
+    name: 'DM Sans',
+    displayFamily: "'DM Sans', system-ui, -apple-system, sans-serif",
+    bodyFamily: "'DM Sans', system-ui, -apple-system, sans-serif",
+    note: 'Clean neutral sans-serif.',
   },
 };
 
+export function normalizeThemeId(value: unknown): ThemeId {
+  if (value === 'white' || value === 'forest' || value === 'charcoal') {
+    return value;
+  }
+  return 'charcoal';
+}
+
 export function applyThemeToDocument(themeId: ThemeId, fontId: FontChoice, reducedMotion: boolean): void {
-  const theme = HOPPIC_THEMES[themeId] || HOPPIC_THEMES.forest;
-  const font = HOPPIC_FONTS[fontId] || HOPPIC_FONTS.jakarta;
+  const theme = HOPPIC_THEMES[normalizeThemeId(themeId)];
+  const font = HOPPIC_FONTS[fontId] || HOPPIC_FONTS.system;
   const root = document.documentElement;
 
   root.style.setProperty('--hp-bg', theme.bg);
   root.style.setProperty('--hp-surface', theme.surface);
   root.style.setProperty('--hp-surface-2', theme.surface2);
+  root.style.setProperty('--hp-border', theme.border);
+  root.style.setProperty('--hp-border-strong', theme.borderStrong);
   root.style.setProperty('--hp-accent', theme.accent);
   root.style.setProperty('--hp-accent-text', theme.accentText);
   root.style.setProperty('--hp-text', theme.text);
   root.style.setProperty('--hp-muted', theme.muted);
+  root.style.setProperty('--hp-danger-text', theme.dangerText);
+  root.style.setProperty('--hp-danger-bg', theme.dangerBg);
+  root.style.setProperty('--hp-danger-border', theme.dangerBorder);
+  root.style.setProperty('--hp-warn-text', theme.warnText);
   root.style.setProperty('--hp-font-body', font.bodyFamily);
   root.style.setProperty('--hp-font-display', font.displayFamily);
+  root.dataset.theme = theme.id;
 
   if (reducedMotion) {
     root.classList.add('reduced-motion');

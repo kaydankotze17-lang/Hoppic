@@ -8,7 +8,7 @@
  * them fast and easy to verify with automated unit tests (`npm test`).
  */
 
-import type { AgeCategory, PlatformRole } from './types';
+import type { AgeCategory, PlatformRole, ReportStatus } from './types';
 
 export interface SecretFinding {
   label: string;
@@ -158,7 +158,7 @@ export function validateUploadSignature(
 }
 
 /**
- * Age Safety (Spec Section 8):
+ * Age Safety (Spec Section 11 & 14):
  * Teen accounts can never enter Adult (18+) groups.
  */
 export function canAccessGroupAgeCategory(
@@ -172,12 +172,19 @@ export function canAccessGroupAgeCategory(
 }
 
 /**
- * Triage Safety (Spec Section 8 & 9):
+ * Triage Safety (Spec Section 7 & 8):
  * Teen Junior Triage members (ages 14-17) can never inspect adult-sensitive
  * or child-safety/graphic queues.
  */
 export function canTriageQueueItem(role: PlatformRole, isAdultSensitive: boolean): boolean {
-  if (role === 'founder' || role === 'moderator' || role === 'triage_lead' || role === 'triage_member') {
+  if (
+    role === 'founder' ||
+    role === 'executive' ||
+    role === 'administrator' ||
+    role === 'moderator' ||
+    role === 'triage_lead' ||
+    role === 'triage_member'
+  ) {
     return true;
   }
   if (role === 'triage_junior') {
@@ -187,8 +194,68 @@ export function canTriageQueueItem(role: PlatformRole, isAdultSensitive: boolean
 }
 
 /**
- * Founder-Only Hype Promo Controls (Spec Section 7 & 18):
- * No other staff member—including moderators—can create, view, or revoke promo codes.
+ * Triage vs Moderation Separation (Spec Section 8):
+ * Triage members review, categorise, request info, escalate, or close invalid reports,
+ * but do NOT gain enforcement power (account limits/suspensions/creator approvals) or full staff logs.
+ */
+export function canPerformModerationEnforcement(role: PlatformRole): boolean {
+  return role === 'founder' || role === 'executive' || role === 'administrator' || role === 'moderator';
+}
+
+export function canAccessTriageQueue(role: PlatformRole): boolean {
+  return (
+    role === 'founder' ||
+    role === 'executive' ||
+    role === 'administrator' ||
+    role === 'moderator' ||
+    role === 'triage_lead' ||
+    role === 'triage_member' ||
+    role === 'triage_junior'
+  );
+}
+
+export const REPORT_STATUS_WORKFLOW: ReportStatus[] = [
+  'Submitted',
+  'Under Triage Review',
+  'Escalated to Moderation',
+  'Request more info',
+  'Decision Made',
+  'Closed',
+];
+
+export function canRoleSetReportStatus(role: PlatformRole, nextStatus: ReportStatus): boolean {
+  if (canPerformModerationEnforcement(role)) {
+    return REPORT_STATUS_WORKFLOW.includes(nextStatus);
+  }
+  if (role === 'triage_lead' || role === 'triage_member' || role === 'triage_junior') {
+    // Triage can move to triage review, request info, escalate to moderation, or close invalid reports
+    return ['Under Triage Review', 'Escalated to Moderation', 'Request more info', 'Closed'].includes(
+      nextStatus,
+    );
+  }
+  return false;
+}
+
+/**
+ * Appeals Governance (Spec Section 7):
+ * Appeals should be reviewed by a different authorised moderator/staff reviewer from the original decision maker.
+ */
+export function canReviewAppealDecision(options: {
+  actorId: string;
+  actorRole: PlatformRole;
+  originalReviewerId: string | null;
+}): boolean {
+  if (!canPerformModerationEnforcement(options.actorRole)) {
+    return false;
+  }
+  if (options.originalReviewerId && options.originalReviewerId === options.actorId && options.actorRole !== 'founder') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Founder-Only Controls (Spec Section 9, 11, 13):
  */
 export function canManageFounderPromos(role: PlatformRole): boolean {
   return role === 'founder';
@@ -197,7 +264,10 @@ export function canManageFounderPromos(role: PlatformRole): boolean {
 export function isStaffOrFounder(role: PlatformRole): boolean {
   return (
     role === 'founder' ||
+    role === 'executive' ||
+    role === 'administrator' ||
     role === 'moderator' ||
+    role === 'support' ||
     role === 'triage_lead' ||
     role === 'triage_member' ||
     role === 'triage_junior'
@@ -205,7 +275,7 @@ export function isStaffOrFounder(role: PlatformRole): boolean {
 }
 
 /**
- * Comment attachment policy (Spec Section 4):
+ * Comment attachment policy (Spec Section 11):
  * Image attachments allowed. NO GIFs, NO video attachments.
  */
 export function validateCommentAttachmentMime(mimeType: string | null | undefined): boolean {
@@ -218,7 +288,36 @@ export function validateCommentAttachmentMime(mimeType: string | null | undefine
 }
 
 /**
- * Provisional Hype thresholds (Spec Section 7):
+ * One-time verification / password recovery code validation helpers (pure time + attempt checks).
+ */
+export const MAX_OTP_ATTEMPTS = 5;
+
+export function evaluateOneTimeCodeStatus(options: {
+  storedHash: string | null;
+  providedHash: string;
+  expiresAt: string | null;
+  attempts: number;
+  nowMs?: number;
+}): { ok: boolean; reason?: 'missing' | 'expired' | 'too_many_attempts' | 'mismatch' } {
+  if (!options.storedHash || !options.expiresAt) {
+    return { ok: false, reason: 'missing' };
+  }
+  if (options.attempts >= MAX_OTP_ATTEMPTS) {
+    return { ok: false, reason: 'too_many_attempts' };
+  }
+  const now = options.nowMs ?? Date.now();
+  const exp = Date.parse(options.expiresAt);
+  if (!Number.isFinite(exp) || now > exp) {
+    return { ok: false, reason: 'expired' };
+  }
+  if (options.storedHash !== options.providedHash) {
+    return { ok: false, reason: 'mismatch' };
+  }
+  return { ok: true };
+}
+
+/**
+ * Provisional Hype thresholds (Spec Section 11):
  * L0 0; L1 2; L2 5; L3 10; L4 15; L5 25; L6 35; L7 50; L8 75; L9 100; L10 150.
  */
 const HYPE_THRESHOLDS = [0, 2, 5, 10, 15, 25, 35, 50, 75, 100, 150];

@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
   CheckCircle2,
   Eye,
   EyeOff,
   Film,
+  HardDrive,
   Lock,
   Scissors,
   ShieldCheck,
@@ -12,7 +16,12 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import type { PrivateAccountDetails, VideoRecord, VideoVisibility } from '../shared/types';
+import type {
+  AccountStorageInsights,
+  PrivateAccountDetails,
+  VideoRecord,
+  VideoVisibility,
+} from '../shared/types';
 
 interface UploadStudioViewProps {
   currentUser: PrivateAccountDetails | null;
@@ -24,6 +33,10 @@ interface UploadStudioViewProps {
   onVideoDeleted: (videoId: string) => void;
 }
 
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   currentUser,
   myVideos,
@@ -33,13 +46,13 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   onVideoUpdated,
   onVideoDeleted,
 }) => {
-  // Creator Beta Application State
   const [contentFocus, setContentFocus] = useState('');
   const [portfolioNote, setPortfolioNote] = useState('');
   const [appMessage, setAppMessage] = useState<string | null>(null);
   const [appError, setAppError] = useState<string | null>(null);
 
-  // Simple Mobile Upload & Editor State
+  const [insights, setInsights] = useState<AccountStorageInsights | null>(null);
+
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [durationSec, setDurationSec] = useState<number>(15);
@@ -50,11 +63,26 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const [caption, setCaption] = useState('');
   const [hashtags, setHashtags] = useState('');
   const [soundTitle, setSoundTitle] = useState('Original Audio');
-  const [visibility, setVisibility] = useState<VideoVisibility>('creator_beta');
+  const [visibility, setVisibility] = useState<VideoVisibility>('public');
   const [allowComments, setAllowComments] = useState<'everyone' | 'followers' | 'off'>('everyone');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
+
+  async function loadStorageInsights() {
+    if (!currentUser) return;
+    try {
+      const res = await apiRequest<{ insights: AccountStorageInsights }>('/api/storage/summary');
+      setInsights(res.insights);
+    } catch {
+      // handled cleanly
+    }
+  }
+
+  useEffect(() => {
+    loadStorageInsights();
+  }, [currentUser?.id, myVideos.length]);
 
   useEffect(() => {
     return () => {
@@ -67,6 +95,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     (currentUser.creatorStatus === 'approved' ||
       currentUser.role === 'approved_creator' ||
       currentUser.role === 'moderator' ||
+      currentUser.role === 'administrator' ||
+      currentUser.role === 'executive' ||
       currentUser.role === 'founder');
 
   async function handleApplyCreator(e: React.FormEvent) {
@@ -79,7 +109,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         body: JSON.stringify({ contentFocus, portfolioNote }),
       });
       onUserUpdated(res.user);
-      setAppMessage('Creator Beta application submitted! An admin or Founder can review it in the Console.');
+      setAppMessage('Creator Beta application submitted.');
     } catch (err) {
       setAppError(err instanceof Error ? err.message : 'Unable to submit application.');
     }
@@ -89,6 +119,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     const file = e.target.files?.[0] || null;
     setUploadError(null);
     setUploadSuccess(null);
+    setDuplicateNotice(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(file);
     if (file) {
@@ -110,6 +141,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     setUploading(true);
     setUploadError(null);
     setUploadSuccess(null);
+    setDuplicateNotice(null);
     try {
       const form = new FormData();
       form.append('videoFile', selectedFile);
@@ -124,12 +156,20 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       form.append('trimEndSec', String(trimEndSec));
       form.append('durationSec', String(durationSec));
 
-      const res = await apiRequest<{ video: VideoRecord }>('/api/videos/upload', {
-        method: 'POST',
-        body: form,
-      });
+      const res = await apiRequest<{ video: VideoRecord; duplicateHashDetected?: boolean }>(
+        '/api/videos/upload',
+        {
+          method: 'POST',
+          body: form,
+        },
+      );
       onVideoCreated(res.video);
-      setUploadSuccess(`Uploaded "${res.video.title}" safely after Upload Guard inspection.`);
+      setUploadSuccess(`Uploaded "${res.video.title}".`);
+      if (res.duplicateHashDetected) {
+        setDuplicateNotice(
+          'Duplicate media detected: an active file on your account already matches this SHA-256 content hash.',
+        );
+      }
       setSelectedFile(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -137,6 +177,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       setCaption('');
       setTextOverlay('');
       setHashtags('');
+      await loadStorageInsights();
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
@@ -145,7 +186,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   }
 
   async function togglePublish(video: VideoRecord) {
-    const nextVis: VideoVisibility = video.visibility === 'draft' ? 'creator_beta' : 'draft';
+    const nextVis: VideoVisibility = video.visibility === 'draft' ? 'public' : 'draft';
     const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${video.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ visibility: nextVis }),
@@ -153,25 +194,42 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     onVideoUpdated(res.video);
   }
 
+  async function toggleArchive(videoId: string) {
+    const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${videoId}/archive`, {
+      method: 'POST',
+    });
+    onVideoUpdated(res.video);
+    await loadStorageInsights();
+  }
+
   async function handleDeleteVideo(videoId: string) {
     await apiRequest(`/api/videos/${videoId}`, { method: 'DELETE' });
     onVideoDeleted(videoId);
+    await loadStorageInsights();
   }
 
-  // GATE 1: Unauthenticated Visitor
+  async function toggleAutoArchive() {
+    if (!currentUser) return;
+    const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ autoArchiveEnabled: !currentUser.autoArchiveEnabled }),
+    });
+    onUserUpdated(res.user);
+  }
+
   if (!currentUser) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-8">
-          <Lock className="mx-auto h-10 w-10 text-[var(--hp-accent)]" />
-          <h1 className="mt-4 font-display text-2xl font-bold">Creator-Only Beta Access Gate</h1>
-          <p className="mt-2 text-sm text-[var(--hp-muted)] leading-relaxed">
-            HopPic uploads are restricted to verified, approved Creator Beta accounts. Sign in to apply or access your studio.
+      <div className="mx-auto max-w-xl px-4 py-12 pb-24 text-center">
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8">
+          <Lock className="mx-auto h-10 w-10 text-[var(--hp-muted)]" />
+          <h1 className="mt-4 text-xl font-bold">Creator Access Required</h1>
+          <p className="mt-2 text-sm text-[var(--hp-muted)]">
+            Sign in with Google or email to apply for Creator access or upload videos.
           </p>
           <button
             type="button"
             onClick={onRequireAuth}
-            className="mt-6 min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
+            className="mt-6 min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
           >
             Sign In or Create Account
           </button>
@@ -180,46 +238,51 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     );
   }
 
-  // GATE 2: Authenticated Standard/Unapproved Account
   if (!isApprovedCreator) {
     return (
       <div className="mx-auto max-w-xl px-4 pt-8 pb-24">
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-6 sm:p-8">
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6 sm:p-8">
           <div className="flex items-center gap-3">
-            <Lock className="h-6 w-6 text-[var(--hp-accent)]" />
+            <Lock className="h-6 w-6" />
             <div>
-              <h1 className="font-display text-xl font-bold">Creator-Only Beta Gate</h1>
+              <h1 className="text-xl font-bold">Creator Access Gate</h1>
               <p className="text-xs text-[var(--hp-muted)]">
-                Current Status:{' '}
-                <strong className="text-[var(--hp-text)] uppercase">{currentUser.creatorStatus}</strong>
+                Status: <strong className="text-[var(--hp-text)] uppercase">{currentUser.creatorStatus}</strong>
               </p>
             </div>
           </div>
 
-          <p className="mt-4 text-sm text-[var(--hp-muted)] leading-relaxed">
-            Phase 2 Creator Beta allows approved creators to upload, trim, and test native vertical playback before opening a full public viewer feed.
+          <p className="mt-4 text-sm text-[var(--hp-muted)]">
+            Uploads are limited to approved creators while the platform scales.
           </p>
 
           {appMessage && (
-            <div className="mt-4 rounded-xl border border-[var(--hp-accent)]/30 bg-[var(--hp-surface-2)] p-3.5 text-sm text-[var(--hp-text)]">
+            <div className="mt-4 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] p-3.5 text-sm">
               {appMessage}
             </div>
           )}
           {appError && (
-            <div className="mt-4 rounded-xl border border-red-400/30 bg-red-950/40 p-3.5 text-sm text-red-200">
+            <div
+              style={{
+                backgroundColor: 'var(--hp-danger-bg)',
+                borderColor: 'var(--hp-danger-border)',
+                color: 'var(--hp-danger-text)',
+              }}
+              className="mt-4 rounded-lg border p-3.5 text-sm"
+            >
               {appError}
             </div>
           )}
 
           {currentUser.creatorStatus === 'pending' ? (
-            <div className="mt-6 rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4 text-sm text-[var(--hp-muted)]">
-              Your Creator Beta application is <strong className="text-[var(--hp-accent)]">pending review</strong> by HopPic moderators or the Founder.
+            <div className="mt-6 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 text-sm text-[var(--hp-muted)]">
+              Your creator application is <strong className="text-[var(--hp-text)]">pending review</strong>.
             </div>
           ) : (
             <form onSubmit={handleApplyCreator} className="mt-6 space-y-4">
               <div>
                 <label htmlFor="creator-focus" className="block text-xs font-medium text-[var(--hp-muted)]">
-                  Primary Content Focus
+                  Content Focus
                 </label>
                 <input
                   id="creator-focus"
@@ -227,13 +290,13 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                   required
                   value={contentFocus}
                   onChange={(e) => setContentFocus(e.target.value)}
-                  placeholder="e.g. Nature filmmaking, music production, skate edits"
-                  className="mt-1.5 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                  placeholder="e.g. Short films, music, tutorials"
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
                 />
               </div>
               <div>
                 <label htmlFor="creator-portfolio" className="block text-xs font-medium text-[var(--hp-muted)]">
-                  What will you upload and test during Creator Beta?
+                  What will you upload?
                 </label>
                 <textarea
                   id="creator-portfolio"
@@ -241,15 +304,15 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                   rows={3}
                   value={portfolioNote}
                   onChange={(e) => setPortfolioNote(e.target.value)}
-                  placeholder="Describe your original work and Android/mobile setup..."
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-[var(--hp-bg)] p-3.5 text-sm"
+                  placeholder="Describe your videos..."
+                  className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-sm"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+                className="w-full min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
               >
-                Apply for Creator Beta Access
+                Apply for Creator Access
               </button>
             </form>
           )}
@@ -258,77 +321,201 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     );
   }
 
-  // APPROVED CREATOR STUDIO & SIMPLE MOBILE EDITOR
   const totalViews = myVideos.reduce((acc, v) => acc + v.viewsCount, 0);
   const totalLikes = myVideos.reduce((acc, v) => acc + v.likesCount, 0);
   const totalSaves = myVideos.reduce((acc, v) => acc + v.savesCount, 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--hp-border)] pb-5">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Creator Studio &amp; Upload</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Upload Video</h1>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            Simple mobile trim &amp; overlay editor · Protected by Upload Guard magic-byte verification
+            Trim, add caption overlay, manage storage quota, and publish MP4 or WebM videos
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs text-[var(--hp-accent)]">
+        <div className="flex items-center gap-2 text-xs text-[var(--hp-text)]">
           <ShieldCheck className="h-4 w-4" />
-          <span>Approved Creator Access</span>
+          <span>Approved Creator</span>
         </div>
       </div>
 
-      {/* Real Creator Analytics Summary (Zero fabricated metrics) */}
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-4">
-          <div className="text-xs text-[var(--hp-muted)]">Your Videos</div>
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+          <div className="text-xs text-[var(--hp-muted)]">Videos</div>
           <div className="mt-1 font-mono-nums text-2xl font-bold">{myVideos.length}</div>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-4">
-          <div className="text-xs text-[var(--hp-muted)]">Recorded Views</div>
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+          <div className="text-xs text-[var(--hp-muted)]">Views</div>
           <div className="mt-1 font-mono-nums text-2xl font-bold">{totalViews}</div>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-4">
-          <div className="text-xs text-[var(--hp-muted)]">Likes Received</div>
-          <div className="mt-1 font-mono-nums text-2xl font-bold text-[var(--hp-accent)]">{totalLikes}</div>
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+          <div className="text-xs text-[var(--hp-muted)]">Likes</div>
+          <div className="mt-1 font-mono-nums text-2xl font-bold">{totalLikes}</div>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-4">
-          <div className="text-xs text-[var(--hp-muted)]">Private Saves</div>
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+          <div className="text-xs text-[var(--hp-muted)]">Saves</div>
           <div className="mt-1 font-mono-nums text-2xl font-bold">{totalSaves}</div>
         </div>
       </div>
 
+      {/* Storage Quota & Insights Panel */}
+      {insights && (
+        <section className="mt-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <HardDrive className="h-4 w-4 text-[var(--hp-muted)]" />
+              <h2 className="text-sm font-semibold">Storage Quota &amp; Media Insights</h2>
+              {insights.isCustomQuota && (
+                <span className="text-[11px] font-medium text-[var(--hp-muted)]">· Custom Founder Quota</span>
+              )}
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
+              <input
+                type="checkbox"
+                checked={currentUser.autoArchiveEnabled}
+                onChange={toggleAutoArchive}
+                className="accent-[var(--hp-accent)]"
+              />
+              Opt-in inactive archival helper (hides from feed, never auto-deletes)
+            </label>
+          </div>
+
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-mono-nums font-medium">
+                {formatMb(insights.usedBytes)} used of {formatMb(insights.accountQuotaBytes)} ({insights.usagePercent}%)
+              </span>
+              <span className="font-mono-nums text-[var(--hp-muted)]">
+                {formatMb(insights.remainingBytes)} remaining
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[var(--hp-bg)]">
+              <div
+                className="h-full bg-[var(--hp-accent)] transition-all"
+                style={{ width: `${Math.max(2, insights.usagePercent)}%` }}
+              />
+            </div>
+          </div>
+
+          {insights.warningLevel !== 'ok' && (
+            <div
+              style={{
+                backgroundColor: 'var(--hp-warn-bg)',
+                borderColor: 'var(--hp-warn-border)',
+                color: 'var(--hp-warn-text)',
+              }}
+              className="mt-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                {insights.warningLevel === 'critical'
+                  ? 'Storage quota critical (95%+). Archive or delete unused media before large uploads.'
+                  : 'Approaching storage quota (80%+). Review largest uploads below.'}
+              </span>
+            </div>
+          )}
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs">
+              <div className="text-[var(--hp-muted)]">Videos</div>
+              <div className="mt-1 font-mono-nums text-sm font-semibold">
+                {formatMb(insights.breakdown.videos.bytes)} ({insights.breakdown.videos.count})
+              </div>
+            </div>
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs">
+              <div className="text-[var(--hp-muted)]">Images &amp; Banners</div>
+              <div className="mt-1 font-mono-nums text-sm font-semibold">
+                {formatMb(insights.breakdown.images.bytes)} ({insights.breakdown.images.count})
+              </div>
+            </div>
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs">
+              <div className="text-[var(--hp-muted)]">Attachments &amp; Duplicate Hashes</div>
+              <div className="mt-1 font-mono-nums text-sm font-semibold">
+                {formatMb(insights.breakdown.attachments.bytes)} · {insights.duplicateHintsCount} duplicate sets
+              </div>
+            </div>
+          </div>
+
+          {insights.inactiveRecommendations.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-[var(--hp-border)] pt-3">
+              <div className="text-xs font-semibold">
+                Inactive Media Advisories (30/60/90/120d+ · Low views never auto-delete)
+              </div>
+              {insights.inactiveRecommendations.map((rec) => (
+                <div
+                  key={rec.videoId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-semibold">{rec.title}</span>{' '}
+                    <span className="text-[var(--hp-muted)]">
+                      ({rec.tier}, {rec.viewsCount} views) — {rec.suggestion}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleArchive(rec.videoId)}
+                    className="rounded-md border border-[var(--hp-border-strong)] px-2.5 py-1 text-xs font-medium"
+                  >
+                    {rec.isArchived ? 'Restore' : 'Archive'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Upload & Simple Mobile Editor */}
         <form
           onSubmit={handleUploadSubmit}
-          className="space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-5 lg:col-span-7"
+          className="space-y-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-7"
         >
-          <h2 className="font-display text-lg font-semibold">Upload &amp; Trim Clip</h2>
+          <h2 className="text-lg font-semibold">New Video</h2>
 
           {uploadError && (
-            <div className="rounded-xl border border-red-400/30 bg-red-950/40 px-4 py-3 text-sm text-red-200">
+            <div
+              style={{
+                backgroundColor: 'var(--hp-danger-bg)',
+                borderColor: 'var(--hp-danger-border)',
+                color: 'var(--hp-danger-text)',
+              }}
+              className="rounded-lg border px-4 py-3 text-sm"
+            >
               {uploadError}
             </div>
           )}
           {uploadSuccess && (
-            <div className="flex items-center gap-2 rounded-xl border border-[var(--hp-accent)]/40 bg-[var(--hp-surface-2)] px-4 py-3 text-sm text-[var(--hp-text)]">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--hp-accent)]" />
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 py-3 text-sm">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{uploadSuccess}</span>
+            </div>
+          )}
+          {duplicateNotice && (
+            <div
+              style={{
+                backgroundColor: 'var(--hp-warn-bg)',
+                borderColor: 'var(--hp-warn-border)',
+                color: 'var(--hp-warn-text)',
+              }}
+              className="rounded-lg border px-4 py-3 text-xs"
+            >
+              {duplicateNotice}
             </div>
           )}
 
           <div>
             <label
               htmlFor="video-file-input"
-              className="flex min-h-[84px] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-white/20 bg-[var(--hp-bg)] px-4 py-4 text-center hover:border-[var(--hp-accent)]/60"
+              className="flex min-h-[84px] cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 py-4 text-center hover:bg-[var(--hp-surface-2)]/40"
             >
-              <UploadCloud className="h-6 w-6 text-[var(--hp-accent)]" />
+              <UploadCloud className="h-6 w-6" />
               <span className="mt-1.5 text-sm font-medium">
                 {selectedFile ? selectedFile.name : 'Choose MP4 or WebM Video (Max 50 MB)'}
               </span>
               <span className="mt-0.5 text-xs text-[var(--hp-muted)]">
-                Upload Guard inspects real binary signatures (spoofed extensions are blocked)
+                Binary signature verified by Upload Guard &amp; SHA-256 quota checked
               </span>
               <input
                 id="video-file-input"
@@ -341,8 +528,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
           </div>
 
           {previewUrl && (
-            <div className="grid grid-cols-1 gap-4 rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4 sm:grid-cols-2">
-              <div className="relative mx-auto aspect-[9/16] w-44 overflow-hidden rounded-xl bg-black">
+            <div className="grid grid-cols-1 gap-4 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 sm:grid-cols-2">
+              <div className="relative mx-auto aspect-[9/16] w-44 overflow-hidden rounded-lg bg-black">
                 <video
                   src={previewUrl}
                   controls
@@ -356,7 +543,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                   className="h-full w-full object-cover"
                 />
                 {textOverlay && (
-                  <div className="pointer-events-none absolute bottom-10 left-2 right-2 rounded-md bg-black/60 px-2 py-1 text-center text-xs font-medium text-white">
+                  <div className="pointer-events-none absolute bottom-10 left-2 right-2 rounded bg-black/65 px-2 py-1 text-center text-xs font-medium text-white">
                     {textOverlay}
                   </div>
                 )}
@@ -365,7 +552,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               <div className="space-y-3">
                 <div>
                   <label htmlFor="trim-start" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
-                    <Scissors className="h-3.5 w-3.5 text-[var(--hp-accent)]" />
+                    <Scissors className="h-3.5 w-3.5" />
                     Trim Start: <span className="font-mono-nums text-[var(--hp-text)]">{trimStartSec}s</span>
                   </label>
                   <input
@@ -380,7 +567,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 </div>
                 <div>
                   <label htmlFor="trim-end" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
-                    <Scissors className="h-3.5 w-3.5 text-[var(--hp-accent)]" />
+                    <Scissors className="h-3.5 w-3.5" />
                     Trim End: <span className="font-mono-nums text-[var(--hp-text)]">{trimEndSec}s</span>
                   </label>
                   <input
@@ -395,8 +582,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 </div>
                 <div>
                   <label htmlFor="text-overlay" className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-muted)]">
-                    <Type className="h-3.5 w-3.5 text-[var(--hp-accent)]" />
-                    Text Overlay (non-destructive)
+                    <Type className="h-3.5 w-3.5" />
+                    Text Overlay
                   </label>
                   <input
                     id="text-overlay"
@@ -404,8 +591,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                     maxLength={90}
                     value={textOverlay}
                     onChange={(e) => setTextOverlay(e.target.value)}
-                    placeholder="Optional short caption overlay"
-                    className="mt-1 w-full min-h-[40px] rounded-xl border border-white/10 bg-[var(--hp-surface)] px-3 text-xs"
+                    placeholder="Optional caption overlay"
+                    className="mt-1 w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
                   />
                 </div>
               </div>
@@ -422,8 +609,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Give your video a clear title"
-              className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+              placeholder="Video title"
+              className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
             />
           </div>
 
@@ -436,8 +623,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               rows={2}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
-              placeholder="Write a concise caption..."
-              className="mt-1 w-full rounded-xl border border-white/10 bg-[var(--hp-bg)] p-3 text-sm"
+              placeholder="Write a caption..."
+              className="mt-1 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-sm"
             />
           </div>
 
@@ -451,20 +638,20 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 type="text"
                 value={hashtags}
                 onChange={(e) => setHashtags(e.target.value)}
-                placeholder="forest, nature, beta"
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                placeholder="music, skate, vlog"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               />
             </div>
             <div>
               <label htmlFor="vid-sound" className="block text-xs font-medium text-[var(--hp-muted)]">
-                Permitted Audio / Sound Attribution
+                Audio Attribution
               </label>
               <input
                 id="vid-sound"
                 type="text"
                 value={soundTitle}
                 onChange={(e) => setSoundTitle(e.target.value)}
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               />
             </div>
           </div>
@@ -478,23 +665,23 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 id="vid-visibility"
                 value={visibility}
                 onChange={(e) => setVisibility(e.target.value as VideoVisibility)}
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               >
-                <option value="creator_beta">Creator Beta Feed</option>
                 <option value="public">Public Feed</option>
+                <option value="creator_beta">Signed-In Users Only</option>
                 <option value="unlisted">Unlisted</option>
-                <option value="draft">Save as Draft</option>
+                <option value="draft">Draft</option>
               </select>
             </div>
             <div>
               <label htmlFor="vid-comments" className="block text-xs font-medium text-[var(--hp-muted)]">
-                Who Can Comment
+                Comments
               </label>
               <select
                 id="vid-comments"
                 value={allowComments}
                 onChange={(e) => setAllowComments(e.target.value as 'everyone' | 'followers' | 'off')}
-                className="mt-1 w-full min-h-[44px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3.5 text-sm"
+                className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               >
                 <option value="everyone">Everyone</option>
                 <option value="followers">Followers Only</option>
@@ -506,33 +693,37 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
           <button
             type="submit"
             disabled={uploading}
-            className="w-full min-h-[46px] rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
+            className="w-full min-h-[46px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
           >
-            {uploading ? 'Scanning & Uploading...' : 'Publish to HopPic'}
+            {uploading ? 'Uploading...' : 'Publish Video'}
           </button>
         </form>
 
-        {/* Video Management List */}
-        <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-5 lg:col-span-5">
-          <h2 className="font-display text-lg font-semibold">Your Uploads &amp; Drafts</h2>
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-5">
+          <h2 className="text-lg font-semibold">Your Videos</h2>
           <p className="mt-1 text-xs text-[var(--hp-muted)]">
-            Manage visibility, unpublish to draft, or permanently delete files.
+            Manage visibility, archive from discovery, or delete your uploads.
           </p>
 
           <div className="mt-4 space-y-3">
             {myVideos.length === 0 ? (
-              <div className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-6 text-center">
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-6 text-center">
                 <Film className="mx-auto h-7 w-7 text-[var(--hp-muted)]" />
                 <p className="mt-2 text-sm text-[var(--hp-muted)]">
-                  You haven&apos;t uploaded any videos yet.
+                  No uploaded videos yet.
                 </p>
               </div>
             ) : (
               myVideos.map((v) => (
-                <div key={v.id} className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-3.5">
+                <div key={v.id} className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold">{v.title}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-semibold">{v.title}</span>
+                        {v.isArchived && (
+                          <span className="text-[11px] font-semibold text-[var(--hp-muted)]">Archived</span>
+                        )}
+                      </div>
                       <div className="mt-0.5 text-xs text-[var(--hp-muted)] tabular-nums">
                         {v.visibility.replace('_', ' ')} · {v.viewsCount} views · {v.likesCount} likes
                       </div>
@@ -541,18 +732,27 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                       <button
                         type="button"
                         onClick={() => togglePublish(v)}
+                        title={v.visibility === 'draft' ? 'Publish' : 'Move to draft'}
                         aria-label={v.visibility === 'draft' ? `Publish ${v.title}` : `Unpublish ${v.title}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
-                        title={v.visibility === 'draft' ? 'Publish' : 'Move to Draft'}
+                        className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                       >
                         {v.visibility === 'draft' ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                       </button>
                       <button
                         type="button"
+                        onClick={() => toggleArchive(v.id)}
+                        title={v.isArchived ? 'Restore to feed' : 'Archive from feed'}
+                        aria-label={v.isArchived ? `Restore ${v.title}` : `Archive ${v.title}`}
+                        className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                      >
+                        {v.isArchived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleDeleteVideo(v.id)}
-                        aria-label={`Delete ${v.title}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-[var(--hp-muted)] hover:text-red-300"
                         title="Delete video"
+                        aria-label={`Delete ${v.title}`}
+                        className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-danger-text)]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

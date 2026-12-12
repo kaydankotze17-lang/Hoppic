@@ -1,0 +1,565 @@
+HOPPIC — MASTER PROJECT UPDATE Date: 12 December 2026 Product: HopPic
+Flow Slogan: Your world. One swipe away.
+
+DOCUMENT PURPOSE This document consolidates the approved HopPic product
+decisions, proposed architecture, launch roadmap and current known
+development status. Approval in this document means a requirement has
+been agreed for development; it does not mean that the feature has
+already been implemented, tested or deployed.
+
+============================================================ 1. PRODUCT
+IDENTITY AND DEVELOPMENT ROADMAP
+============================================================
+
+HopPic is an original short-form video social platform.
+
+Agreed development order: 1. Website foundations: authentication,
+database, security, storage and core interface. 2. Creator-only website
+beta: selected creators upload and manage videos and test the platform.
+Do not launch the public viewer feed before the creator beta has been
+tested. 3. Selected viewer beta: test feed, social interactions,
+profiles and playback. 4. Wider platform launch: community features,
+creator tools, discovery and moderation. 5. Android application. 6. iOS
+application. 7. Monetisation later, after the planned 100,000
+concurrent-user milestone is approached and the business, payment
+provider and age requirements have been reviewed.
+
+The existing website should be improved without unnecessarily rebuilding
+it. Preserve working functionality and existing data. Do not claim a
+feature is complete unless it has been implemented and tested.
+
+============================================================ 2. DESIGN
+AND INTERFACE
+============================================================
+
+Approved visual direction: - Default Android-inspired Charcoal theme. -
+White theme. - Forest theme as an optional theme. - Updated app-wide
+typography. - Clean Android-inspired controls. - Subtle animations. -
+Avoid gratuitous gradients, glows, generic AI-looking artwork, fake
+avatars and fake data.
+
+Default Charcoal palette: - Background: #202124 - Surface: #303134 -
+Secondary surface: #3C4043 - Primary text: #E8EAED - Secondary text:
+#BDC1C6
+
+The themes must apply consistently throughout the app and the user’s
+selection should persist.
+
+Main navigation: - Home - Friends - Upload (+) - Inbox - Profile
+
+Home includes For You and Following. Search and Discover are separate.
+
+Video feed: - Full-screen vertical video playback. - The video fills the
+screen. - Small top logo and feed tabs. - Right-side interaction rail. -
+Creator, caption, hashtags and sound information near the bottom-left. -
+Transparent bottom navigation. - Avoid large panels, banners or cards
+obstructing the video.
+
+============================================================ 3. ACCOUNTS
+AND AUTHENTICATION
+============================================================
+
+Planned account features: - Email registration and verification. -
+Google login. - Secure sessions. - Account recovery. - Username and
+profile management. - Privacy settings. - Server-side Founder
+verification. - Account deletion and recovery period.
+
+Founder identity: - Founder email configured through server-side
+HOPPIC_FOUNDER_EMAIL. - The email must never be exposed publicly. -
+Founder privileges must be checked server-side after verified
+authentication. - No frontend-only Founder checks and no self-promotion.
+
+Current known issues and tasks: - The user reported that sign-in did not
+work. - A verification code appeared on screen and could be copied,
+suggesting demo or insecure verification behaviour. - Registration
+appeared to work, but must be tested. - Configure the required
+environment secrets. - Verify real email delivery. - Verification codes
+must never appear in frontend responses, URLs or client-visible logs. -
+Generate and validate codes server-side, send through an email provider,
+expire them, make them single-use and rate-limit requests. - Remove demo
+authentication, fake accounts, fake data and fake backend responses, not
+merely the demo interface.
+
+Never place secrets in source control or ask the user to paste secrets
+into chat.
+
+============================================================ 4. STORAGE
+AND MEDIA INFRASTRUCTURE
+============================================================
+
+A provider-independent Storage Pool is approved as the architectural
+direction.
+
+Potential provider responsibilities: - Supabase: database,
+authentication and smaller assets. - Cloudinary: image processing, video
+processing, thumbnails and media delivery. - Firebase Storage: original
+creator uploads and archives, subject to billing and quota validation. -
+Cloudflare R2: potential additional object storage, subject to billing
+and configuration. - Cloudflare Stream: potential dedicated video
+streaming infrastructure. - MEGA: optional manual project archive only;
+not the live production upload or streaming backend.
+
+Do not activate or pay for every provider unnecessarily. Final provider
+selection must be based on actual requirements, provider terms, costs
+and available quotas. Do not create multiple accounts to evade provider
+quotas or billing.
+
+Storage Pool requirements: - Support multiple authorised storage
+providers/projects where permitted. - Monitor capacity, storage,
+bandwidth and cost. - Assign uploads appropriately. - Keep ownership and
+media metadata centralised. - Support provider migration without
+breaking media references. - Track asset locations and deletion
+status. - Respect provider terms and user privacy. - Avoid unnecessary
+duplicate originals and processed copies.
+
+Storage Optimisation System: - Image compression. - Efficient video
+transcoding. - Adaptive playback resolutions. - Optimised thumbnails and
+previews. - Duplicate detection using content hashes, with ownership and
+permissions checked. - Expiring temporary files. - Abandoned upload
+cleanup. - Orphaned media cleanup. - Per-account storage quotas enforced
+server-side. - Separate storage and bandwidth tracking. - Configurable
+retention for originals and generated media. - Do not automatically
+delete shared media in a way that violates another user’s rights or
+deletion expectations.
+
+Creator storage quota features: - Show storage usage in the creator
+dashboard. - Show separate usage for videos, images and attachments. -
+Warn creators as they approach their quota. - Explain why an upload
+failed. - Recalculate usage after uploads and deletions. - Allow
+Founder-authorised quota adjustments. - Enforce quotas server-side. - Do
+not unexpectedly delete existing content when a quota is reached.
+
+Storage Insights: - Explain storage use by category. - Show largest
+files and remaining quota. - Provide safe optimisation and cleanup
+recommendations. - Explain upload failures, including quota, file size
+and unsupported format. - Founder Storage Centre shows provider usage,
+per-account usage, asset categories, largest assets, deletion queues,
+bandwidth and cost estimates. - Do not claim savings without measured
+before-and-after data.
+
+Inactive media management: - 30 days: notify creator about
+low-performing content. - 60 days: suggest optional archiving or
+compression. - 90 days: recommend storage cleanup. - 120+ days:
+re-evaluate based on creator preferences. These are proposed intervals,
+not automatic permanent-deletion deadlines. - Low views alone must never
+cause permanent deletion. - Creators may opt in or out of automatic
+archival. - Archived videos are hidden from discovery but remain
+accessible to their owner and can be restored. - Account deletion and
+copyright/legal removal are separate workflows.
+
+Automatic Asset Replacement and Cleanup: - Applies to profile pictures,
+profile banners, group and community images, thumbnails, attachments and
+other replaceable assets. - Upload and save the replacement successfully
+before deleting the old asset. - If the new upload fails, keep the old
+asset active. - Queue obsolete assets for cleanup. - Check all connected
+storage providers. - Retry failed deletion jobs automatically. - Verify
+deletion before marking a cleanup job complete. - Do not delete an asset
+still legitimately referenced elsewhere. - Track pending, completed and
+failed cleanup jobs in Founder Storage Centre. - Apply the same
+principles to all replaceable platform assets.
+
+============================================================ 5. ACCOUNT
+DELETION AND DATA RETENTION
+============================================================
+
+Account deletion requirements: - Provide a documented recovery period
+before final deletion. - Immediately make the account, profile and
+videos unavailable publicly when deletion begins. - Maintain a deletion
+manifest listing every asset across connected providers. - Delete
+originals, processed videos, thumbnails, avatars, banners and
+attachments when final deletion is due. - Delete or appropriately
+anonymise associated database records. - Revoke sessions and
+credentials. - Use a background deletion queue with retries, backoff and
+idempotent operations. - Verify deletion across known storage
+providers. - Do not report deletion as complete while known hosted
+copies remain. - Backups expire according to a documented retention
+schedule. - Limited legal or security evidence may be retained only
+where lawful and necessary. - Other users’ independent copies or
+external content cannot automatically be deleted.
+
+============================================================ 6. MESSAGES
+AND DELETED ACCOUNTS
+============================================================
+
+Planned private messaging features: - Text and emoji. - Image and video
+attachments. - Voice messages. - Replies and reactions. - Editing and
+deleting messages. - Typing indicators and read receipts. - Conversation
+search. - Message requests. - Blocking and reporting. - Optional
+calls. - Private messaging encryption using reviewed protocols. - No
+staff backdoor into encrypted private conversations. - Reported content
+is limited to messages and context deliberately submitted by a user.
+
+Message retention policy: - Do not automatically delete all old ordinary
+messages. - Keep ordinary messages by default, subject to user controls
+and the documented retention policy. - Support deleting a message for
+oneself. - Support unsending one’s own message where supported. -
+Support clearing a conversation from one’s inbox. - Optional
+disappearing messages may be offered with clear explanations. - Expire
+unsent drafts and clean up abandoned temporary attachments. - Reported
+evidence follows restricted retention rules. - Do not unexpectedly
+delete ordinary conversations.
+
+Deleted-account message policy: - Messages sent to other users may
+remain where appropriate to preserve conversation continuity. - Retained
+messages should display a neutral identity such as “Deleted account”. -
+Remove the deleted user’s old username and profile picture from the
+retained conversation display. - Make the old profile inaccessible and
+remove personal profile information. - Delete drafts. - Process
+attachments through the account deletion system, subject to lawful
+evidence retention and independent ownership rights. - Revoke
+credentials and sessions. - Do not leave deleted accounts searchable as
+active accounts. - Do not expose deleted profile information through
+public URLs. - Explain clearly that previous messages may remain in
+conversations after account deletion. - Apply privacy and
+data-protection requirements to all retained content.
+
+============================================================ 7.
+REPORTING SYSTEM
+============================================================
+
+A complete platform-wide reporting system is approved.
+
+Users can report: - Accounts and profiles. - Videos and posts. -
+Comments and replies. - Private messages, but only messages the reporter
+deliberately submits as evidence. - Groups and communities. - Group
+messages. - Live streams. - Impersonation. - Scams. - Spam and platform
+abuse. - Copyright and intellectual-property violations.
+
+Report submission: - Clear report categories and reasons. - Optional
+written explanation. - Evidence attachments. - Ability to report related
+items. - Option to block or mute the reported account. - Confirmation
+that the report was received. - No requirement for the reporter to
+confront the reported user.
+
+Report statuses and workflow: 1. Submitted. 2. Under Triage Review. 3.
+Escalated to Moderation, where appropriate. 4. Decision Made. 5. Closed.
+
+Staff reporting dashboard: - Incoming report queue. - Priority and
+severity classification. - Duplicate report detection. - Evidence viewer
+with access controls. - Assignment to authorised reviewers. - Internal
+notes and investigation history. - Escalation and urgent handling. -
+Report statistics and resolution times. - Audit logs for staff actions.
+
+Abuse prevention: - Rate limits against report spam. - Detection of
+coordinated false-report campaigns. - Never automatically punish a user
+merely because many reports were submitted. - Protect reporter
+confidentiality. - Protect against retaliation. - Apply consequences for
+deliberate abuse of the reporting system.
+
+Appeals: - Users can appeal moderation decisions. - Appeals should be
+reviewed by a different authorised reviewer where possible. - Preserve
+the original decision and necessary evidence for authorised review. -
+Give users appropriate status and outcome updates.
+
+Teen safety: - Serious or sensitive cases bypass junior triage
+members. - Route those cases to appropriately authorised adult
+moderators. - Junior members cannot access adult-only material. -
+Private messages remain private unless deliberately submitted as
+evidence. - Apply strict evidence access and retention controls.
+
+============================================================ 8. REPORT
+TRIAGE TEAM ============================================================
+
+The Report Triage Team is a distinct team under the broader Trust &
+Safety function. It is not ordinary moderation and does not have
+ordinary moderator enforcement powers.
+
+Purpose: - Review incoming reports. - Identify duplicates. - Reject
+invalid or useless reports. - Request additional information. -
+Categorise reports. - Escalate serious cases. - Forward legitimate cases
+to authorised moderators.
+
+Triage roles: - Teen Junior Triage Member. - Triage Member. - Triage
+Lead.
+
+The age and eligibility rules must be enforced with privacy-conscious
+age assurance. Junior members have additional safeguarding restrictions.
+Sensitive cases bypass junior triage and go directly to appropriately
+authorised adult moderators.
+
+Triage permissions: - Review assigned incoming reports. - Categorise and
+assess reports. - Escalate reports. - Reject invalid reports with an
+appropriate reason. - Request additional information. - Communicate
+appropriate updates to reporters. - No independent bans or
+suspensions. - No management of moderators. - No unrestricted access to
+staff logs. - No unrestricted access to the moderation dashboard.
+
+The Triage Team receives: - Its own dashboard. - Its own Triage Inbox. -
+Its own team identity. - Its own badge system. - Separate permissions. -
+Internal workflow and audit history.
+
+Actual moderators investigate escalated cases and decide enforcement.
+Triage membership must not silently grant moderation permissions.
+
+============================================================ 9. STAFF,
+BADGES AND TEAMS
+============================================================
+
+A platform-wide Staff, Badges and Teams Management System is approved.
+
+Staff hierarchy may include: - Founder. - Executives. -
+Administrators. - Moderators. - Support staff.
+
+Staff management: - Applications and recruitment. - Promotions and
+demotions. - Suspensions and removals. - Staff activity records. -
+Internal communication. - Permission management. - Staff-only
+dashboard. - Strong authentication. - Audit logs.
+
+Badges: - Official platform badges. - Creator badges. - Verification
+badges. - Achievement badges. - Early supporter badges. - Limited-time
+event badges. - Custom badge artwork with eligibility requirements and
+descriptions. - Anti-impersonation protections.
+
+Official staff badges may include Founder, Administrator, Moderator and
+Support. They must be assigned from verified platform roles, not
+self-assigned or copied. They must be removed or updated when staff
+permissions are revoked. A badge must never imply permissions its holder
+does not have.
+
+Triage badges: - Teen Junior Triage Member. - Triage Member. - Triage
+Lead. - Public verified Report Triage Team identity for approved active
+members. - Badge removed when team membership ends.
+
+Internal teams may include: - Trust & Safety. - Report Triage. -
+Moderation. - Support. - Creator Relations. - Engineering. - Community.
+
+Each team has defined responsibilities, membership, leadership,
+permissions and appropriate private workspace.
+
+Important separation: - Staff roles, team membership and public badges
+are separate systems. - Removing someone from a team must not
+accidentally grant or revoke unrelated platform permissions. - Team
+icons and badge artwork must use Automatic Asset Replacement and
+Cleanup. - All sensitive staff actions must be audited.
+
+============================================================ 10. CREATOR
+FEATURES ============================================================
+
+Planned creator features: - Creator dashboard. - Video uploads and
+management. - Analytics. - Storage usage and quotas. - Creator profiles
+and banners. - Typography and profile decoration. - Unlockable themes. -
+Creator programmes. - Content organisation. - Video performance
+information.
+
+Playbook concept: - Planned media organisation feature. - Earlier
+capacity concept: 100 GB / 300 assets. - Capacity and cost must be
+validated against the selected storage provider before production. Do
+not advertise or promise this capacity until it is supported.
+
+Video content rights: - Use creator-authorised videos, licensed material
+and imports explicitly permitted by the relevant platform. - No
+unauthorised scraping, ripping, DRM bypass or rehosting. - Preserve
+attribution and rights records. - Provide copyright reporting, takedown
+and appeal workflows.
+
+============================================================ 11. SOCIAL
+AND COMMUNITY FEATURES
+============================================================
+
+Comments: - Top and Newest sorting. - Creator Picks. - Threaded
+replies. - Likes. - Creator-pinned comments (up to three was
+proposed). - Image attachments. - Comment filters. - Reports, blocks and
+deletion. - Notifications. - No GIF or video attachments in comments
+under the current design.
+
+Inbox concept: Midnight Glass: - Conversation list. - Unread
+indicators. - Search and compose. - Requests. - Activity. - Optional
+activity summary that can be removed. - Trust & Safety system messages.
+
+Groups and communities: - The Social Grid homepage concept. - Chat
+rooms. - Showcase. - Events. - Leaderboards. - Featured creators. -
+Latest activity. - Owners can rearrange or hide homepage sections. -
+Public and private groups. - Member directories. - Custom roles and
+permissions. - Group audit history.
+
+Group roles may include Owner, Admin, Moderator, Helper, VIP, Member and
+custom roles. Group administrators are not automatically platform
+moderators.
+
+Age categories: - Teen and Adult (18+) categories are planned. - Teen
+accounts must not access adult groups. - Do not publicly display exact
+age. - Use privacy-conscious eligibility and safety controls.
+
+Hype: - Hype replaces the earlier Boosts terminology. - Community
+engagement, levels and rewards. - Creator and community recognition. -
+Founder-controlled promotional codes. - Paid Hype is postponed.
+
+============================================================ 12.
+DEVELOPER AND BOT PLATFORM
+============================================================
+
+Planned Bot Developer Platform: - Developer portal. - Bot API. -
+JavaScript/TypeScript and Python SDKs. - REST API. - WebSockets. -
+Webhooks. - Permission scopes. - Testing sandbox. - Bot Store. -
+Developer-hosted bots.
+
+Safety: - Bots cannot access encrypted private messages. - No
+impersonation or uncontrolled spam. - Group owners and users can remove
+bots. - HopPic can suspend bots and revoke access. - Bot actions and
+permissions are auditable.
+
+============================================================ 13. HOPPIC
+SHIELD — DEPLOYMENT AND RECOVERY
+============================================================
+
+HopPic Shield is an approved core launch requirement to reduce the risk
+of a broken update taking the website offline.
+
+Requirements: - Separate development, staging and production
+environments. - Automated pre-release tests. - Protected production
+deployments. - Gradual releases and canary testing. - Health
+monitoring. - Automatic rollback after critical failures. - Database
+backups. - Migration protection and backwards-compatible migrations. -
+Feature flags to disable broken features. - Maintenance mode. -
+Deployment history. - Error monitoring. - Recovery and restore testing.
+
+Founder-only emergency controls: - Roll back a deployment. - Enable
+maintenance mode. - Disable a broken feature. - View deployment
+status. - View errors and system health. - View database, storage and
+backup status.
+
+Controls must use strong authentication, server-side authorisation and
+audit logs.
+
+Important: rolling back application code does not automatically reverse
+a database migration. Database migration protection must be handled
+separately. No production update should go live without required checks
+and a recovery path.
+
+============================================================ 14.
+SECURITY, PRIVACY AND GOVERNANCE
+============================================================
+
+Security baseline: - Supabase Row Level Security. - Least-privilege
+permissions. - Server-only secrets. - Staff two-factor authentication. -
+Audit logs. - Upload scanning. - Rate limits. - Safe error messages. -
+Secret-leak detection. - Backup protection. - POPIA and privacy
+considerations. - Teen safety safeguards. - Documented retention and
+deletion policies.
+
+Payments: - Postpone payment features until the planned 100,000
+concurrent-user milestone is approached. - Validate payment provider
+terms, age eligibility and legal requirements. - Adult/guardian
+involvement is required for relevant financial and billing decisions
+while the Founder is a minor.
+
+============================================================ 15.
+ENVIRONMENT VARIABLES AND CONFIGURATION
+============================================================
+
+The following variables appeared in the external builder’s
+environment-variable screen:
+
+-   GOOGLE_CLIENT_ID
+-   GOOGLE_CLIENT_SECRET
+-   HOPPIC_ENVIRONMENT
+-   HOPPIC_APP_URL
+-   HOPPIC_FOUNDER_EMAIL
+-   HOPPIC_SESSION_SECRET
+-   HOPPIC_STORAGE_QUOTA_BYTES
+-   VITE_SUPABASE_URL
+-   VITE_SUPABASE_ANON_KEY
+-   SUPABASE_SERVICE_ROLE_KEY
+-   CLOUDFLARE_ACCOUNT_ID
+-   CLOUDFLARE_STREAM_API_TOKEN
+-   CLOUDFLARE_STREAM_CUSTOMER_CODE
+-   R2_ACCOUNT_ID
+-   R2_ACCESS_KEY_ID
+-   R2_SECRET_ACCESS_KEY
+-   R2_BUCKET_NAME
+-   R2_PUBLIC_BASE_URL
+-   EMAIL_PROVIDER_API_KEY
+-   EMAIL_FROM_ADDRESS
+
+Cloudinary variables planned if Cloudinary is used: -
+CLOUDINARY_CLOUD_NAME - CLOUDINARY_API_KEY - CLOUDINARY_API_SECRET -
+CLOUDINARY_UPLOAD_PRESET, only if required by the chosen upload design.
+
+Configuration rules: - Do not invent values. - Do not fill optional
+provider variables until that provider is selected. - Public client
+configuration and server-only secrets must be separated. - Supabase
+service-role keys, session secrets, Google client secrets, Cloudinary
+API secrets, R2 secret keys and email API keys must remain
+server-side. - VITE_SUPABASE_ANON_KEY is a client-side public key, but
+database access must still be protected by correct Row Level Security. -
+Never commit secrets to GitHub. - Do not paste secrets into ChatGPT
+conversations. - Confirm current provider billing, quotas and terms
+before enabling paid infrastructure.
+
+============================================================ 16. CURRENT
+KNOWN DEVELOPMENT STATUS
+============================================================
+
+This status is based on user-reported progress and must not be mistaken
+for independent verification.
+
+-   Product identity and direction: approved.
+-   Visual design direction: approved.
+-   Existing website: an external build exists.
+-   Demo mode removal: user reported that the builder removed it;
+    backend removal still needs verification.
+-   Registration: user reported that it appears to work; needs testing.
+-   Sign-in and verification: reported issue; needs fixing and testing.
+-   Environment secrets: configuration still pending.
+-   Supabase: selected as a core database/auth direction; configuration
+    and security need validation.
+-   Cloudinary: approved for images and videos; credentials and
+    implementation need configuration.
+-   Firebase Storage: proposed for original uploads/archives; billing
+    and implementation need validation.
+-   Cloudflare R2 and Stream: optional infrastructure; not configured.
+-   Storage Pool: approved architecture, not verified as implemented.
+-   Storage Optimisation, Storage Insights and quotas: approved
+    requirements, not verified as implemented.
+-   Automatic Asset Replacement and Cleanup: approved requirement, not
+    verified as implemented.
+-   Account deletion and message retention policies: approved
+    requirements, not verified as implemented.
+-   Reporting System and Report Triage Team: approved requirements, not
+    verified as implemented.
+-   Staff, Badges and Teams: approved requirements, not verified as
+    implemented.
+-   HopPic Shield: approved requirement, not verified as implemented.
+-   Full platform implementation: not verified.
+
+============================================================ 17.
+IMMEDIATE DEVELOPMENT PRIORITIES
+============================================================
+
+Recommended implementation order: 1. Stabilise the existing website
+without rebuilding working features. 2. Finish real authentication and
+email verification. 3. Configure necessary environment secrets safely.
+4. Establish database permissions and security. 5. Build the storage
+foundation and deletion system. 6. Build creator upload and management
+workflows. 7. Test video processing and playback on mobile. 8. Build
+reporting, triage and moderation foundations. 9. Test the creator-only
+beta. 10. Expand into the viewer beta and social features.
+
+Do not launch every feature at once. Prioritise a stable, secure
+creator-only beta.
+
+============================================================ 18.
+IMPLEMENTATION AND ACCEPTANCE RULES
+============================================================
+
+For every feature: - Distinguish approved, proposed, in development,
+implemented and tested. - Do not mark a feature complete based only on a
+UI mockup. - Test backend permissions and real data flows. - Test mobile
+layouts and performance. - Test failure cases, not only successful
+cases. - Preserve existing working functionality and data. - Document
+setup, environment variables, running, modifying and troubleshooting. -
+Keep secrets out of source control. - Avoid duplicate code and
+unnecessary dependencies. - Use clear, maintainable and documented
+code. - Provide a recovery path for production changes. - Never claim
+success without evidence from implementation and testing.
+
+FINAL PROJECT DIRECTION
+
+HopPic is intended to become a short-form video and social community
+platform with creator infrastructure, messaging, groups, a dedicated
+reporting and triage system, staff governance, privacy-conscious data
+retention, storage optimisation and deployment recovery.
+
+The next milestone is a stable, secure creator-only beta. The approved
+specification is the source of truth for development, but implementation
+must be verified feature by feature.

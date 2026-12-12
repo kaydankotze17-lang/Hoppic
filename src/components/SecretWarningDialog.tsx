@@ -19,16 +19,16 @@ export const SecretWarningDialog: React.FC<SecretWarningDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="secret-warning-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-amber-400/30 bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl">
+      <div className="w-full max-w-md rounded-xl border border-amber-500/40 bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="h-6 w-6 shrink-0 text-amber-400" />
+          <AlertTriangle className="h-6 w-6 shrink-0 text-[var(--hp-warn-text)]" />
           <div>
-            <h3 id="secret-warning-title" className="font-display text-base font-semibold">
+            <h3 id="secret-warning-title" className="text-base font-semibold">
               Secret Send Warning
             </h3>
             <p className="mt-1 text-sm text-[var(--hp-muted)] leading-relaxed">
@@ -37,11 +37,11 @@ export const SecretWarningDialog: React.FC<SecretWarningDialogProps> = ({
           </div>
         </div>
 
-        <ul className="mt-4 space-y-2 rounded-xl border border-white/10 bg-[var(--hp-bg)] p-3 text-xs">
+        <ul className="mt-4 space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs">
           {findings.map((f, idx) => (
             <li key={`${f.label}-${idx}`} className="flex items-center justify-between gap-2">
               <span className="text-[var(--hp-text)]">{f.label}</span>
-              <code className="font-mono-nums text-amber-300">{f.redactedPreview}</code>
+              <code className="font-mono-nums text-[var(--hp-warn-text)]">{f.redactedPreview}</code>
             </li>
           ))}
         </ul>
@@ -50,14 +50,14 @@ export const SecretWarningDialog: React.FC<SecretWarningDialogProps> = ({
           <button
             type="button"
             onClick={onSendAnyway}
-            className="min-h-[44px] rounded-xl border border-white/15 px-4 text-sm font-medium text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+            className="min-h-[44px] rounded-lg border border-[var(--hp-border-strong)] px-4 text-sm font-medium text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
           >
             Send Anyway
           </button>
           <button
             type="button"
             onClick={onEdit}
-            className="min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+            className="min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
           >
             Edit &amp; Remove Secret
           </button>

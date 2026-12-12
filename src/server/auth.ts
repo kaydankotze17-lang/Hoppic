@@ -2,23 +2,18 @@
  * @file src/server/auth.ts
  * @description Server-side authentication utilities: password hashing, signed
  * HTTP-only session cookies, TOTP 2FA verification, and request rate limiting.
- *
- * Beginner Note:
- * Never store plain passwords or sign cookies with guessable strings.
- * This module uses Node's built-in `crypto` library (`scrypt` + `HMAC-SHA256`).
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import { isHttpsRuntime } from './oauthHelpers';
 
 export const SESSION_COOKIE_NAME = 'hoppic_sid';
 
-// In development, if HOPPIC_SESSION_SECRET isn't configured, generate a random
-// per-boot secret so we never hardcode a fixed secret string in source code.
 const RUNTIME_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSessionSecret(): string {
-  const configured = process.env.HOPPIC_SESSION_SECRET;
+  const configured = process.env['HOPPIC_SESSION_SECRET'];
   if (configured && !configured.startsWith('REPLACE_WITH_')) {
     return configured;
   }
@@ -80,20 +75,26 @@ export function parseCookies(req: Request): Record<string, string> {
   return result;
 }
 
-export function setSessionCookie(res: Response, sessionId: string): void {
-  const signed = signSessionId(sessionId);
-  const isProd = process.env.HOPPIC_ENVIRONMENT === 'production';
-  res.cookie(SESSION_COOKIE_NAME, signed, {
+export function getSessionCookieOptions(req?: Request) {
+  const isHttps = isHttpsRuntime(req?.headers['x-forwarded-proto'], req?.secure);
+  return {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: isProd,
+    sameSite: (isHttps ? 'none' : 'lax') as 'none' | 'lax',
+    secure: isHttps,
     path: '/',
+  };
+}
+
+export function setSessionCookie(res: Response, sessionId: string, req?: Request): void {
+  const signed = signSessionId(sessionId);
+  res.cookie(SESSION_COOKIE_NAME, signed, {
+    ...getSessionCookieOptions(req),
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 }
 
-export function clearSessionCookie(res: Response): void {
-  res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+export function clearSessionCookie(res: Response, req?: Request): void {
+  res.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions(req));
 }
 
 // ============================================================================
@@ -165,7 +166,7 @@ export function verifyTotpCode(secretBase32: string, code: string): boolean {
 }
 
 // ============================================================================
-// SIMPLE SLIDING-WINDOW RATE LIMITER (Anti-Abuse / Network Shield)
+// SIMPLE SLIDING-WINDOW RATE LIMITER
 // ============================================================================
 const rateBuckets = new Map<string, number[]>();
 

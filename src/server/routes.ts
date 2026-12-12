@@ -1,11 +1,6 @@
 /**
  * @file src/server/routes.ts
- * @description Express API router for HopPic Flow.
- *
- * Beginner Note:
- * Every protected endpoint checks the user's signed HTTP-only cookie (`hoppic_sid`),
- * looks up their authoritative role on the server, and rejects unauthorized
- * actions with HTTP 401 or 403—never trusting roles sent from the browser.
+ * @description Express API router and Google OAuth 2.0 callback for HopPic.
  */
 
 import fs from 'node:fs';
@@ -17,13 +12,37 @@ import {
   calculateGroupLevel,
   canAccessGroupAgeCategory,
   canManageFounderPromos,
+  canPerformModerationEnforcement,
+  canReviewAppealDecision,
+  canRoleSetReportStatus,
   canTriageQueueItem,
+  evaluateOneTimeCodeStatus,
   isStaffOrFounder,
+  REPORT_STATUS_WORKFLOW,
   scanForSecrets,
   validateCommentAttachmentMime,
   validateUploadSignature,
 } from '../shared/security';
-import type { AgeCategory, PlatformRole, VideoRecord } from '../shared/types';
+import {
+  classifyUploadFailureReason,
+  computeAccountStorageInsights,
+  DEFAULT_ACCOUNT_QUOTA_BYTES,
+  findDuplicateAssetsForOwner,
+  isAssetStillReferenced,
+} from '../shared/storage';
+import type {
+  AgeCategory,
+  BadgeCategory,
+  CleanupJobRecord,
+  DeletionJobRecord,
+  MediaAssetRecord,
+  PlatformBadgeRecord,
+  PlatformRole,
+  ReportCategory,
+  ReportStatus,
+  TeamId,
+  VideoRecord,
+} from '../shared/types';
 import {
   checkRateLimit,
   clearSessionCookie,
@@ -36,6 +55,16 @@ import {
   verifySignedSessionCookie,
   verifyTotpCode,
 } from './auth';
+import { isEmailProviderConfigured, sendTransactionalCodeEmail } from './email';
+import {
+  consumeOAuthState,
+  createOAuthState,
+  getExpectedOrigin,
+  getRedirectUri,
+  isHttpsRuntime,
+  OAUTH_STATE_COOKIE_NAME,
+  renderOAuthCallbackHtml,
+} from './oauthHelpers';
 import {
   addAuditLog,
   getFounderConfiguredEmail,
@@ -60,6 +89,23 @@ const upload = multer({
   limits: { fileSize: 55 * 1024 * 1024 },
 });
 
+const OTP_TTL_MS = 15 * 60 * 1000;
+
+function sha256Hex(value: string | Uint8Array): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function isRequestOriginSafe(req: Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  if (origin === getExpectedOrigin()) return true;
+  const host = req.headers.host;
+  if (host && (origin === `http://${host}` || origin === `https://${host}`)) {
+    return true;
+  }
+  return false;
+}
+
 function attachSession(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
   const db = loadDb();
   req.db = db;
@@ -76,6 +122,14 @@ function attachSession(req: AuthenticatedRequest, _res: Response, next: NextFunc
         req.currentSessionId = session.id;
       }
     }
+  }
+  next();
+}
+
+function enforceOriginOnMutations(req: Request, res: Response, next: NextFunction): void {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !isRequestOriginSafe(req)) {
+    res.status(403).json({ error: 'Forbidden cross-origin request.' });
+    return;
   }
   next();
 }
@@ -107,6 +161,8 @@ function requireApprovedCreator(req: AuthenticatedRequest, res: Response, next: 
     req.currentUser.creatorStatus === 'approved' ||
     req.currentUser.role === 'approved_creator' ||
     req.currentUser.role === 'moderator' ||
+    req.currentUser.role === 'administrator' ||
+    req.currentUser.role === 'executive' ||
     req.currentUser.role === 'founder';
   if (!allowed) {
     res.status(403).json({
@@ -115,6 +171,68 @@ function requireApprovedCreator(req: AuthenticatedRequest, res: Response, next: 
     return;
   }
   next();
+}
+
+function maybeBootstrapFounder(db: StoredDatabase, user: StoredUser): boolean {
+  const founderEmail = getFounderConfiguredEmail();
+  if (
+    !db.founderBootstrapped &&
+    founderEmail &&
+    user.isVerifiedEmail &&
+    user.email.toLowerCase() === founderEmail
+  ) {
+    user.role = 'founder';
+    user.creatorStatus = 'approved';
+    if (!user.badges.some((b) => b.id === 'badge_founder_official')) {
+      user.badges.push({
+        id: 'badge_founder_official',
+        label: 'Founder',
+        category: 'staff',
+        description: 'Verified platform Founder assigned server-side.',
+        awardedAt: new Date().toISOString(),
+      });
+    }
+    db.founderBootstrapped = true;
+    addAuditLog(
+      db,
+      user.id,
+      user.username,
+      'FOUNDER_BOOTSTRAPPED',
+      'user',
+      user.id,
+      'Server-side founder bootstrap completed after verified authentication.',
+    );
+    return true;
+  }
+  return false;
+}
+
+function createUniqueUsername(db: StoredDatabase, email: string, displayName: string): string {
+  const baseRaw = (displayName || email.split('@')[0] || 'hoppic_user')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18);
+  const base = baseRaw.length >= 3 ? baseRaw : `user_${crypto.randomBytes(2).toString('hex')}`;
+  if (!db.users.some((u) => u.username.toLowerCase() === base)) {
+    return base;
+  }
+  for (let i = 0; i < 10; i += 1) {
+    const candidate = `${base.slice(0, 18)}_${crypto.randomBytes(2).toString('hex')}`;
+    if (!db.users.some((u) => u.username.toLowerCase() === candidate)) {
+      return candidate;
+    }
+  }
+  return `user_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+function isUserHiddenPublicly(user: StoredUser | undefined): boolean {
+  if (!user) return true;
+  if (user.deactivatedAt || user.deletionScheduledAt || user.accountState === 'suspended') {
+    return true;
+  }
+  return false;
 }
 
 function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser): VideoRecord {
@@ -133,8 +251,287 @@ function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser
   };
 }
 
+function executeCleanupJob(db: StoredDatabase, job: CleanupJobRecord): CleanupJobRecord {
+  job.attempts += 1;
+  job.updatedAt = new Date().toISOString();
+
+  const referenced = isAssetStillReferenced({
+    url: job.url,
+    activeVideos: db.videos,
+    activeUsers: db.users,
+    activeGroups: db.groups,
+  });
+  if (referenced) {
+    job.status = 'failed';
+    job.verifiedDeleted = false;
+    job.lastError = 'Blocked deletion: asset is still referenced by an active profile, video, or group.';
+    return job;
+  }
+
+  try {
+    if (job.provider === 'local_beta' && job.url.startsWith('/uploads/')) {
+      const diskPath = path.join(UPLOADS_DIR, path.basename(job.url));
+      if (fs.existsSync(diskPath)) {
+        fs.unlinkSync(diskPath);
+      }
+      if (fs.existsSync(diskPath)) {
+        job.status = 'failed';
+        job.verifiedDeleted = false;
+        job.lastError = 'File still exists on local disk after unlink verification.';
+        return job;
+      }
+    }
+    const asset = db.mediaAssets.find((a) => a.id === job.assetId);
+    if (asset) {
+      asset.status = 'deleted';
+    }
+    job.status = 'completed';
+    job.verifiedDeleted = true;
+    job.lastError = null;
+  } catch (err) {
+    job.status = 'failed';
+    job.verifiedDeleted = false;
+    job.lastError = err instanceof Error ? err.message : 'Cleanup execution failed.';
+  }
+  return job;
+}
+
+function queueAssetReplacementCleanup(
+  db: StoredDatabase,
+  ownerId: string,
+  oldUrl: string,
+  kind: MediaAssetRecord['kind'],
+  reason: CleanupJobRecord['reason'],
+): CleanupJobRecord | null {
+  if (!oldUrl) return null;
+  const existingAsset = db.mediaAssets.find((a) => a.url === oldUrl && a.status === 'active');
+  const assetId = existingAsset?.id || `ast_${crypto.randomBytes(6).toString('hex')}`;
+  if (existingAsset) {
+    existingAsset.status = 'replaced_pending_cleanup';
+  } else {
+    db.mediaAssets.push({
+      id: assetId,
+      ownerId,
+      category: kind === 'video' ? 'videos' : 'images',
+      kind,
+      url: oldUrl,
+      provider: oldUrl.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+      mimeType: kind === 'video' ? 'video/mp4' : 'image/jpeg',
+      sizeBytes: 0,
+      sha256: sha256Hex(oldUrl),
+      referenceKey: `${kind}:${ownerId}`,
+      status: 'replaced_pending_cleanup',
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  const now = new Date().toISOString();
+  const job: CleanupJobRecord = {
+    id: `cln_${crypto.randomBytes(6).toString('hex')}`,
+    assetId,
+    url: oldUrl,
+    provider: oldUrl.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+    reason,
+    status: 'pending',
+    attempts: 0,
+    lastError: null,
+    verifiedDeleted: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.cleanupJobs.unshift(job);
+  return executeCleanupJob(db, job);
+}
+
+/**
+ * Google OAuth 2.0 Callback Handler (mounted at /auth/callback and /auth/callback/).
+ */
+export async function handleGoogleOAuthCallback(req: Request, res: Response): Promise<void> {
+  const errorParam = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+  const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+  const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+  const cookies = parseCookies(req);
+  const stateNonce = cookies[OAUTH_STATE_COOKIE_NAME];
+
+  const isHttps = isHttpsRuntime(req.headers['x-forwarded-proto'], req.secure);
+  const stateCookieOptions = {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: (isHttps ? 'none' : 'lax') as 'none' | 'lax',
+    path: '/auth/callback',
+  };
+  res.clearCookie(OAUTH_STATE_COOKIE_NAME, stateCookieOptions);
+
+  if (errorParam || !code) {
+    res
+      .status(400)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, errorParam || 'Authorization code missing.'));
+    return;
+  }
+
+  const stateCheck = consumeOAuthState(state, stateNonce);
+  if (!stateCheck.ok) {
+    res
+      .status(400)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, 'Invalid or expired OAuth state. Please try again.'));
+    return;
+  }
+
+  const clientId = process.env['GOOGLE_CLIENT_ID'];
+  const clientSecret = process.env['GOOGLE_CLIENT_SECRET'];
+  if (!clientId || !clientSecret) {
+    res
+      .status(500)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, 'Google OAuth credentials are not configured on the server.'));
+    return;
+  }
+
+  try {
+    const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        code_verifier: stateCheck.codeVerifier,
+        redirect_uri: getRedirectUri('/auth/callback'),
+      }),
+    });
+
+    const tokenData = (await tokenResp.json()) as {
+      access_token?: string;
+      error?: string;
+      error_description?: string;
+    };
+    if (!tokenResp.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
+    }
+
+    const userInfoResp = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: {
+        Authorization: `Bearer ${tokenData.access_token}`,
+      },
+    });
+    const profile = (await userInfoResp.json()) as {
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      picture?: string;
+    };
+
+    if (!userInfoResp.ok || !profile.email || profile.email_verified !== true) {
+      throw new Error('Google account does not have a verified email address.');
+    }
+
+    const db = loadDb();
+    const normalizedEmail = profile.email.trim().toLowerCase();
+    let user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+
+    if (!user) {
+      if (db.config.disabledFeatures.registration) {
+        throw new Error('New registrations are temporarily paused during HopPic Shield maintenance.');
+      }
+      const displayName = (profile.name || normalizedEmail.split('@')[0] || 'HopPic User').trim().slice(0, 50);
+      const username = createUniqueUsername(db, normalizedEmail, displayName);
+      user = {
+        id: `usr_${crypto.randomBytes(8).toString('hex')}`,
+        email: normalizedEmail,
+        username,
+        displayName,
+        passwordHash: '',
+        authProvider: 'google',
+        googleSub: profile.sub || null,
+        isVerifiedEmail: true,
+        emailVerificationCodeHash: null,
+        emailVerificationExpiresAt: null,
+        emailVerificationAttempts: 0,
+        passwordResetCodeHash: null,
+        passwordResetExpiresAt: null,
+        passwordResetAttempts: 0,
+        role: 'standard',
+        triageBadge: null,
+        teams: [],
+        badges: [],
+        accountState: 'normal',
+        creatorStatus: 'none',
+        ageCategory: 'adult',
+        avatarUrl: typeof profile.picture === 'string' ? profile.picture : '',
+        bannerUrl: '',
+        bannerText: '',
+        bio: '',
+        profileTheme: 'charcoal',
+        profileFont: 'system',
+        twoFactorEnabled: false,
+        totpSecret: null,
+        dataSaverMode: false,
+        reducedMotion: false,
+        showInboxActivitySummary: true,
+        readReceiptsEnabled: true,
+        typingIndicatorsEnabled: true,
+        autoArchiveEnabled: false,
+        storageQuotaBytes: null,
+        blockedUserIds: [],
+        mutedUserIds: [],
+        recommendationHistoryCount: 0,
+        deletionScheduledAt: null,
+        deactivatedAt: null,
+        restrictionReason: null,
+        restrictionExpiresAt: null,
+        selfbotStrikes: 0,
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(user);
+      addAuditLog(db, user.id, user.username, 'GOOGLE_ACCOUNT_CREATED', 'user', user.id, 'Signed up via Google OAuth 2.0.');
+    } else {
+      user.isVerifiedEmail = true;
+      user.deactivatedAt = null;
+      if (!user.googleSub && profile.sub) user.googleSub = profile.sub;
+      if (!user.avatarUrl && typeof profile.picture === 'string') user.avatarUrl = profile.picture;
+    }
+
+    if (user.accountState === 'suspended') {
+      res
+        .status(403)
+        .type('html')
+        .send(renderOAuthCallbackHtml(false, 'This account is suspended.'));
+      return;
+    }
+
+    maybeBootstrapFounder(db, user);
+
+    const sid = `sid_${crypto.randomBytes(16).toString('hex')}`;
+    const now = new Date().toISOString();
+    db.sessions.push({
+      id: sid,
+      userId: user.id,
+      userAgent: `${String(req.headers['user-agent'] || 'Browser').slice(0, 80)} (Google Sign-In)`,
+      createdAt: now,
+      lastSeenAt: now,
+    });
+    saveDb(db);
+    setSessionCookie(res, sid, req);
+    res.type('html').send(renderOAuthCallbackHtml(true));
+  } catch (err) {
+    console.error('Google OAuth callback error:', err);
+    res
+      .status(500)
+      .type('html')
+      .send(renderOAuthCallbackHtml(false, err instanceof Error ? err.message : 'Google Sign-In failed.'));
+  }
+}
+
 export function createApiRouter(): express.Router {
   const router = express.Router();
+  router.use(enforceOriginOnMutations);
   router.use(attachSession);
 
   // ==========================================================================
@@ -144,8 +541,10 @@ export function createApiRouter(): express.Router {
     const db = req.db!;
     res.json({
       status: 'ok',
-      environment: process.env.HOPPIC_ENVIRONMENT || 'development',
+      environment: process.env['HOPPIC_ENVIRONMENT'] || 'development',
       founderBootstrapped: db.founderBootstrapped,
+      googleOAuthEnabled: Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']),
+      emailConfigured: isEmailProviderConfigured(),
       config: db.config,
     });
   });
@@ -160,53 +559,81 @@ export function createApiRouter(): express.Router {
   });
 
   // ==========================================================================
-  // AUTHENTICATION, FOUNDER SERVER BOOTSTRAP & 2FA
+  // GOOGLE OAUTH 2.0 URL & STATUS
+  // ==========================================================================
+  router.get('/auth/google/url', (req: Request, res: Response) => {
+    const clientId = process.env['GOOGLE_CLIENT_ID'];
+    const clientSecret = process.env['GOOGLE_CLIENT_SECRET'];
+    if (!clientId || !clientSecret) {
+      res.status(400).json({
+        configured: false,
+        error:
+          'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your environment secrets.',
+      });
+      return;
+    }
+
+    const { state, nonce, codeChallenge } = createOAuthState();
+    const isHttps = isHttpsRuntime(req.headers['x-forwarded-proto'], req.secure);
+    res.cookie(OAUTH_STATE_COOKIE_NAME, nonce, {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: (isHttps ? 'none' : 'lax') as 'none' | 'lax',
+      path: '/auth/callback',
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: getRedirectUri('/auth/callback'),
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    });
+
+    res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
+  });
+
+  // ==========================================================================
+  // AUTHENTICATION, HASHED EMAIL CODES, ACCOUNT RECOVERY & FOUNDER BOOTSTRAP
   // ==========================================================================
   router.get('/auth/me', (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
+    const googleOAuthEnabled = Boolean(process.env['GOOGLE_CLIENT_ID'] && process.env['GOOGLE_CLIENT_SECRET']);
+    const publicConfig = {
+      ...db.config,
+      deploymentHistory: [], // Deployment history stays staff/founder only
+    };
     if (!req.currentUser) {
       res.json({
         user: null,
         founderBootstrapped: db.founderBootstrapped,
-        isDevMode: (process.env.HOPPIC_ENVIRONMENT || 'development') !== 'production',
-        demoPersonas:
-          (process.env.HOPPIC_ENVIRONMENT || 'development') !== 'production'
-            ? db.users
-                .filter((u) => u.isDemoAccount)
-                .map((u) => ({
-                  id: u.id,
-                  username: u.username,
-                  displayName: u.displayName,
-                  role: u.role,
-                  creatorStatus: u.creatorStatus,
-                }))
-            : [],
+        googleOAuthEnabled,
+        emailConfigured: isEmailProviderConfigured(),
+        config: publicConfig,
       });
       return;
     }
     res.json({
       user: toPrivateAccount(db, req.currentUser),
       founderBootstrapped: db.founderBootstrapped,
-      isDevMode: (process.env.HOPPIC_ENVIRONMENT || 'development') !== 'production',
-      demoPersonas:
-        (process.env.HOPPIC_ENVIRONMENT || 'development') !== 'production'
-          ? db.users
-              .filter((u) => u.isDemoAccount)
-              .map((u) => ({
-                id: u.id,
-                username: u.username,
-                displayName: u.displayName,
-                role: u.role,
-                creatorStatus: u.creatorStatus,
-              }))
-          : [],
+      googleOAuthEnabled,
+      emailConfigured: isEmailProviderConfigured(),
+      config: publicConfig,
     });
   });
 
-  router.post('/auth/register', (req: AuthenticatedRequest, res: Response) => {
+  router.post('/auth/register', async (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
+    if (db.config.disabledFeatures.registration) {
+      res.status(503).json({ error: 'New registrations are temporarily paused by HopPic Shield.' });
+      return;
+    }
     const ip = req.ip || 'local';
-    if (!checkRateLimit(`reg:${ip}`, 20, 60_000)) {
+    if (!checkRateLimit(`reg:${ip}`, 12, 60_000)) {
       res.status(429).json({ error: 'Too many registration attempts. Please wait a minute.' });
       return;
     }
@@ -242,27 +669,37 @@ export function createApiRouter(): express.Router {
       return;
     }
 
-    const verificationCode = String(crypto.randomInt(100000, 999999));
+    const rawCode = String(crypto.randomInt(100000, 999999));
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+
     const newUser: StoredUser = {
       id: `usr_${crypto.randomBytes(8).toString('hex')}`,
       email,
       username,
       displayName,
       passwordHash: hashPassword(password),
+      authProvider: 'email',
+      googleSub: null,
       isVerifiedEmail: false,
-      emailVerificationToken: verificationCode,
+      emailVerificationCodeHash: sha256Hex(rawCode),
+      emailVerificationExpiresAt: expiresAt,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
       role: 'standard',
       triageBadge: null,
+      teams: [],
+      badges: [],
       accountState: 'normal',
       creatorStatus: 'none',
       ageCategory,
-      avatarUrl: '/src/assets/images/demo_forest_canopy_1797055147334.jpg',
-      bannerUrl: '/src/assets/images/hoppic_forest_banner_1797055147384.jpg',
+      avatarUrl: '',
+      bannerUrl: '',
       bannerText: '',
       bio: '',
-      profileTheme: 'forest',
-      profileFont: 'jakarta',
-      isDemoAccount: false,
+      profileTheme: 'charcoal',
+      profileFont: 'system',
       twoFactorEnabled: false,
       totpSecret: null,
       dataSaverMode: false,
@@ -270,6 +707,10 @@ export function createApiRouter(): express.Router {
       showInboxActivitySummary: true,
       readReceiptsEnabled: true,
       typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
       recommendationHistoryCount: 0,
       deletionScheduledAt: null,
       deactivatedAt: null,
@@ -283,16 +724,76 @@ export function createApiRouter(): express.Router {
     addAuditLog(db, newUser.id, newUser.username, 'ACCOUNT_REGISTERED', 'user', newUser.id, 'New account awaiting email verification.');
     saveDb(db);
 
-    const isDev = (process.env.HOPPIC_ENVIRONMENT || 'development') !== 'production';
-    res.status(201).json({
-      message: 'Account created. Verify your email code to activate.',
-      email: newUser.email,
-      devVerificationCode: isDev ? verificationCode : undefined,
+    const delivery = await sendTransactionalCodeEmail({
+      to: newUser.email,
+      subject: 'Verify your HopPic account',
+      heading: `Hi @${newUser.username}, welcome to HopPic.`,
+      code: rawCode,
+      expiresMinutes: 15,
+      purposeLine: 'Enter this single-use verification code to activate your account.',
     });
+
+    // CRITICAL SECURITY RULE: Never include raw verification codes in API responses or logs.
+    res.status(201).json({
+      message: delivery.delivered
+        ? `Account created. Verification email sent to ${newUser.email}.`
+        : `Account created, but verification email could not be sent yet: ${delivery.error}`,
+      email: newUser.email,
+      delivered: delivery.delivered,
+      emailConfigured: delivery.configured,
+    });
+  });
+
+  router.post('/auth/resend-verification', async (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const ip = req.ip || 'local';
+    if (!checkRateLimit(`resend:${ip}:${email}`, 5, 15 * 60_000)) {
+      res.status(429).json({ error: 'Too many resend requests. Wait 15 minutes before requesting another code.' });
+      return;
+    }
+
+    const user = db.users.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      res.json({ message: 'If an unverified account exists for that email, a new code has been sent.' });
+      return;
+    }
+    if (user.isVerifiedEmail) {
+      res.status(400).json({ error: 'This email is already verified. You can sign in.' });
+      return;
+    }
+
+    const rawCode = String(crypto.randomInt(100000, 999999));
+    user.emailVerificationCodeHash = sha256Hex(rawCode);
+    user.emailVerificationExpiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+    user.emailVerificationAttempts = 0;
+    saveDb(db);
+
+    const delivery = await sendTransactionalCodeEmail({
+      to: user.email,
+      subject: 'Your new HopPic verification code',
+      heading: `Hi @${user.username},`,
+      code: rawCode,
+      expiresMinutes: 15,
+      purposeLine: 'Use this new single-use verification code to activate your account.',
+    });
+
+    if (!delivery.delivered) {
+      res.status(503).json({ error: delivery.error || 'Email delivery failed.' });
+      return;
+    }
+
+    res.json({ message: `A fresh verification code was sent to ${user.email}.` });
   });
 
   router.post('/auth/verify-email', (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
+    const ip = req.ip || 'local';
+    if (!checkRateLimit(`verify:${ip}`, 15, 15 * 60_000)) {
+      res.status(429).json({ error: 'Too many verification attempts. Wait 15 minutes.' });
+      return;
+    }
+
     const email = String(req.body?.email || '').trim().toLowerCase();
     const code = String(req.body?.code || '').trim();
 
@@ -305,36 +806,39 @@ export function createApiRouter(): express.Router {
       res.json({ message: 'Email is already verified.' });
       return;
     }
-    if (!user.emailVerificationToken || user.emailVerificationToken !== code) {
-      res.status(400).json({ error: 'Invalid verification code.' });
+
+    const check = evaluateOneTimeCodeStatus({
+      storedHash: user.emailVerificationCodeHash,
+      providedHash: sha256Hex(code),
+      expiresAt: user.emailVerificationExpiresAt,
+      attempts: user.emailVerificationAttempts,
+    });
+
+    if (!check.ok) {
+      if (check.reason === 'mismatch') {
+        user.emailVerificationAttempts += 1;
+        if (user.emailVerificationAttempts >= 5) {
+          user.emailVerificationCodeHash = null;
+          user.emailVerificationExpiresAt = null;
+        }
+        saveDb(db);
+      }
+      const errMap: Record<NonNullable<typeof check.reason>, string> = {
+        missing: 'No active verification code. Request a new code.',
+        expired: 'Verification code expired. Click Resend Code for a fresh one.',
+        too_many_attempts: 'Too many incorrect attempts. Request a fresh verification code.',
+        mismatch: 'Invalid verification code.',
+      };
+      res.status(400).json({ error: errMap[check.reason || 'mismatch'] });
       return;
     }
 
     user.isVerifiedEmail = true;
-    user.emailVerificationToken = null;
+    user.emailVerificationCodeHash = null;
+    user.emailVerificationExpiresAt = null;
+    user.emailVerificationAttempts = 0;
+    const becameFounder = maybeBootstrapFounder(db, user);
 
-    // SERVER-SIDE FOUNDER BOOTSTRAP (Spec Section 1):
-    // Compares verified email strictly on the server against HOPPIC_FOUNDER_EMAIL.
-    // Assigns immutable Founder role once if not yet bootstrapped.
-    let becameFounder = false;
-    const founderEmail = getFounderConfiguredEmail();
-    if (!db.founderBootstrapped && founderEmail && user.email.toLowerCase() === founderEmail) {
-      user.role = 'founder';
-      user.creatorStatus = 'approved';
-      db.founderBootstrapped = true;
-      becameFounder = true;
-      addAuditLog(
-        db,
-        user.id,
-        user.username,
-        'FOUNDER_BOOTSTRAPPED',
-        'user',
-        user.id,
-        'Server-side founder bootstrap completed after verified email authentication.',
-      );
-    }
-
-    // Create authenticated session immediately after verification
     const sid = `sid_${crypto.randomBytes(16).toString('hex')}`;
     const now = new Date().toISOString();
     db.sessions.push({
@@ -345,7 +849,7 @@ export function createApiRouter(): express.Router {
       lastSeenAt: now,
     });
     saveDb(db);
-    setSessionCookie(res, sid);
+    setSessionCookie(res, sid, req);
 
     res.json({
       message: becameFounder
@@ -354,6 +858,111 @@ export function createApiRouter(): express.Router {
       becameFounder,
       user: toPrivateAccount(db, user),
     });
+  });
+
+  router.post('/auth/forgot-password', async (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const ip = req.ip || 'local';
+    if (!checkRateLimit(`forgot:${ip}`, 8, 15 * 60_000)) {
+      res.status(429).json({ error: 'Too many recovery requests. Please wait 15 minutes.' });
+      return;
+    }
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ error: 'Please enter a valid account email address.' });
+      return;
+    }
+
+    const user = db.users.find((u) => u.email.toLowerCase() === email && Boolean(u.passwordHash));
+    if (user && user.accountState !== 'suspended') {
+      const rawCode = String(crypto.randomInt(100000, 999999));
+      user.passwordResetCodeHash = sha256Hex(rawCode);
+      user.passwordResetExpiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+      user.passwordResetAttempts = 0;
+      addAuditLog(db, user.id, user.username, 'PASSWORD_RECOVERY_REQUESTED', 'user', user.id, 'Issued time-limited password recovery code.');
+      saveDb(db);
+
+      const delivery = await sendTransactionalCodeEmail({
+        to: user.email,
+        subject: 'HopPic account recovery code',
+        heading: `Password recovery for @${user.username}`,
+        code: rawCode,
+        expiresMinutes: 15,
+        purposeLine: 'Enter this single-use code to reset your HopPic password.',
+      });
+      if (!delivery.delivered && !delivery.configured) {
+        res.status(503).json({ error: delivery.error });
+        return;
+      }
+    }
+
+    res.json({
+      message:
+        'If a password-enabled account matches that email, a single-use recovery code (valid 15 minutes) has been sent.',
+    });
+  });
+
+  router.post('/auth/reset-password', (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const ip = req.ip || 'local';
+    if (!checkRateLimit(`reset:${ip}`, 10, 15 * 60_000)) {
+      res.status(429).json({ error: 'Too many reset attempts. Please wait 15 minutes.' });
+      return;
+    }
+
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (newPassword.length < 8) {
+      res.status(400).json({ error: 'New password must be at least 8 characters.' });
+      return;
+    }
+
+    const user = db.users.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      res.status(400).json({ error: 'Invalid or expired recovery code.' });
+      return;
+    }
+
+    const check = evaluateOneTimeCodeStatus({
+      storedHash: user.passwordResetCodeHash,
+      providedHash: sha256Hex(code),
+      expiresAt: user.passwordResetExpiresAt,
+      attempts: user.passwordResetAttempts,
+    });
+
+    if (!check.ok) {
+      if (check.reason === 'mismatch') {
+        user.passwordResetAttempts += 1;
+        if (user.passwordResetAttempts >= 5) {
+          user.passwordResetCodeHash = null;
+          user.passwordResetExpiresAt = null;
+        }
+        saveDb(db);
+      }
+      res.status(400).json({
+        error:
+          check.reason === 'expired'
+            ? 'Recovery code expired. Request a new one.'
+            : check.reason === 'too_many_attempts'
+            ? 'Too many incorrect attempts. Request a new recovery code.'
+            : 'Invalid recovery code.',
+      });
+      return;
+    }
+
+    user.passwordHash = hashPassword(newPassword);
+    user.passwordResetCodeHash = null;
+    user.passwordResetExpiresAt = null;
+    user.passwordResetAttempts = 0;
+    user.isVerifiedEmail = true;
+    // Revoke all existing sessions on password reset
+    db.sessions = db.sessions.filter((s) => s.userId !== user.id);
+    addAuditLog(db, user.id, user.username, 'PASSWORD_RESET_COMPLETED', 'user', user.id, 'Password updated and all prior sessions revoked.');
+    saveDb(db);
+
+    res.json({ message: 'Password updated successfully. Sign in with your new password.' });
   });
 
   router.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
@@ -371,8 +980,13 @@ export function createApiRouter(): express.Router {
     const user = db.users.find(
       (u) => u.email.toLowerCase() === identifier || u.username.toLowerCase() === identifier,
     );
-    if (!user || !verifyPassword(password, user.passwordHash)) {
-      res.status(401).json({ error: 'Invalid credentials.' });
+    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({
+        error:
+          user && !user.passwordHash
+            ? 'This account uses Google Sign-In. Click Continue with Google.'
+            : 'Invalid credentials.',
+      });
       return;
     }
     if (!user.isVerifiedEmail) {
@@ -409,35 +1023,8 @@ export function createApiRouter(): express.Router {
     });
     user.deactivatedAt = null;
     saveDb(db);
-    setSessionCookie(res, sid);
+    setSessionCookie(res, sid, req);
 
-    res.json({ user: toPrivateAccount(db, user) });
-  });
-
-  // Development-only demo persona switcher (never grants Founder; demo accounts only)
-  router.post('/auth/demo-signin', (req: AuthenticatedRequest, res: Response) => {
-    if ((process.env.HOPPIC_ENVIRONMENT || 'development') === 'production') {
-      res.status(403).json({ error: 'Demo quick sign-in is disabled in production.' });
-      return;
-    }
-    const db = req.db!;
-    const userId = String(req.body?.userId || '');
-    const user = db.users.find((u) => u.id === userId && u.isDemoAccount && u.role !== 'founder');
-    if (!user) {
-      res.status(404).json({ error: 'Demo persona not found.' });
-      return;
-    }
-    const sid = `sid_${crypto.randomBytes(16).toString('hex')}`;
-    const now = new Date().toISOString();
-    db.sessions.push({
-      id: sid,
-      userId: user.id,
-      userAgent: `${String(req.headers['user-agent'] || 'Browser').slice(0, 80)} (Demo Session)`,
-      createdAt: now,
-      lastSeenAt: now,
-    });
-    saveDb(db);
-    setSessionCookie(res, sid);
     res.json({ user: toPrivateAccount(db, user) });
   });
 
@@ -447,7 +1034,7 @@ export function createApiRouter(): express.Router {
       db.sessions = db.sessions.filter((s) => s.id !== req.currentSessionId);
       saveDb(db);
     }
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     res.json({ ok: true });
   });
 
@@ -470,7 +1057,7 @@ export function createApiRouter(): express.Router {
     db.sessions = db.sessions.filter((s) => s.userId !== req.currentUser!.id);
     addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'LOGOUT_ALL_DEVICES', 'user', req.currentUser!.id, 'Revoked all active sessions.');
     saveDb(db);
-    clearSessionCookie(res);
+    clearSessionCookie(res, req);
     res.json({ ok: true });
   });
 
@@ -507,9 +1094,11 @@ export function createApiRouter(): express.Router {
       videos: db.videos.filter((v) => v.creatorId === user.id),
       comments: db.comments.filter((c) => c.authorId === user.id),
       reportsSubmitted: db.reports.filter((r) => r.reporterId === user.id),
+      storageAssets: db.mediaAssets.filter((a) => a.ownerId === user.id),
     });
   });
 
+  // Account Deletion Lifecycle (Section 5 & 6)
   router.post('/auth/delete-account', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const user = req.currentUser!;
@@ -518,33 +1107,156 @@ export function createApiRouter(): express.Router {
       user.deactivatedAt = new Date().toISOString();
       addAuditLog(db, user.id, user.username, 'ACCOUNT_DEACTIVATED', 'user', user.id, 'Account temporarily deactivated by owner.');
       saveDb(db);
-      res.json({ user: toPrivateAccount(db, user), message: 'Profile temporarily deactivated.' });
+      res.json({ user: toPrivateAccount(db, user), message: 'Profile temporarily deactivated and hidden from discovery.' });
       return;
     }
+
+    const now = new Date().toISOString();
     const scheduled = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
     user.deletionScheduledAt = scheduled;
-    addAuditLog(db, user.id, user.username, 'ACCOUNT_DELETION_SCHEDULED', 'user', user.id, 'Scheduled account deletion with provisional 14-day recovery window.');
+
+    const ownerAssets = db.mediaAssets.filter((a) => a.ownerId === user.id && a.status !== 'deleted');
+    const deletionJob: DeletionJobRecord = {
+      id: `del_${crypto.randomBytes(6).toString('hex')}`,
+      userId: user.id,
+      usernameSnapshot: user.username,
+      scheduledFor: scheduled,
+      status: 'scheduled',
+      manifestAssets: ownerAssets.map((a) => ({
+        assetId: a.id,
+        url: a.url,
+        provider: a.provider,
+        deleted: false,
+      })),
+      sessionsRevoked: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.deletionJobs.unshift(deletionJob);
+
+    // Immediately revoke all credentials/sessions and hide profile & videos publicly
+    db.sessions = db.sessions.filter((s) => s.userId !== user.id);
+    addAuditLog(
+      db,
+      user.id,
+      user.username,
+      'ACCOUNT_DELETION_SCHEDULED',
+      'user',
+      user.id,
+      `Scheduled account deletion (14d recovery window), hid profile/videos, revoked sessions, and recorded ${ownerAssets.length} manifest assets.`,
+    );
     saveDb(db);
+    clearSessionCookie(res, req);
     res.json({
-      user: toPrivateAccount(db, user),
-      message: 'Account deletion scheduled (14-day provisional recovery window).',
+      user: null,
+      deletionJob,
+      message:
+        'Account deletion scheduled (14-day recovery window). Profile & videos are hidden immediately and all sessions were revoked.',
     });
   });
 
+  router.post('/auth/cancel-deletion', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    user.deletionScheduledAt = null;
+    for (const job of db.deletionJobs) {
+      if (job.userId === user.id && job.status === 'scheduled') {
+        job.status = 'cancelled';
+        job.updatedAt = new Date().toISOString();
+      }
+    }
+    addAuditLog(db, user.id, user.username, 'ACCOUNT_DELETION_CANCELLED', 'user', user.id, 'Owner cancelled scheduled deletion within recovery period.');
+    saveDb(db);
+    res.json({
+      user: toPrivateAccount(db, user),
+      message: 'Scheduled deletion cancelled. Your profile and videos are restored.',
+    });
+  });
+
+  router.post('/admin/deletion-jobs/:id/execute', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const actor = req.currentUser!;
+    if (!canPerformModerationEnforcement(actor.role)) {
+      res.status(403).json({ error: 'Authorised Moderator or Founder required to execute final deletion.' });
+      return;
+    }
+    const job = db.deletionJobs.find((j) => j.id === req.params.id);
+    if (!job || job.status === 'cancelled') {
+      res.status(404).json({ error: 'Active deletion job not found.' });
+      return;
+    }
+
+    job.status = 'processing';
+    job.updatedAt = new Date().toISOString();
+
+    const user = db.users.find((u) => u.id === job.userId);
+    // Remove videos & owned media assets from active store so reference checks pass cleanly
+    db.videos = db.videos.filter((v) => v.creatorId !== job.userId);
+    if (user) {
+      user.avatarUrl = '';
+      user.bannerUrl = '';
+      user.bannerText = '';
+      user.bio = '';
+      user.displayName = 'Deleted account';
+      user.deactivatedAt = new Date().toISOString();
+    }
+
+    let allVerifiedDeleted = true;
+    for (const entry of job.manifestAssets) {
+      if (entry.deleted) continue;
+      const cleanup = queueAssetReplacementCleanup(db, job.userId, entry.url, 'video', 'account_deletion');
+      if (cleanup?.verifiedDeleted) {
+        entry.deleted = true;
+      } else {
+        allVerifiedDeleted = false;
+      }
+    }
+
+    // Retained DMs remain for continuity ONLY with neutral identity ("Deleted account")
+    for (const m of db.messages) {
+      if (m.senderId === job.userId) {
+        m.senderName = 'Deleted account';
+        m.senderUsername = 'deleted_account';
+        m.senderDeletedAccount = true;
+      }
+    }
+    db.sessions = db.sessions.filter((s) => s.userId !== job.userId);
+
+    if (allVerifiedDeleted) {
+      job.status = 'completed';
+    }
+    job.updatedAt = new Date().toISOString();
+    addAuditLog(
+      db,
+      actor.id,
+      actor.username,
+      'ACCOUNT_DELETION_EXECUTED',
+      'deletion_job',
+      job.id,
+      `Final deletion manifest processed (verifiedComplete=${allVerifiedDeleted}). Retained messages anonymized to "Deleted account".`,
+    );
+    saveDb(db);
+    res.json({ job });
+  });
+
   // ==========================================================================
-  // PROFILE & CREATOR THEME STUDIO
+  // PROFILE, APPEARANCE, REPLACEABLE ASSETS, BLOCK & MUTE
   // ==========================================================================
   router.get('/users/:id/profile', (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const target = db.users.find((u) => u.id === req.params.id || u.username === req.params.id);
-    if (!target || target.deactivatedAt) {
-      res.status(404).json({ error: 'Profile not found.' });
-      return;
+    if (!target || isUserHiddenPublicly(target)) {
+      // Allow owner to view own pending-deletion profile if somehow authenticated
+      if (!target || req.currentUser?.id !== target.id || target.accountState === 'suspended') {
+        res.status(404).json({ error: 'Profile not found.' });
+        return;
+      }
     }
     const videos = db.videos
       .filter((v) => {
         if (v.creatorId !== target.id) return false;
         if (req.currentUser?.id === target.id) return true;
+        if (v.isArchived) return false;
         return v.processingStatus === 'ready' && (v.visibility === 'public' || v.visibility === 'creator_beta');
       })
       .map((v) => enrichVideo(db, v, req.currentUser));
@@ -570,8 +1282,6 @@ export function createApiRouter(): express.Router {
   router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const user = req.currentUser!;
-    // SECURITY: Whitelist only safe cosmetic and preference fields.
-    // role, creatorStatus, accountState, and email are NEVER mutable here.
     const {
       displayName,
       bio,
@@ -583,6 +1293,7 @@ export function createApiRouter(): express.Router {
       showInboxActivitySummary,
       readReceiptsEnabled,
       typingIndicatorsEnabled,
+      autoArchiveEnabled,
     } = req.body || {};
 
     if (typeof displayName === 'string' && displayName.trim().length >= 1 && displayName.trim().length <= 50) {
@@ -594,10 +1305,10 @@ export function createApiRouter(): express.Router {
     if (typeof bannerText === 'string' && bannerText.length <= 60) {
       user.bannerText = bannerText.trim();
     }
-    if (['forest', 'midnight', 'ember', 'nightlife'].includes(profileTheme)) {
+    if (['charcoal', 'white', 'forest'].includes(profileTheme)) {
       user.profileTheme = profileTheme;
     }
-    if (['jakarta', 'outfit', 'bricolage'].includes(profileFont)) {
+    if (['system', 'dm_sans'].includes(profileFont)) {
       user.profileFont = profileFont;
     }
     if (typeof dataSaverMode === 'boolean') user.dataSaverMode = dataSaverMode;
@@ -605,9 +1316,93 @@ export function createApiRouter(): express.Router {
     if (typeof showInboxActivitySummary === 'boolean') user.showInboxActivitySummary = showInboxActivitySummary;
     if (typeof readReceiptsEnabled === 'boolean') user.readReceiptsEnabled = readReceiptsEnabled;
     if (typeof typingIndicatorsEnabled === 'boolean') user.typingIndicatorsEnabled = typingIndicatorsEnabled;
+    if (typeof autoArchiveEnabled === 'boolean') user.autoArchiveEnabled = autoArchiveEnabled;
 
     saveDb(db);
     res.json({ user: toPrivateAccount(db, user) });
+  });
+
+  /**
+   * Automatic Asset Replacement and Cleanup (Section 4):
+   * Saves the replacement URL successfully FIRST before queuing old assets for cleanup.
+   */
+  router.post('/profile/assets', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const nextAvatarRaw = typeof req.body?.avatarUrl === 'string' ? req.body.avatarUrl.trim() : undefined;
+    const nextBannerRaw = typeof req.body?.bannerUrl === 'string' ? req.body.bannerUrl.trim() : undefined;
+
+    const validateAssetUrl = (u: string): boolean => {
+      if (!u) return true;
+      return u.startsWith('https://') || u.startsWith('/uploads/');
+    };
+
+    if (nextAvatarRaw !== undefined && !validateAssetUrl(nextAvatarRaw)) {
+      res.status(400).json({ error: 'Avatar URL must be a valid https:// URL or uploaded asset path.' });
+      return;
+    }
+    if (nextBannerRaw !== undefined && !validateAssetUrl(nextBannerRaw)) {
+      res.status(400).json({ error: 'Banner URL must be a valid https:// URL or uploaded asset path.' });
+      return;
+    }
+
+    const cleanupResults: CleanupJobRecord[] = [];
+    const now = new Date().toISOString();
+
+    if (nextAvatarRaw !== undefined && nextAvatarRaw !== user.avatarUrl) {
+      const oldAvatar = user.avatarUrl;
+      // 1. Save replacement successfully FIRST
+      user.avatarUrl = nextAvatarRaw;
+      if (nextAvatarRaw) {
+        db.mediaAssets.push({
+          id: `ast_${crypto.randomBytes(6).toString('hex')}`,
+          ownerId: user.id,
+          category: 'images',
+          kind: 'avatar',
+          url: nextAvatarRaw,
+          provider: nextAvatarRaw.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+          mimeType: 'image/jpeg',
+          sizeBytes: 0,
+          sha256: sha256Hex(nextAvatarRaw),
+          referenceKey: `avatar:${user.id}`,
+          status: 'active',
+          createdAt: now,
+        });
+      }
+      // 2. Queue obsolete asset for safe cleanup
+      if (oldAvatar) {
+        const job = queueAssetReplacementCleanup(db, user.id, oldAvatar, 'avatar', 'asset_replaced');
+        if (job) cleanupResults.push(job);
+      }
+    }
+
+    if (nextBannerRaw !== undefined && nextBannerRaw !== user.bannerUrl) {
+      const oldBanner = user.bannerUrl;
+      user.bannerUrl = nextBannerRaw;
+      if (nextBannerRaw) {
+        db.mediaAssets.push({
+          id: `ast_${crypto.randomBytes(6).toString('hex')}`,
+          ownerId: user.id,
+          category: 'images',
+          kind: 'banner',
+          url: nextBannerRaw,
+          provider: nextBannerRaw.startsWith('/uploads/') ? 'local_beta' : 'cloudflare_r2',
+          mimeType: 'image/jpeg',
+          sizeBytes: 0,
+          sha256: sha256Hex(nextBannerRaw),
+          referenceKey: `banner:${user.id}`,
+          status: 'active',
+          createdAt: now,
+        });
+      }
+      if (oldBanner) {
+        const job = queueAssetReplacementCleanup(db, user.id, oldBanner, 'banner', 'asset_replaced');
+        if (job) cleanupResults.push(job);
+      }
+    }
+
+    saveDb(db);
+    res.json({ user: toPrivateAccount(db, user), cleanupJobs: cleanupResults });
   });
 
   router.post('/profile/clear-recommendations', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -638,9 +1433,54 @@ export function createApiRouter(): express.Router {
     res.json({ following });
   });
 
+  router.post('/users/:id/block', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const targetId = String(req.params.id);
+    if (targetId === user.id) {
+      res.status(400).json({ error: 'Cannot block your own account.' });
+      return;
+    }
+    const idx = user.blockedUserIds.indexOf(targetId);
+    if (idx >= 0) {
+      user.blockedUserIds.splice(idx, 1);
+    } else {
+      user.blockedUserIds.push(targetId);
+    }
+    saveDb(db);
+    res.json({ blocked: idx === -1, user: toPrivateAccount(db, user) });
+  });
+
+  router.post('/users/:id/mute', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const targetId = String(req.params.id);
+    const idx = user.mutedUserIds.indexOf(targetId);
+    if (idx >= 0) {
+      user.mutedUserIds.splice(idx, 1);
+    } else {
+      user.mutedUserIds.push(targetId);
+    }
+    saveDb(db);
+    res.json({ muted: idx === -1, user: toPrivateAccount(db, user) });
+  });
+
   // ==========================================================================
-  // CREATOR BETA APPLICATION GATE
+  // STORAGE POOL INSIGHTS & CREATOR BETA GATE
   // ==========================================================================
+  router.get('/storage/summary', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const insights = computeAccountStorageInsights({
+      ownerId: user.id,
+      customQuotaBytes: user.storageQuotaBytes,
+      defaultQuotaBytes: DEFAULT_ACCOUNT_QUOTA_BYTES,
+      assets: db.mediaAssets,
+      videos: db.videos,
+    });
+    res.json({ insights });
+  });
+
   router.post('/creator/apply', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const user = req.currentUser!;
@@ -681,7 +1521,7 @@ export function createApiRouter(): express.Router {
   });
 
   // ==========================================================================
-  // VIDEO FEED, UPLOAD GUARD, SIMPLE EDITOR METADATA & INTERACTIONS
+  // VIDEO FEED, UPLOAD GUARD, QUOTA ENFORCEMENT, ARCHIVAL & INTERACTIONS
   // ==========================================================================
   router.get('/feed', (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
@@ -689,7 +1529,20 @@ export function createApiRouter(): express.Router {
     const search = String(req.query.q || '').trim().toLowerCase();
     const viewer = req.currentUser;
 
-    let items = db.videos.filter((v) => v.processingStatus === 'ready');
+    const blockedAndMuted = new Set([
+      ...(viewer?.blockedUserIds || []),
+      ...(viewer?.mutedUserIds || []),
+    ]);
+
+    let items = db.videos.filter((v) => {
+      if (v.processingStatus !== 'ready') return false;
+      if (v.isArchived) return false;
+      const creator = db.users.find((u) => u.id === v.creatorId);
+      if (isUserHiddenPublicly(creator)) return false;
+      if (blockedAndMuted.has(v.creatorId)) return false;
+      return true;
+    });
+
     items = items.filter((v) => {
       if (v.visibility === 'draft' || v.visibility === 'unlisted') {
         return viewer?.id === v.creatorId;
@@ -734,6 +1587,10 @@ export function createApiRouter(): express.Router {
     (req: AuthenticatedRequest, res: Response) => {
       const db = req.db!;
       const user = req.currentUser!;
+      if (db.config.disabledFeatures.uploads) {
+        res.status(503).json({ error: 'Video uploads are temporarily paused by HopPic Shield maintenance.' });
+        return;
+      }
       if (!checkRateLimit(`upload:${user.id}`, 12, 60_000)) {
         res.status(429).json({ error: 'Upload rate limit reached. Please wait a minute.' });
         return;
@@ -750,23 +1607,54 @@ export function createApiRouter(): express.Router {
         'video',
         maxFileSize,
       );
+
+      const accountInsights = computeAccountStorageInsights({
+        ownerId: user.id,
+        customQuotaBytes: user.storageQuotaBytes,
+        defaultQuotaBytes: DEFAULT_ACCOUNT_QUOTA_BYTES,
+        assets: db.mediaAssets,
+        videos: db.videos,
+      });
+
       if (!guard.ok) {
-        addAuditLog(
-          db,
-          user.id,
-          user.username,
-          'UPLOAD_GUARD_BLOCKED',
-          'upload',
-          req.file.originalname,
-          guard.reason || 'Blocked invalid file upload.',
-        );
+        const failureReason = classifyUploadFailureReason({
+          fileSizeBytes: req.file.size,
+          maxFileBytes: maxFileSize,
+          accountUsedBytes: accountInsights.usedBytes,
+          accountQuotaBytes: accountInsights.accountQuotaBytes,
+          serverUsedBytes: db.config.storageUsedBytes,
+          serverQuotaBytes: db.config.storageQuotaBytes,
+          guardReason: guard.reason,
+        });
+        addAuditLog(db, user.id, user.username, 'UPLOAD_GUARD_BLOCKED', 'upload', req.file.originalname, failureReason);
         saveDb(db);
-        res.status(400).json({ error: guard.reason || 'Upload rejected by Upload Guard.' });
+        res.status(400).json({ error: failureReason });
+        return;
+      }
+
+      if (accountInsights.usedBytes + req.file.size > accountInsights.accountQuotaBytes) {
+        const reason = classifyUploadFailureReason({
+          fileSizeBytes: req.file.size,
+          maxFileBytes: maxFileSize,
+          accountUsedBytes: accountInsights.usedBytes,
+          accountQuotaBytes: accountInsights.accountQuotaBytes,
+          serverUsedBytes: db.config.storageUsedBytes,
+          serverQuotaBytes: db.config.storageQuotaBytes,
+        });
+        res.status(507).json({ error: reason });
         return;
       }
 
       if (db.config.storageUsedBytes + req.file.size > db.config.storageQuotaBytes) {
-        res.status(507).json({ error: 'Configured server storage quota reached. Remove old clips or raise quota.' });
+        const reason = classifyUploadFailureReason({
+          fileSizeBytes: req.file.size,
+          maxFileBytes: maxFileSize,
+          accountUsedBytes: accountInsights.usedBytes,
+          accountQuotaBytes: accountInsights.accountQuotaBytes,
+          serverUsedBytes: db.config.storageUsedBytes,
+          serverQuotaBytes: db.config.storageQuotaBytes,
+        });
+        res.status(507).json({ error: reason });
         return;
       }
 
@@ -782,7 +1670,7 @@ export function createApiRouter(): express.Router {
         .slice(0, 8);
       const visibility = ['public', 'creator_beta', 'unlisted', 'draft'].includes(req.body?.visibility)
         ? req.body.visibility
-        : 'creator_beta';
+        : 'public';
       const trimStartSec = Math.max(0, Number(req.body?.trimStartSec) || 0);
       const trimEndSec = Math.max(trimStartSec + 1, Number(req.body?.trimEndSec) || 15);
       const durationSec = Math.max(1, Number(req.body?.durationSec) || trimEndSec);
@@ -792,26 +1680,34 @@ export function createApiRouter(): express.Router {
         return;
       }
 
+      const contentHash = sha256Hex(req.file.buffer);
+      const duplicates = findDuplicateAssetsForOwner(db.mediaAssets, user.id, contentHash);
+
       const ext = guard.detectedType === 'webm' ? 'webm' : 'mp4';
       const filename = `hoppic_${Date.now()}_${crypto.randomBytes(5).toString('hex')}.${ext}`;
       const diskPath = path.join(UPLOADS_DIR, filename);
       fs.writeFileSync(diskPath, req.file.buffer);
 
+      const videoUrl = `/uploads/${filename}`;
+      const videoId = `vid_${crypto.randomBytes(8).toString('hex')}`;
+      const now = new Date().toISOString();
+
       const newVideo: VideoRecord = {
-        id: `vid_${crypto.randomBytes(8).toString('hex')}`,
+        id: videoId,
         creatorId: user.id,
         creatorUsername: user.username,
         creatorDisplayName: user.displayName,
-        creatorAvatarUrl: user.avatarUrl,
+        creatorAvatarUrl: user.avatarUrl || '',
         title,
         caption,
         hashtags,
         soundTitle,
         soundPermittedReuse: req.body?.soundPermittedReuse !== 'false',
-        videoUrl: `/uploads/${filename}`,
-        posterUrl: '/src/assets/images/demo_forest_canopy_1797055147334.jpg',
+        videoUrl,
+        posterUrl: '',
         mimeType: ext === 'webm' ? 'video/webm' : 'video/mp4',
         fileSizeBytes: req.file.size,
+        contentHash,
         durationSec,
         trimStartSec,
         trimEndSec,
@@ -824,23 +1720,77 @@ export function createApiRouter(): express.Router {
           ? req.body.allowComments
           : 'everyone',
         allowDownloads: req.body?.allowDownloads === 'true',
-        isDemoSeed: false,
         isFeatured: false,
+        isArchived: false,
+        archivedAt: null,
         likesCount: 0,
         commentsCount: 0,
         repostsCount: 0,
         savesCount: 0,
         viewsCount: 0,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+      };
+
+      const assetRecord: MediaAssetRecord = {
+        id: `ast_${crypto.randomBytes(6).toString('hex')}`,
+        ownerId: user.id,
+        category: 'videos',
+        kind: 'video',
+        url: videoUrl,
+        provider: 'local_beta',
+        mimeType: newVideo.mimeType,
+        sizeBytes: req.file.size,
+        sha256: contentHash,
+        referenceKey: `video:${videoId}`,
+        status: 'active',
+        createdAt: now,
       };
 
       db.videos.unshift(newVideo);
-      addAuditLog(db, user.id, user.username, 'VIDEO_UPLOADED', 'video', newVideo.id, `Uploaded ${ext.toUpperCase()} (${Math.round(req.file.size / 1024)} KB)`);
+      db.mediaAssets.unshift(assetRecord);
+      addAuditLog(
+        db,
+        user.id,
+        user.username,
+        'VIDEO_UPLOADED',
+        'video',
+        newVideo.id,
+        `Uploaded ${ext.toUpperCase()} (${Math.round(req.file.size / 1024)} KB, sha256=${contentHash.slice(0, 12)})`,
+      );
       saveDb(db);
 
-      res.status(201).json({ video: enrichVideo(db, newVideo, user) });
+      res.status(201).json({
+        video: enrichVideo(db, newVideo, user),
+        duplicateHashDetected: duplicates.length > 0,
+      });
     },
   );
+
+  router.post('/videos/:id/archive', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const video = db.videos.find((v) => v.id === req.params.id);
+    if (!video) {
+      res.status(404).json({ error: 'Video not found.' });
+      return;
+    }
+    if (video.creatorId !== req.currentUser!.id && req.currentUser!.role !== 'founder') {
+      res.status(403).json({ error: 'Only the creator can archive or restore their video.' });
+      return;
+    }
+    video.isArchived = !video.isArchived;
+    video.archivedAt = video.isArchived ? new Date().toISOString() : null;
+    addAuditLog(
+      db,
+      req.currentUser!.id,
+      req.currentUser!.username,
+      video.isArchived ? 'VIDEO_ARCHIVED' : 'VIDEO_RESTORED',
+      'video',
+      video.id,
+      `${video.isArchived ? 'Archived' : 'Restored'} "${video.title}" (discovery visibility updated).`,
+    );
+    saveDb(db);
+    res.json({ video: enrichVideo(db, video, req.currentUser) });
+  });
 
   router.patch('/videos/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
@@ -872,16 +1822,15 @@ export function createApiRouter(): express.Router {
       return;
     }
     const video = db.videos[idx];
-    if (video.creatorId !== req.currentUser!.id && !isStaffOrFounder(req.currentUser!.role)) {
+    if (video.creatorId !== req.currentUser!.id && !canPerformModerationEnforcement(req.currentUser!.role)) {
       res.status(403).json({ error: 'Forbidden.' });
       return;
     }
-    if (video.videoUrl.startsWith('/uploads/')) {
-      const diskPath = path.join(UPLOADS_DIR, path.basename(video.videoUrl));
-      if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
-    }
     db.videos.splice(idx, 1);
     db.comments = db.comments.filter((c) => c.videoId !== video.id);
+    if (video.videoUrl) {
+      queueAssetReplacementCleanup(db, video.creatorId, video.videoUrl, 'video', 'orphaned');
+    }
     addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'VIDEO_DELETED', 'video', video.id, `Deleted video "${video.title}"`);
     saveDb(db);
     res.json({ ok: true });
@@ -962,6 +1911,10 @@ export function createApiRouter(): express.Router {
 
   router.post('/videos/:id/comments', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
+    if (db.config.disabledFeatures.comments) {
+      res.status(503).json({ error: 'Comments are temporarily disabled by HopPic Shield maintenance.' });
+      return;
+    }
     const user = req.currentUser!;
     if (user.accountState === 'limited') {
       res.status(403).json({ error: 'Commenting is temporarily limited on this account.' });
@@ -1007,7 +1960,7 @@ export function createApiRouter(): express.Router {
       authorId: user.id,
       authorUsername: user.username,
       authorDisplayName: user.displayName,
-      authorAvatarUrl: user.avatarUrl,
+      authorAvatarUrl: user.avatarUrl || '',
       parentId,
       body,
       imageAttachmentUrl,
@@ -1087,6 +2040,100 @@ export function createApiRouter(): express.Router {
     res.json({ groups, events });
   });
 
+  router.post('/groups', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    if (db.config.disabledFeatures.groups) {
+      res.status(503).json({ error: 'Community creation is temporarily paused by HopPic Shield maintenance.' });
+      return;
+    }
+    const user = req.currentUser!;
+    const name = String(req.body?.name || '').trim();
+    const description = String(req.body?.description || '').trim();
+    const category = String(req.body?.category || 'General').trim();
+    const ageCategory: AgeCategory = req.body?.ageCategory === 'adult' ? 'adult' : 'teen';
+
+    if (name.length < 3 || name.length > 60) {
+      res.status(400).json({ error: 'Group name must be 3 to 60 characters.' });
+      return;
+    }
+    if (!canAccessGroupAgeCategory(user.ageCategory, ageCategory)) {
+      res.status(403).json({ error: 'You are not eligible to create an 18+ community.' });
+      return;
+    }
+
+    const slug = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-${crypto.randomBytes(2).toString('hex')}`;
+    const group = {
+      id: `grp_${crypto.randomBytes(6).toString('hex')}`,
+      name,
+      slug,
+      description: description || 'Community space on HopPic.',
+      category: category || 'General',
+      isPublic: true,
+      ageCategory,
+      bannerUrl: '',
+      level: 0,
+      hypePoints: 0,
+      memberCount: 1,
+      maxMembers: 250,
+      rules: [
+        'Share only footage you filmed or hold written rights to post.',
+        'Keep conversations respectful.',
+      ],
+      sectionsOrder: ['chat', 'showcase', 'events', 'featured', 'leaderboard', 'activity'] as Array<
+        'chat' | 'showcase' | 'events' | 'leaderboard' | 'featured' | 'activity'
+      >,
+    };
+
+    db.groups.unshift(group);
+    db.groupMemberships.push({ groupId: group.id, userId: user.id, role: 'Owner' });
+    addAuditLog(db, user.id, user.username, 'GROUP_CREATED', 'group', group.id, `Created group "${group.name}".`);
+    saveDb(db);
+    res.status(201).json({ group: { ...group, viewerJoined: true, viewerRole: 'Owner' } });
+  });
+
+  router.post('/groups/:id/events', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const group = db.groups.find((g) => g.id === req.params.id);
+    if (!group) {
+      res.status(404).json({ error: 'Group not found.' });
+      return;
+    }
+    const membership = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === user.id);
+    if (!membership || !['Owner', 'Admin', 'Moderator'].includes(membership.role)) {
+      res.status(403).json({ error: 'Only group Owners, Admins, or Moderators can schedule events.' });
+      return;
+    }
+
+    const title = String(req.body?.title || '').trim();
+    const description = String(req.body?.description || '').trim();
+    const category = String(req.body?.category || 'Meetup').trim();
+    const durationMinutes = Math.max(15, Math.min(240, Number(req.body?.durationMinutes) || 45));
+
+    if (title.length < 3 || title.length > 80) {
+      res.status(400).json({ error: 'Event title must be 3 to 80 characters.' });
+      return;
+    }
+
+    const ev = {
+      id: `evt_${crypto.randomBytes(6).toString('hex')}`,
+      groupId: group.id,
+      title,
+      description: description || 'Scheduled community event.',
+      category,
+      startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      durationMinutes,
+      visibility: 'public' as const,
+      capacity: 100,
+      goingCount: 1,
+      interestedCount: 0,
+    };
+    db.events.unshift(ev);
+    db.eventRsvps.push({ eventId: ev.id, userId: user.id, status: 'going' });
+    saveDb(db);
+    res.status(201).json({ event: ev });
+  });
+
   router.post('/groups/:id/join', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const user = req.currentUser!;
@@ -1095,7 +2142,6 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Group not found.' });
       return;
     }
-    // PRIVATE AGE SAFETY CHECK (Spec Section 8):
     if (!canAccessGroupAgeCategory(user.ageCategory, group.ageCategory)) {
       res.status(403).json({ error: 'You are not eligible to join this community.' });
       return;
@@ -1164,17 +2210,101 @@ export function createApiRouter(): express.Router {
   });
 
   // ==========================================================================
-  // INBOX, OFFICIAL TRUST & SAFETY CARD, AND SECRET SEND WARNING
+  // INBOX, DELETED-ACCOUNT CONTINUITY, UNSEND/DELETE & SECRET SEND WARNING
   // ==========================================================================
   router.get('/inbox', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const user = req.currentUser!;
-    const threads = db.threads.filter(
-      (t) => t.isTrustSafetySystem || t.participantIds.includes(user.id),
-    );
+    const threads = db.threads
+      .filter(
+        (t) =>
+          (t.isTrustSafetySystem || t.participantIds.includes(user.id)) &&
+          !(t.clearedForUserIds || []).includes(user.id),
+      )
+      .map((t) => {
+        if (t.isTrustSafetySystem) return t;
+        const otherId = t.participantIds.find((id) => id !== user.id);
+        const otherUser = otherId ? db.users.find((u) => u.id === otherId) : undefined;
+        const otherDeleted = !otherUser || Boolean(otherUser.deletionScheduledAt) || otherUser.displayName === 'Deleted account';
+        return {
+          ...t,
+          title: otherDeleted ? 'Deleted account' : `@${otherUser.username}`,
+        };
+      });
+
     const threadIds = new Set(threads.map((t) => t.id));
-    const messages = db.messages.filter((m) => threadIds.has(m.threadId));
+    const messages = db.messages
+      .filter(
+        (m) =>
+          threadIds.has(m.threadId) &&
+          !m.isDeletedForAll &&
+          !(m.deletedForUserIds || []).includes(user.id),
+      )
+      .map((m) => {
+        if (m.isSystemTrustSafety) return m;
+        const sender = db.users.find((u) => u.id === m.senderId);
+        const isDeletedAccount =
+          Boolean(m.senderDeletedAccount) ||
+          !sender ||
+          Boolean(sender.deletionScheduledAt) ||
+          sender.displayName === 'Deleted account';
+        if (isDeletedAccount) {
+          return {
+            ...m,
+            senderName: 'Deleted account',
+            senderUsername: 'deleted_account',
+            senderDeletedAccount: true,
+          };
+        }
+        return m;
+      });
+
     res.json({ threads, messages });
+  });
+
+  router.post('/inbox/threads', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const username = String(req.body?.username || '').trim().replace(/^@/, '').toLowerCase();
+    const target = db.users.find((u) => u.username.toLowerCase() === username && !isUserHiddenPublicly(u));
+    if (!target) {
+      res.status(404).json({ error: 'Active account with that username not found.' });
+      return;
+    }
+    if (target.id === user.id) {
+      res.status(400).json({ error: 'Cannot start a direct thread with yourself.' });
+      return;
+    }
+    if (user.blockedUserIds.includes(target.id) || target.blockedUserIds.includes(user.id)) {
+      res.status(403).json({ error: 'Messaging unavailable due to account block settings.' });
+      return;
+    }
+    let thread = db.threads.find(
+      (t) =>
+        !t.isTrustSafetySystem &&
+        t.participantIds.length === 2 &&
+        t.participantIds.includes(user.id) &&
+        t.participantIds.includes(target.id),
+    );
+    if (!thread) {
+      thread = {
+        id: `thr_${crypto.randomBytes(6).toString('hex')}`,
+        title: `@${target.username}`,
+        participantIds: [user.id, target.id],
+        isTrustSafetySystem: false,
+        isMessageRequest: false,
+        clearedForUserIds: [],
+        unreadCount: 0,
+        lastMessagePreview: 'Conversation started',
+        updatedAt: new Date().toISOString(),
+      };
+      db.threads.unshift(thread);
+      saveDb(db);
+    } else if (thread.clearedForUserIds?.includes(user.id)) {
+      thread.clearedForUserIds = thread.clearedForUserIds.filter((id) => id !== user.id);
+      saveDb(db);
+    }
+    res.status(201).json({ thread });
   });
 
   router.post('/inbox/threads/:id/messages', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -1185,11 +2315,20 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Conversation not found.' });
       return;
     }
-    // SPEC SECTION 6: Trust & Safety system account cannot be replied to or impersonated.
     if (thread.isTrustSafetySystem) {
       res.status(403).json({
         error: 'HopPic Trust & Safety is an official system notice channel and cannot be replied to directly. Use Safety Centre for appeals.',
       });
+      return;
+    }
+    if (!thread.participantIds.includes(user.id)) {
+      res.status(403).json({ error: 'Forbidden.' });
+      return;
+    }
+    const otherId = thread.participantIds.find((id) => id !== user.id);
+    const otherUser = otherId ? db.users.find((u) => u.id === otherId) : undefined;
+    if (!otherUser || Boolean(otherUser.deletionScheduledAt) || otherUser.displayName === 'Deleted account') {
+      res.status(403).json({ error: 'Cannot send new messages to a deleted account.' });
       return;
     }
     const body = String(req.body?.body || '').trim();
@@ -1213,7 +2352,10 @@ export function createApiRouter(): express.Router {
       senderId: user.id,
       senderName: user.displayName,
       senderUsername: user.username,
+      senderDeletedAccount: false,
       isSystemTrustSafety: false,
+      isDeletedForAll: false,
+      deletedForUserIds: [],
       body,
       replyToId: null,
       reactions: {},
@@ -1223,12 +2365,63 @@ export function createApiRouter(): express.Router {
     db.messages.push(msg);
     thread.lastMessagePreview = body.slice(0, 80);
     thread.updatedAt = msg.createdAt;
+    thread.clearedForUserIds = [];
     saveDb(db);
     res.status(201).json({ message: msg });
   });
 
+  router.post('/inbox/messages/:id/delete', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const msg = db.messages.find((m) => m.id === req.params.id);
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    if (msg.isSystemTrustSafety) {
+      res.status(403).json({ error: 'Official Trust & Safety notices cannot be altered.' });
+      return;
+    }
+    const mode = req.body?.mode === 'unsend' ? 'unsend' : 'self';
+    if (mode === 'unsend') {
+      if (msg.senderId !== user.id) {
+        res.status(403).json({ error: 'You can only unsend your own messages.' });
+        return;
+      }
+      msg.isDeletedForAll = true;
+      msg.body = '';
+    } else {
+      if (!Array.isArray(msg.deletedForUserIds)) msg.deletedForUserIds = [];
+      if (!msg.deletedForUserIds.includes(user.id)) msg.deletedForUserIds.push(user.id);
+    }
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  router.post('/inbox/threads/:id/clear', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const user = req.currentUser!;
+    const thread = db.threads.find((t) => t.id === req.params.id && t.participantIds.includes(user.id));
+    if (!thread || thread.isTrustSafetySystem) {
+      res.status(400).json({ error: 'Cannot clear that thread.' });
+      return;
+    }
+    if (!Array.isArray(thread.clearedForUserIds)) thread.clearedForUserIds = [];
+    if (!thread.clearedForUserIds.includes(user.id)) {
+      thread.clearedForUserIds.push(user.id);
+    }
+    for (const m of db.messages) {
+      if (m.threadId === thread.id) {
+        if (!Array.isArray(m.deletedForUserIds)) m.deletedForUserIds = [];
+        if (!m.deletedForUserIds.includes(user.id)) m.deletedForUserIds.push(user.id);
+      }
+    }
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
   // ==========================================================================
-  // SAFETY CENTRE (REPORTS & APPEALS)
+  // SAFETY CENTRE (5-STAGE REPORTS, EVIDENCE, BLOCK/MUTE & APPEALS)
   // ==========================================================================
   router.get('/safety/reports', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
@@ -1239,17 +2432,59 @@ export function createApiRouter(): express.Router {
   router.post('/safety/reports', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const user = req.currentUser!;
+    if (!checkRateLimit(`report:${user.id}`, 10, 10 * 60_000)) {
+      res.status(429).json({ error: 'Report rate limit reached to prevent report spam. Please wait a few minutes.' });
+      return;
+    }
+
     const targetType = req.body?.targetType;
     const targetId = String(req.body?.targetId || '').trim();
     const targetLabel = String(req.body?.targetLabel || targetId).trim();
+    const category: ReportCategory = [
+      'harassment',
+      'spam_abuse',
+      'scam_fraud',
+      'impersonation',
+      'copyright_ip',
+      'minor_safety',
+      'adult_sensitive',
+      'self_harm',
+      'other',
+    ].includes(req.body?.category)
+      ? req.body.category
+      : 'other';
     const reason = String(req.body?.reason || '').trim();
     const details = String(req.body?.details || '').trim();
-    const isAdultSensitive = Boolean(req.body?.isAdultSensitive);
+    const evidenceNote = String(req.body?.evidenceNote || '').trim();
+    const isAdultSensitive = Boolean(req.body?.isAdultSensitive) || category === 'adult_sensitive' || category === 'minor_safety';
+    const blockOrMuteMode = req.body?.blockOrMuteMode;
 
-    if (!['video', 'comment', 'user', 'avatar', 'bio', 'message', 'group'].includes(targetType) || !targetId || !reason) {
+    if (
+      !['video', 'comment', 'user', 'avatar', 'bio', 'message', 'group', 'group_message', 'livestream'].includes(targetType) ||
+      !targetId ||
+      !reason
+    ) {
       res.status(400).json({ error: 'Report target and reason are required.' });
       return;
     }
+
+    let mutedOrBlockedTarget = false;
+    if (blockOrMuteMode === 'block' || blockOrMuteMode === 'mute') {
+      const targetUserId =
+        targetType === 'user' || targetType === 'avatar' || targetType === 'bio'
+          ? targetId
+          : db.videos.find((v) => v.id === targetId)?.creatorId || null;
+      if (targetUserId && targetUserId !== user.id) {
+        if (blockOrMuteMode === 'block' && !user.blockedUserIds.includes(targetUserId)) {
+          user.blockedUserIds.push(targetUserId);
+          mutedOrBlockedTarget = true;
+        } else if (blockOrMuteMode === 'mute' && !user.mutedUserIds.includes(targetUserId)) {
+          user.mutedUserIds.push(targetUserId);
+          mutedOrBlockedTarget = true;
+        }
+      }
+    }
+
     const now = new Date().toISOString();
     const report = {
       id: `rep_${crypto.randomBytes(6).toString('hex')}`,
@@ -1257,19 +2492,26 @@ export function createApiRouter(): express.Router {
       targetType,
       targetId,
       targetLabel,
+      category,
       reason,
       details,
+      evidenceNote,
       videoTimestampSec: req.body?.videoTimestampSec ? Number(req.body.videoTimestampSec) : null,
       isAdultSensitive,
-      status: 'Received' as const,
+      status: 'Submitted' as const,
+      assignedReviewerId: null,
+      originalReviewerId: null,
+      appealReviewerId: null,
       resolutionNote: null,
       appealNote: null,
+      internalNotes: [],
+      mutedOrBlockedTarget,
       createdAt: now,
       updatedAt: now,
     };
     db.reports.unshift(report);
     saveDb(db);
-    res.status(201).json({ report });
+    res.status(201).json({ report, user: toPrivateAccount(db, user) });
   });
 
   router.post('/safety/reports/:id/appeal', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -1285,14 +2527,15 @@ export function createApiRouter(): express.Router {
       return;
     }
     report.appealNote = appealNote;
-    report.status = 'Under review';
+    report.status = 'Escalated to Moderation';
     report.updatedAt = new Date().toISOString();
+    addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'REPORT_APPEALED', 'report', report.id, 'User submitted decision appeal for independent moderation review.');
     saveDb(db);
     res.json({ report });
   });
 
   // ==========================================================================
-  // ADMIN, TRIAGE & STRICTLY FOUNDER-ONLY CONSOLE
+  // TRIAGE INBOX, MODERATION CONSOLE, TEAMS/BADGES, STORAGE CENTRE & SHIELD
   // ==========================================================================
   router.get('/admin/overview', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
@@ -1302,28 +2545,49 @@ export function createApiRouter(): express.Router {
       return;
     }
 
-    // Scoped triage reports: Teen junior triage NEVER receives adult-sensitive reports!
     const visibleReports = db.reports.filter((r) => canTriageQueueItem(user.role, r.isAdultSensitive));
+    const isModOrFounder = canPerformModerationEnforcement(user.role);
+    const isFounder = user.role === 'founder';
 
-    const isModOrFounder = user.role === 'founder' || user.role === 'moderator';
     res.json({
       role: user.role,
+      canModerate: isModOrFounder,
+      isFounder,
       config: db.config,
       reports: visibleReports,
       creatorApplications: isModOrFounder ? db.creatorApplications : [],
       users: isModOrFounder ? db.users.map((u) => toPublicUser(db, u)) : [],
-      auditLogs: isModOrFounder ? db.auditLogs.slice(0, 50) : [],
-      // FOUNDER-ONLY HYPE PROMO CODES (Never exposed to moderators or other staff!)
+      auditLogs: isModOrFounder ? db.auditLogs.slice(0, 60) : [],
       founderPromos: canManageFounderPromos(user.role) ? db.hypePromos : null,
       founderPromoRedemptions: canManageFounderPromos(user.role) ? db.promoRedemptions : null,
+      storageCentre: isFounder
+        ? {
+            poolUsedBytes: db.config.storageUsedBytes,
+            poolQuotaBytes: db.config.storageQuotaBytes,
+            assetsCount: db.mediaAssets.length,
+            cleanupJobs: db.cleanupJobs.slice(0, 40),
+            deletionJobs: db.deletionJobs.slice(0, 30),
+            accountUsage: db.users.map((u) => ({
+              userId: u.id,
+              username: u.username,
+              ...computeAccountStorageInsights({
+                ownerId: u.id,
+                customQuotaBytes: u.storageQuotaBytes,
+                defaultQuotaBytes: DEFAULT_ACCOUNT_QUOTA_BYTES,
+                assets: db.mediaAssets,
+                videos: db.videos,
+              }),
+            })),
+          }
+        : null,
     });
   });
 
   router.post('/admin/creator-applications/:id/review', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const actor = req.currentUser!;
-    if (actor.role !== 'founder' && actor.role !== 'moderator') {
-      res.status(403).json({ error: 'Only Founder or Moderators can approve creator applications.' });
+    if (!canPerformModerationEnforcement(actor.role)) {
+      res.status(403).json({ error: 'Only Founder or Moderators can approve creator applications. Triage cannot approve.' });
       return;
     }
     const app = db.creatorApplications.find((a) => a.id === req.params.id);
@@ -1363,13 +2627,45 @@ export function createApiRouter(): express.Router {
       res.status(404).json({ error: 'Report not found or restricted from your queue.' });
       return;
     }
-    const status = req.body?.status;
-    if (['Received', 'Under review', 'Escalated', 'Rejected', 'Request more info', 'Resolved'].includes(status)) {
+
+    const status = req.body?.status as ReportStatus | undefined;
+    if (status) {
+      if (!REPORT_STATUS_WORKFLOW.includes(status) || !canRoleSetReportStatus(actor.role, status)) {
+        res.status(403).json({
+          error: 'Your role cannot assign that decision status. Triage must escalate enforcement decisions to Moderation.',
+        });
+        return;
+      }
+
+      if (report.appealNote && ['Decision Made', 'Closed'].includes(status)) {
+        if (!canReviewAppealDecision({ actorId: actor.id, actorRole: actor.role, originalReviewerId: report.originalReviewerId })) {
+          res.status(403).json({
+            error: 'Appeals must be reviewed by a different authorised moderator than the original decision maker.',
+          });
+          return;
+        }
+        report.appealReviewerId = actor.id;
+      } else if (status === 'Decision Made' || status === 'Closed') {
+        if (!report.originalReviewerId) {
+          report.originalReviewerId = actor.id;
+        }
+      }
+
       report.status = status;
     }
+
     if (typeof req.body?.resolutionNote === 'string') {
       report.resolutionNote = req.body.resolutionNote.trim();
     }
+    if (typeof req.body?.internalNote === 'string' && req.body.internalNote.trim()) {
+      report.internalNotes.push({
+        id: `nte_${crypto.randomBytes(4).toString('hex')}`,
+        authorUsername: actor.username,
+        note: req.body.internalNote.trim(),
+        createdAt: new Date().toISOString(),
+      });
+    }
+    report.assignedReviewerId = actor.id;
     report.updatedAt = new Date().toISOString();
     addAuditLog(db, actor.id, actor.username, 'REPORT_UPDATED', 'report', report.id, `Updated report status to ${report.status}.`);
     saveDb(db);
@@ -1379,8 +2675,8 @@ export function createApiRouter(): express.Router {
   router.post('/admin/users/:id/restrict', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const actor = req.currentUser!;
-    if (actor.role !== 'founder' && actor.role !== 'moderator') {
-      res.status(403).json({ error: 'Moderator or Founder role required.' });
+    if (!canPerformModerationEnforcement(actor.role)) {
+      res.status(403).json({ error: 'Moderator or Founder role required. Triage has no ban or suspension powers.' });
       return;
     }
     const target = db.users.find((u) => u.id === req.params.id);
@@ -1397,7 +2693,10 @@ export function createApiRouter(): express.Router {
     res.json({ user: toPublicUser(db, target) });
   });
 
-  // STRICTLY FOUNDER-ONLY ENDPOINTS (403 FOR MODERATORS AND ALL OTHER ROLES)
+  /**
+   * Decoupled Staff Roles, Teams & Public Badges Governance (Section 9):
+   * Updating teams or awarding badges does not alter platform role permissions unless role is explicitly updated.
+   */
   router.post('/admin/users/:id/role', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     const actor = req.currentUser!;
@@ -1411,19 +2710,140 @@ export function createApiRouter(): express.Router {
       return;
     }
     const role = req.body?.role as PlatformRole;
-    if (!['moderator', 'triage_lead', 'triage_member', 'triage_junior', 'approved_creator', 'standard'].includes(role)) {
+    if (
+      ![
+        'executive',
+        'administrator',
+        'moderator',
+        'support',
+        'triage_lead',
+        'triage_member',
+        'triage_junior',
+        'approved_creator',
+        'standard',
+      ].includes(role)
+    ) {
       res.status(400).json({ error: 'Invalid role or immutable Founder role cannot be cloned.' });
       return;
     }
     target.role = role;
     target.triageBadge = role.startsWith('triage_') ? 'Report Triage Member' : null;
-    // Revoke target's sessions on role change per Spec Section 10
     db.sessions = db.sessions.filter((s) => s.userId !== target.id);
     addAuditLog(db, actor.id, actor.username, 'ROLE_UPDATED', 'user', target.id, `Founder assigned role ${role} to @${target.username} and revoked active sessions.`);
     saveDb(db);
     res.json({ user: toPublicUser(db, target) });
   });
 
+  router.post('/founder/users/:id/governance', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    const actor = req.currentUser!;
+    if (actor.role !== 'founder') {
+      res.status(403).json({ error: 'Only the verified Founder can update teams or badges.' });
+      return;
+    }
+    const target = db.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+
+    if (Array.isArray(req.body?.teams)) {
+      const validTeams: TeamId[] = [
+        'trust_safety',
+        'report_triage',
+        'moderation',
+        'support',
+        'creator_relations',
+        'engineering',
+        'community',
+      ];
+      target.teams = req.body.teams.filter((t: TeamId) => validTeams.includes(t));
+    }
+
+    if (req.body?.awardBadge && typeof req.body.awardBadge.label === 'string') {
+      const label = req.body.awardBadge.label.trim().slice(0, 40);
+      const category = ([
+        'staff',
+        'triage',
+        'creator',
+        'verification',
+        'achievement',
+        'supporter',
+        'event',
+      ].includes(req.body.awardBadge.category)
+        ? req.body.awardBadge.category
+        : 'achievement') as BadgeCategory;
+      const description = String(req.body.awardBadge.description || 'Verified HopPic badge').trim().slice(0, 120);
+      if (label) {
+        const badge: PlatformBadgeRecord = {
+          id: `bdg_${crypto.randomBytes(4).toString('hex')}`,
+          label,
+          category,
+          description,
+          awardedAt: new Date().toISOString(),
+        };
+        target.badges.push(badge);
+      }
+    }
+
+    if (typeof req.body?.removeBadgeId === 'string') {
+      target.badges = target.badges.filter((b) => b.id !== req.body.removeBadgeId);
+    }
+
+    addAuditLog(
+      db,
+      actor.id,
+      actor.username,
+      'TEAMS_BADGES_UPDATED',
+      'user',
+      target.id,
+      `Updated teams/badges for @${target.username} independently of platform role (${target.role}).`,
+    );
+    saveDb(db);
+    res.json({ user: toPublicUser(db, target) });
+  });
+
+  // Founder Storage Centre & Quotas
+  router.post('/founder/users/:id/quota', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    if (req.currentUser!.role !== 'founder') {
+      res.status(403).json({ error: 'Only Founder can authorise per-account quota overrides.' });
+      return;
+    }
+    const target = db.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const quotaMb = Number(req.body?.quotaMb);
+    if (!Number.isFinite(quotaMb) || quotaMb < 10) {
+      res.status(400).json({ error: 'Quota must be at least 10 MB.' });
+      return;
+    }
+    target.storageQuotaBytes = Math.round(quotaMb * 1024 * 1024);
+    addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'QUOTA_UPDATED', 'user', target.id, `Set @${target.username} storage quota to ${quotaMb} MB.`);
+    saveDb(db);
+    res.json({ ok: true, storageQuotaBytes: target.storageQuotaBytes });
+  });
+
+  router.post('/founder/cleanup-jobs/:id/retry', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    if (req.currentUser!.role !== 'founder') {
+      res.status(403).json({ error: 'Founder-only cleanup retry.' });
+      return;
+    }
+    const job = db.cleanupJobs.find((j) => j.id === req.params.id);
+    if (!job) {
+      res.status(404).json({ error: 'Cleanup job not found.' });
+      return;
+    }
+    const updated = executeCleanupJob(db, job);
+    addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'CLEANUP_JOB_RETRIED', 'cleanup_job', job.id, `Retried asset cleanup -> ${updated.status}.`);
+    saveDb(db);
+    res.json({ job: updated });
+  });
+
+  // HopPic Shield — Founder-Only Deployment, Maintenance & Feature Flags (Section 13)
   router.post('/admin/config', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const db = req.db!;
     if (req.currentUser!.role !== 'founder') {
@@ -1439,6 +2859,71 @@ export function createApiRouter(): express.Router {
     addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'CONFIG_UPDATED', 'config', 'platform', 'Updated beta/viewer rollout flags.');
     saveDb(db);
     res.json({ config: db.config });
+  });
+
+  router.post('/founder/shield', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    if (req.currentUser!.role !== 'founder') {
+      res.status(403).json({ error: 'HopPic Shield controls are strictly Founder-only.' });
+      return;
+    }
+    if (typeof req.body?.maintenanceMode === 'boolean') {
+      db.config.maintenanceMode = req.body.maintenanceMode;
+    }
+    if (typeof req.body?.maintenanceMessage === 'string') {
+      db.config.maintenanceMessage = req.body.maintenanceMessage.trim().slice(0, 160);
+    }
+    if (req.body?.disabledFeatures && typeof req.body.disabledFeatures === 'object') {
+      for (const k of ['uploads', 'registration', 'comments', 'groups'] as const) {
+        if (typeof req.body.disabledFeatures[k] === 'boolean') {
+          db.config.disabledFeatures[k] = req.body.disabledFeatures[k];
+        }
+      }
+    }
+    if (req.body?.recordRollbackNote && typeof req.body.recordRollbackNote === 'string') {
+      db.config.deploymentHistory.unshift({
+        id: `dep_${crypto.randomBytes(4).toString('hex')}`,
+        version: 'rollback-checkpoint',
+        environment: db.config.environment,
+        status: 'rolled_back',
+        note: req.body.recordRollbackNote.trim().slice(0, 140),
+        recordedAt: new Date().toISOString(),
+      });
+    }
+    addAuditLog(
+      db,
+      req.currentUser!.id,
+      req.currentUser!.username,
+      'HOPPIC_SHIELD_UPDATED',
+      'shield',
+      'platform',
+      `Maintenance=${db.config.maintenanceMode}, disabledFeatures=${JSON.stringify(db.config.disabledFeatures)}`,
+    );
+    saveDb(db);
+    res.json({ config: db.config });
+  });
+
+  router.get('/founder/backup-export', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const db = req.db!;
+    if (req.currentUser!.role !== 'founder') {
+      res.status(403).json({ error: 'Backup snapshot export is Founder-only.' });
+      return;
+    }
+    db.config.lastBackupExportAt = new Date().toISOString();
+    addAuditLog(db, req.currentUser!.id, req.currentUser!.username, 'BACKUP_EXPORTED', 'backup', 'platform', 'Founder exported sanitized JSON backup manifest.');
+    saveDb(db);
+
+    res.json({
+      exportedAt: db.config.lastBackupExportAt,
+      config: db.config,
+      usersCount: db.users.length,
+      videosCount: db.videos.length,
+      reportsCount: db.reports.length,
+      mediaAssets: db.mediaAssets,
+      cleanupJobs: db.cleanupJobs,
+      deletionJobs: db.deletionJobs,
+      auditLogs: db.auditLogs,
+    });
   });
 
   router.get('/founder/promos', requireAuth, (req: AuthenticatedRequest, res: Response) => {

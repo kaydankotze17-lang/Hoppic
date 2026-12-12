@@ -5,11 +5,25 @@ import {
   validateUploadSignature,
   canAccessGroupAgeCategory,
   canTriageQueueItem,
+  canPerformModerationEnforcement,
+  canAccessTriageQueue,
+  canRoleSetReportStatus,
+  canReviewAppealDecision,
+  evaluateOneTimeCodeStatus,
   canManageFounderPromos,
   validateCommentAttachmentMime,
   calculateGroupLevel,
   getGroupUploadCapBytes,
 } from './security';
+import {
+  buildInactiveMediaRecommendations,
+  classifyUploadFailureReason,
+  computeAccountStorageInsights,
+  findDuplicateAssetsForOwner,
+  isAssetStillReferenced,
+} from './storage';
+import { createOAuthState, consumeOAuthState } from '../server/oauthHelpers';
+import type { MediaAssetRecord, VideoRecord } from './types';
 
 test('Secret Send Warning detects API tokens and redacts them', () => {
   const result = scanForSecrets('Here is my key sk_live_99887766554433221100 please check');
@@ -18,7 +32,7 @@ test('Secret Send Warning detects API tokens and redacts them', () => {
   assert.equal(result.findings[0].redactedPreview.includes('998877665544'), false);
   assert.equal(result.findings[0].redactedPreview.includes('***'), true);
 
-  const safe = scanForSecrets('Loving the misty canopy shot in HopPic Forest!');
+  const safe = scanForSecrets('Loving the clean shot on HopPic!');
   assert.equal(safe.hasPotentialSecret, false);
 });
 
@@ -40,10 +54,102 @@ test('Age eligibility blocks teen accounts from adult 18+ groups', () => {
   assert.equal(canAccessGroupAgeCategory('adult', 'teen'), true);
 });
 
-test('Teen junior triage cannot access adult-sensitive queues', () => {
+test('Teen junior triage cannot access adult-sensitive queues and Triage has no moderation enforcement', () => {
   assert.equal(canTriageQueueItem('triage_junior', true), false);
   assert.equal(canTriageQueueItem('triage_junior', false), true);
   assert.equal(canTriageQueueItem('triage_member', true), true);
+
+  assert.equal(canAccessTriageQueue('triage_lead'), true);
+  assert.equal(canPerformModerationEnforcement('triage_lead'), false);
+  assert.equal(canPerformModerationEnforcement('triage_member'), false);
+  assert.equal(canPerformModerationEnforcement('moderator'), true);
+  assert.equal(canPerformModerationEnforcement('founder'), true);
+
+  assert.equal(canRoleSetReportStatus('triage_lead', 'Escalated to Moderation'), true);
+  assert.equal(canRoleSetReportStatus('triage_lead', 'Decision Made'), false);
+  assert.equal(canRoleSetReportStatus('moderator', 'Decision Made'), true);
+});
+
+test('Appeals require a different authorised moderator than the original decision maker', () => {
+  assert.equal(
+    canReviewAppealDecision({
+      actorId: 'mod_1',
+      actorRole: 'moderator',
+      originalReviewerId: 'mod_1',
+    }),
+    false,
+  );
+  assert.equal(
+    canReviewAppealDecision({
+      actorId: 'mod_2',
+      actorRole: 'moderator',
+      originalReviewerId: 'mod_1',
+    }),
+    true,
+  );
+  assert.equal(
+    canReviewAppealDecision({
+      actorId: 'triage_1',
+      actorRole: 'triage_lead',
+      originalReviewerId: 'mod_1',
+    }),
+    false,
+  );
+});
+
+test('One-time email verification and recovery code checks enforce TTL and 5-attempt lockout', () => {
+  const future = new Date(Date.now() + 10 * 60_000).toISOString();
+  const past = new Date(Date.now() - 10_000).toISOString();
+
+  assert.deepEqual(
+    evaluateOneTimeCodeStatus({
+      storedHash: 'abc',
+      providedHash: 'abc',
+      expiresAt: future,
+      attempts: 0,
+    }),
+    { ok: true },
+  );
+
+  assert.equal(
+    evaluateOneTimeCodeStatus({
+      storedHash: 'abc',
+      providedHash: 'wrong',
+      expiresAt: future,
+      attempts: 1,
+    }).reason,
+    'mismatch',
+  );
+
+  assert.equal(
+    evaluateOneTimeCodeStatus({
+      storedHash: 'abc',
+      providedHash: 'abc',
+      expiresAt: future,
+      attempts: 5,
+    }).reason,
+    'too_many_attempts',
+  );
+
+  assert.equal(
+    evaluateOneTimeCodeStatus({
+      storedHash: 'abc',
+      providedHash: 'abc',
+      expiresAt: past,
+      attempts: 0,
+    }).reason,
+    'expired',
+  );
+
+  assert.equal(
+    evaluateOneTimeCodeStatus({
+      storedHash: null,
+      providedHash: 'abc',
+      expiresAt: future,
+      attempts: 0,
+    }).reason,
+    'missing',
+  );
 });
 
 test('Founder-only Hype promo access blocks moderators and other staff', () => {
@@ -66,4 +172,142 @@ test('Group level and upload cap scale along provisional Hype thresholds', () =>
   assert.equal(calculateGroupLevel(150), 10);
   assert.equal(getGroupUploadCapBytes(0), 10 * 1024 * 1024);
   assert.equal(getGroupUploadCapBytes(10), 250 * 1024 * 1024);
+});
+
+test('Storage pool classification, duplicate detection, reference checks, and 30/60/90/120d+ advisories behave safely', () => {
+  const quotaFailure = classifyUploadFailureReason({
+    fileSizeBytes: 20 * 1024 * 1024,
+    maxFileBytes: 50 * 1024 * 1024,
+    accountUsedBytes: 240 * 1024 * 1024,
+    accountQuotaBytes: 250 * 1024 * 1024,
+    serverUsedBytes: 300 * 1024 * 1024,
+    serverQuotaBytes: 1000 * 1024 * 1024,
+  });
+  assert.match(quotaFailure, /Account storage quota exceeded/i);
+
+  const now = Date.parse('2026-12-12T00:00:00Z');
+  const oldVideo: VideoRecord = {
+    id: 'vid_old',
+    creatorId: 'u1',
+    creatorUsername: 'creator',
+    creatorDisplayName: 'Creator',
+    creatorAvatarUrl: '',
+    title: 'Old Sunset Clip',
+    caption: '',
+    hashtags: [],
+    soundTitle: 'Original',
+    soundPermittedReuse: true,
+    videoUrl: '/uploads/old.mp4',
+    posterUrl: '',
+    mimeType: 'video/mp4',
+    fileSizeBytes: 4 * 1024 * 1024,
+    contentHash: 'hash_1',
+    durationSec: 12,
+    trimStartSec: 0,
+    trimEndSec: 12,
+    textOverlay: '',
+    visibility: 'public',
+    processingStatus: 'ready',
+    rightsBasis: 'original_creator',
+    sourceAttribution: 'Original',
+    allowComments: 'everyone',
+    allowDownloads: false,
+    isFeatured: false,
+    isArchived: false,
+    likesCount: 1,
+    commentsCount: 0,
+    repostsCount: 0,
+    savesCount: 0,
+    viewsCount: 4,
+    createdAt: new Date(now - 125 * 24 * 60 * 60 * 1000).toISOString(),
+  };
+
+  const recs = buildInactiveMediaRecommendations([oldVideo], now);
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].tier, '120d+');
+  assert.match(recs[0].suggestion, /120\+ days inactive/i);
+
+  assert.equal(
+    isAssetStillReferenced({
+      url: '/uploads/old.mp4',
+      activeVideos: [{ videoUrl: '/uploads/old.mp4', posterUrl: '' }],
+      activeUsers: [],
+      activeGroups: [],
+    }),
+    true,
+  );
+  assert.equal(
+    isAssetStillReferenced({
+      url: '/uploads/old.mp4',
+      activeVideos: [],
+      activeUsers: [],
+      activeGroups: [],
+    }),
+    false,
+  );
+
+  const assets: MediaAssetRecord[] = [
+    {
+      id: 'a1',
+      ownerId: 'u1',
+      category: 'videos',
+      kind: 'video',
+      url: '/uploads/1.mp4',
+      provider: 'local_beta',
+      mimeType: 'video/mp4',
+      sizeBytes: 100 * 1024 * 1024,
+      sha256: 'dup_hash',
+      referenceKey: 'video:1',
+      status: 'active',
+      createdAt: new Date(now).toISOString(),
+    },
+    {
+      id: 'a2',
+      ownerId: 'u1',
+      category: 'videos',
+      kind: 'video',
+      url: '/uploads/2.mp4',
+      provider: 'local_beta',
+      mimeType: 'video/mp4',
+      sizeBytes: 110 * 1024 * 1024,
+      sha256: 'dup_hash',
+      referenceKey: 'video:2',
+      status: 'active',
+      createdAt: new Date(now).toISOString(),
+    },
+  ];
+  assert.equal(findDuplicateAssetsForOwner(assets, 'u1', 'dup_hash').length, 2);
+
+  const insights = computeAccountStorageInsights({
+    ownerId: 'u1',
+    customQuotaBytes: 250 * 1024 * 1024,
+    assets,
+    videos: [oldVideo],
+    nowMs: now,
+  });
+  assert.equal(insights.duplicateHintsCount, 1);
+  assert.equal(insights.warningLevel, 'approaching');
+});
+
+test('Google OAuth CSRF state enforces browser nonce binding and single-use', () => {
+  const created = createOAuthState();
+  assert.equal(created.state.length, 64);
+  assert.equal(created.nonce.length, 64);
+  assert.ok(created.codeChallenge.length > 20);
+
+  const wrongNonce = consumeOAuthState(created.state, 'wrong-nonce');
+  assert.equal(wrongNonce.ok, false);
+
+  // Consuming with wrong nonce still invalidates single-use state
+  const replayAfterFail = consumeOAuthState(created.state, created.nonce);
+  assert.equal(replayAfterFail.ok, false);
+
+  const fresh = createOAuthState();
+  const okResult = consumeOAuthState(fresh.state, fresh.nonce);
+  assert.equal(okResult.ok, true);
+  if (okResult.ok) {
+    assert.ok(okResult.codeVerifier.length >= 32);
+  }
+  const replayAfterSuccess = consumeOAuthState(fresh.state, fresh.nonce);
+  assert.equal(replayAfterSuccess.ok, false);
 });

@@ -1,16 +1,11 @@
 /**
  * @file src/App.tsx
- * @description Root application shell for HopPic Flow.
- *
- * Beginner Note:
- * This component coordinates the 5 primary navigation tabs (Home, Friends,
- * Upload +, Inbox, Profile), loads the active user session from `/api/auth/me`,
- * synchronizes the Forest Theme Engine, and opens the Auth and Safety/Admin modals.
+ * @description Root application shell for HopPic.
  */
 
-import { useEffect, useState } from 'react';
-import { Home, Inbox, PlusSquare, ShieldCheck, User, Users } from 'lucide-react';
-import { AuthModal, type DemoPersona } from './components/AuthModal';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Home, Inbox, Moon, PlusSquare, ShieldCheck, Sun, Trees, User, Users } from 'lucide-react';
+import { AuthModal } from './components/AuthModal';
 import { FriendsGroupsView } from './components/FriendsGroupsView';
 import { InboxView } from './components/InboxView';
 import { ProfileView } from './components/ProfileView';
@@ -18,20 +13,36 @@ import { SafetyAndAdminModal } from './components/SafetyAndAdminModal';
 import { UploadStudioView } from './components/UploadStudioView';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest } from './lib/api';
-import { applyThemeToDocument } from './lib/themes';
-import type { PrivateAccountDetails, ReportTargetType, VideoRecord } from './shared/types';
+import { applyThemeToDocument, normalizeThemeId } from './lib/themes';
+import type {
+  PlatformConfigState,
+  PrivateAccountDetails,
+  ReportTargetType,
+  ThemeId,
+  VideoRecord,
+} from './shared/types';
 
 type PrimaryTab = 'home' | 'friends' | 'upload' | 'inbox' | 'profile';
+
+const THEME_PREF_KEY = 'hoppic_guest_theme';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
   const [feedTab, setFeedTab] = useState<'for_you' | 'following'>('for_you');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [guestTheme, setGuestTheme] = useState<ThemeId>(() => {
+    try {
+      return normalizeThemeId(window.localStorage.getItem(THEME_PREF_KEY));
+    } catch {
+      return 'charcoal';
+    }
+  });
+
   const [currentUser, setCurrentUser] = useState<PrivateAccountDetails | null>(null);
   const [founderBootstrapped, setFounderBootstrapped] = useState(false);
-  const [isDevMode, setIsDevMode] = useState(false);
-  const [demoPersonas, setDemoPersonas] = useState<DemoPersona[]>([]);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfigState | null>(null);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
 
@@ -45,22 +56,23 @@ export default function App() {
     timestampSec?: number;
   } | null>(null);
 
-  async function refreshAuth() {
+  const refreshAuth = useCallback(async (): Promise<PrivateAccountDetails | null> => {
     try {
       const res = await apiRequest<{
         user: PrivateAccountDetails | null;
         founderBootstrapped: boolean;
-        isDevMode: boolean;
-        demoPersonas: DemoPersona[];
+        googleOAuthEnabled: boolean;
+        config?: PlatformConfigState;
       }>('/api/auth/me');
       setCurrentUser(res.user);
       setFounderBootstrapped(res.founderBootstrapped);
-      setIsDevMode(res.isDevMode);
-      setDemoPersonas(res.demoPersonas);
+      setGoogleOAuthEnabled(Boolean(res.googleOAuthEnabled));
+      if (res.config) setPlatformConfig(res.config);
+      return res.user;
     } catch {
-      // ignore initial auth fetch errors
+      return null;
     }
-  }
+  }, []);
 
   async function refreshFeed(tab = feedTab, q = searchQuery) {
     try {
@@ -74,20 +86,48 @@ export default function App() {
 
   useEffect(() => {
     refreshAuth();
-  }, []);
+  }, [refreshAuth]);
 
   useEffect(() => {
     refreshFeed(feedTab, searchQuery);
   }, [feedTab, searchQuery, currentUser?.id]);
 
-  // Apply Forest default or user-selected Theme & Typography Studio settings
+  const activeTheme: ThemeId = normalizeThemeId(currentUser?.profileTheme || guestTheme);
+
   useEffect(() => {
     applyThemeToDocument(
-      currentUser?.profileTheme || 'forest',
-      currentUser?.profileFont || 'jakarta',
+      activeTheme,
+      currentUser?.profileFont || 'system',
       Boolean(currentUser?.reducedMotion),
     );
-  }, [currentUser?.profileTheme, currentUser?.profileFont, currentUser?.reducedMotion]);
+  }, [activeTheme, currentUser?.profileFont, currentUser?.reducedMotion]);
+
+  async function setThemeChoice(nextTheme: ThemeId) {
+    setGuestTheme(nextTheme);
+    try {
+      window.localStorage.setItem(THEME_PREF_KEY, nextTheme);
+    } catch {
+      // ignore storage failure
+    }
+    if (currentUser) {
+      try {
+        const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ profileTheme: nextTheme }),
+        });
+        setCurrentUser(res.user);
+      } catch {
+        // fallback already applied to document via guestTheme if offline
+      }
+    }
+  }
+
+  function toggleThemeQuick() {
+    const order: ThemeId[] = ['charcoal', 'white', 'forest'];
+    const idx = order.indexOf(activeTheme);
+    const nextTheme = order[(idx + 1) % order.length];
+    void setThemeChoice(nextTheme);
+  }
 
   function handleVideoUpdated(updated: VideoRecord) {
     setVideos((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
@@ -114,11 +154,11 @@ export default function App() {
 
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
-      {/* DESKTOP LEFT SIDEBAR NAVIGATION (Responsive expansion for 1440px viewports) */}
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-white/10 bg-[var(--hp-surface)] p-4">
+      {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
         <div>
           <div className="px-2 py-2">
-            <div className="font-display text-xl font-bold tracking-tight text-[var(--hp-text)]">
+            <div className="text-xl font-bold tracking-tight text-[var(--hp-text)]">
               HopPic
             </div>
             <p className="mt-0.5 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
@@ -136,10 +176,10 @@ export default function App() {
                     if (item.id === 'profile') setViewingProfileId(null);
                     setActiveTab(item.id);
                   }}
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3.5 text-sm font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-accent)]'
-                      : 'text-[var(--hp-muted)] hover:bg-white/5 hover:text-[var(--hp-text)]'
+                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                      : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
                   }`}
                 >
                   <Icon className="h-5 w-5 shrink-0" />
@@ -150,36 +190,60 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="space-y-2 border-t border-white/10 pt-4">
+        <div className="space-y-2 border-t border-[var(--hp-border)] pt-4">
+          <button
+            type="button"
+            onClick={toggleThemeQuick}
+            aria-label={`Cycle theme (current: ${activeTheme})`}
+            className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+          >
+            <span className="flex items-center gap-2">
+              {activeTheme === 'white' ? (
+                <Sun className="h-4 w-4" />
+              ) : activeTheme === 'forest' ? (
+                <Trees className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+              <span>
+                Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'}
+              </span>
+            </span>
+            <span className="text-[var(--hp-muted)]">Next</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
               setSafetyModalTab('blueprint');
               setSafetyModalOpen(true);
             }}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+            className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
           >
-            <ShieldCheck className="h-4 w-4 text-[var(--hp-accent)]" />
+            <ShieldCheck className="h-4 w-4" />
             <span>Status &amp; Safety</span>
           </button>
 
           {currentUser ? (
             <button
               type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="flex min-h-[44px] w-full items-center justify-between rounded-xl bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
+              onClick={() => {
+                setViewingProfileId(null);
+                setActiveTab('profile');
+              }}
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
             >
               <div className="min-w-0">
                 <div className="truncate font-semibold text-[var(--hp-text)]">@{currentUser.username}</div>
                 <div className="truncate text-[var(--hp-muted)]">{currentUser.role}</div>
               </div>
-              <span className="shrink-0 text-[var(--hp-accent)] font-semibold">Switch</span>
+              <span className="shrink-0 font-semibold text-[var(--hp-text)]">Account</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="min-h-[44px] w-full rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+              className="min-h-[44px] w-full rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
             >
               Sign In
             </button>
@@ -189,6 +253,19 @@ export default function App() {
 
       {/* MAIN WORKSPACE VIEWPORT */}
       <main className="relative flex-1 overflow-y-auto overflow-x-hidden">
+        {platformConfig?.maintenanceMode && (
+          <div
+            role="status"
+            className="sticky top-0 z-30 flex items-center justify-center gap-2 border-b border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 py-2 text-xs text-[var(--hp-warn-text)]"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>Maintenance Mode:</strong>{' '}
+              {platformConfig.maintenanceMessage || 'HopPic is undergoing scheduled maintenance.'}
+            </span>
+          </div>
+        )}
+
         {activeTab === 'home' && (
           <VideoFeedView
             videos={videos}
@@ -198,6 +275,7 @@ export default function App() {
             onSearchChange={setSearchQuery}
             currentUser={currentUser}
             onRequireAuth={() => setAuthModalOpen(true)}
+            onOpenUploadTab={() => setActiveTab('upload')}
             onVideoUpdated={handleVideoUpdated}
             onOpenCreatorProfile={(creatorId) => {
               setViewingProfileId(creatorId);
@@ -243,6 +321,11 @@ export default function App() {
               setSafetyModalTab('safety');
               setSafetyModalOpen(true);
             }}
+            onReportMessage={(target) => {
+              setReportTarget(target);
+              setSafetyModalTab('safety');
+              setSafetyModalOpen(true);
+            }}
           />
         )}
 
@@ -250,6 +333,8 @@ export default function App() {
           <ProfileView
             currentUser={currentUser}
             viewingUserId={viewingProfileId}
+            activeTheme={activeTheme}
+            onToggleTheme={toggleThemeQuick}
             onResetToSelf={() => setViewingProfileId(null)}
             onRequireAuth={() => setAuthModalOpen(true)}
             onUserUpdated={(user) => {
@@ -257,6 +342,11 @@ export default function App() {
               refreshAuth();
             }}
             onOpenSafetyCentre={() => {
+              setSafetyModalTab('safety');
+              setSafetyModalOpen(true);
+            }}
+            onOpenReportModal={(target) => {
+              setReportTarget(target);
               setSafetyModalTab('safety');
               setSafetyModalOpen(true);
             }}
@@ -273,13 +363,13 @@ export default function App() {
         )}
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (5 primary tabs, transparent/translucent over video, <= 15% cap) */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (transparent over Home video feed, themed surface elsewhere) */}
       <nav
         aria-label="Mobile primary navigation"
-        className={`fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-5 items-center border-t border-white/10 lg:hidden ${
+        className={`fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 items-center lg:hidden ${
           activeTab === 'home'
-            ? 'bg-black/55 backdrop-blur-md'
-            : 'bg-[var(--hp-surface)]/95 backdrop-blur-md'
+            ? 'border-t border-transparent bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white'
+            : 'border-t border-[var(--hp-border)] bg-[var(--hp-surface)]/95 backdrop-blur-md text-[var(--hp-text)]'
         }`}
       >
         {navItems.map((item) => {
@@ -294,7 +384,13 @@ export default function App() {
                 setActiveTab(item.id);
               }}
               className={`flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                active ? 'text-[var(--hp-accent)]' : 'text-white/75 hover:text-white'
+                activeTab === 'home'
+                  ? active
+                    ? 'text-white font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                    : 'text-white/75 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                  : active
+                  ? 'text-[var(--hp-text)] font-semibold'
+                  : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
               <Icon className="h-5 w-5" />
@@ -311,9 +407,9 @@ export default function App() {
           setCurrentUser(user);
           refreshAuth();
         }}
+        onRefreshSession={refreshAuth}
         founderBootstrapped={founderBootstrapped}
-        isDevMode={isDevMode}
-        demoPersonas={demoPersonas}
+        googleOAuthEnabled={googleOAuthEnabled}
       />
 
       <SafetyAndAdminModal
@@ -322,6 +418,7 @@ export default function App() {
         initialReportTarget={reportTarget}
         currentUser={currentUser}
         onClose={() => setSafetyModalOpen(false)}
+        onConfigUpdated={(cfg) => setPlatformConfig(cfg)}
         onRequireAuth={() => {
           setSafetyModalOpen(false);
           setAuthModalOpen(true);

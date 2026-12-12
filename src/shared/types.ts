@@ -1,16 +1,14 @@
 /**
  * @file src/shared/types.ts
- * @description Shared TypeScript types for HopPic Flow.
- *
- * Beginner Note:
- * Keeping types in a shared folder lets both our Express server (`server.ts`)
- * and our React frontend (`src/`) agree on the exact shape of every user,
- * video, comment, group, and safety report.
+ * @description Shared TypeScript types for HopPic.
  */
 
 export type PlatformRole =
   | 'founder'
+  | 'executive'
+  | 'administrator'
   | 'moderator'
+  | 'support'
   | 'triage_lead'
   | 'triage_member'
   | 'triage_junior'
@@ -21,15 +19,15 @@ export type AccountState = 'normal' | 'limited' | 'suspended';
 
 /**
  * Private age eligibility category.
- * SPEC RULE (Section 8): ONLY 'teen' or 'adult'. Never shown publicly on profiles.
+ * SPEC RULE (Section 11 & 14): ONLY 'teen' or 'adult'. Never shown publicly on profiles.
  */
 export type AgeCategory = 'teen' | 'adult';
 
 export type CreatorApplicationStatus = 'none' | 'pending' | 'approved' | 'revoked';
 
-export type ThemeId = 'forest' | 'midnight' | 'ember' | 'nightlife';
+export type ThemeId = 'charcoal' | 'white' | 'forest';
 
-export type FontChoice = 'jakarta' | 'outfit' | 'bricolage';
+export type FontChoice = 'system' | 'dm_sans';
 
 export type VideoVisibility = 'public' | 'creator_beta' | 'unlisted' | 'draft';
 
@@ -38,7 +36,6 @@ export type ProcessingStatus = 'quarantined' | 'processing' | 'ready' | 'failed'
 export type RightsBasis =
   | 'original_creator'
   | 'creator_licensed'
-  | 'curated_demo_seed'
   | 'authorised_embed';
 
 export type FeatureStatus =
@@ -48,6 +45,32 @@ export type FeatureStatus =
   | 'IMPLEMENTED'
   | 'TESTED'
   | 'RELEASED';
+
+export type TeamId =
+  | 'trust_safety'
+  | 'report_triage'
+  | 'moderation'
+  | 'support'
+  | 'creator_relations'
+  | 'engineering'
+  | 'community';
+
+export type BadgeCategory =
+  | 'staff'
+  | 'triage'
+  | 'creator'
+  | 'verification'
+  | 'achievement'
+  | 'supporter'
+  | 'event';
+
+export interface PlatformBadgeRecord {
+  id: string;
+  label: string;
+  category: BadgeCategory;
+  description: string;
+  awardedAt: string;
+}
 
 export interface PublicUserSummary {
   id: string;
@@ -59,6 +82,8 @@ export interface PublicUserSummary {
   bio: string;
   role: PlatformRole;
   triageBadge: string | null;
+  teams: TeamId[];
+  badges: PlatformBadgeRecord[];
   accountState: AccountState;
   creatorStatus: CreatorApplicationStatus;
   followersCount: number;
@@ -66,21 +91,26 @@ export interface PublicUserSummary {
   totalLikesReceived: number;
   profileTheme: ThemeId;
   profileFont: FontChoice;
-  isDemoAccount: boolean;
   isVerifiedEmail: boolean;
   twoFactorEnabled: boolean;
+  isPendingDeletion?: boolean;
   createdAt: string;
 }
 
 export interface PrivateAccountDetails extends PublicUserSummary {
   /** Never exposed in public feeds; only returned to the authenticated owner. */
   email: string;
+  authProvider?: 'email' | 'google';
   ageCategory: AgeCategory;
   dataSaverMode: boolean;
   reducedMotion: boolean;
   showInboxActivitySummary: boolean;
   readReceiptsEnabled: boolean;
   typingIndicatorsEnabled: boolean;
+  autoArchiveEnabled: boolean;
+  storageQuotaBytes: number | null;
+  blockedUserIds: string[];
+  mutedUserIds: string[];
   recommendationHistoryCount: number;
   deletionScheduledAt: string | null;
   deactivatedAt: string | null;
@@ -104,6 +134,7 @@ export interface VideoRecord {
   posterUrl: string;
   mimeType: string;
   fileSizeBytes: number;
+  contentHash?: string;
   durationSec: number;
   trimStartSec: number;
   trimEndSec: number;
@@ -114,8 +145,9 @@ export interface VideoRecord {
   sourceAttribution: string;
   allowComments: 'everyone' | 'followers' | 'off';
   allowDownloads: boolean;
-  isDemoSeed: boolean;
   isFeatured: boolean;
+  isArchived?: boolean;
+  archivedAt?: string | null;
   likesCount: number;
   commentsCount: number;
   repostsCount: number;
@@ -151,15 +183,35 @@ export type ReportTargetType =
   | 'avatar'
   | 'bio'
   | 'message'
-  | 'group';
+  | 'group'
+  | 'group_message'
+  | 'livestream';
+
+export type ReportCategory =
+  | 'harassment'
+  | 'spam_abuse'
+  | 'scam_fraud'
+  | 'impersonation'
+  | 'copyright_ip'
+  | 'minor_safety'
+  | 'adult_sensitive'
+  | 'self_harm'
+  | 'other';
 
 export type ReportStatus =
-  | 'Received'
-  | 'Under review'
-  | 'Escalated'
-  | 'Rejected'
-  | 'Request more info'
-  | 'Resolved';
+  | 'Submitted'
+  | 'Under Triage Review'
+  | 'Escalated to Moderation'
+  | 'Decision Made'
+  | 'Closed'
+  | 'Request more info';
+
+export interface ReportInternalNote {
+  id: string;
+  authorUsername: string;
+  note: string;
+  createdAt: string;
+}
 
 export interface SafetyReportRecord {
   id: string;
@@ -167,13 +219,20 @@ export interface SafetyReportRecord {
   targetType: ReportTargetType;
   targetId: string;
   targetLabel: string;
+  category: ReportCategory;
   reason: string;
   details: string;
+  evidenceNote: string;
   videoTimestampSec: number | null;
   isAdultSensitive: boolean;
   status: ReportStatus;
+  assignedReviewerId: string | null;
+  originalReviewerId: string | null;
+  appealReviewerId: string | null;
   resolutionNote: string | null;
   appealNote: string | null;
+  internalNotes: ReportInternalNote[];
+  mutedOrBlockedTarget: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -198,7 +257,10 @@ export interface DirectMessageRecord {
   senderId: string;
   senderName: string;
   senderUsername: string;
+  senderDeletedAccount?: boolean;
   isSystemTrustSafety: boolean;
+  isDeletedForAll?: boolean;
+  deletedForUserIds?: string[];
   body: string;
   replyToId: string | null;
   reactions: Record<string, string[]>;
@@ -212,6 +274,7 @@ export interface DirectThreadRecord {
   participantIds: string[];
   isTrustSafetySystem: boolean;
   isMessageRequest: boolean;
+  clearedForUserIds?: string[];
   unreadCount: number;
   lastMessagePreview: string;
   updatedAt: string;
@@ -232,7 +295,6 @@ export interface CommunityGroupRecord {
   hypePoints: number;
   memberCount: number;
   maxMembers: number;
-  isSpotlightDemo: boolean;
   rules: string[];
   sectionsOrder: Array<'chat' | 'showcase' | 'events' | 'leaderboard' | 'featured' | 'activity'>;
   viewerJoined?: boolean;
@@ -251,7 +313,6 @@ export interface GroupEventRecord {
   capacity: number;
   goingCount: number;
   interestedCount: number;
-  isDemoData: boolean;
   viewerRsvp?: 'going' | 'interested' | 'cant_attend' | null;
 }
 
@@ -294,10 +355,115 @@ export interface PlatformFeatureStatusItem {
   notes: string;
 }
 
+export type StorageCategory = 'videos' | 'images' | 'attachments';
+
+export type StorageProviderId =
+  | 'local_beta'
+  | 'supabase'
+  | 'cloudinary'
+  | 'firebase_storage'
+  | 'cloudflare_r2'
+  | 'cloudflare_stream';
+
+export interface MediaAssetRecord {
+  id: string;
+  ownerId: string;
+  category: StorageCategory;
+  kind: 'video' | 'avatar' | 'banner' | 'group_banner' | 'thumbnail' | 'attachment';
+  url: string;
+  provider: StorageProviderId;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  referenceKey: string;
+  status: 'active' | 'replaced_pending_cleanup' | 'deleted';
+  createdAt: string;
+}
+
+export interface CleanupJobRecord {
+  id: string;
+  assetId: string;
+  url: string;
+  provider: StorageProviderId;
+  reason: 'asset_replaced' | 'abandoned_temp' | 'orphaned' | 'account_deletion';
+  status: 'pending' | 'completed' | 'failed';
+  attempts: number;
+  lastError: string | null;
+  verifiedDeleted: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeletionJobRecord {
+  id: string;
+  userId: string;
+  usernameSnapshot: string;
+  scheduledFor: string;
+  status: 'scheduled' | 'cancelled' | 'processing' | 'completed';
+  manifestAssets: Array<{
+    assetId: string;
+    url: string;
+    provider: StorageProviderId;
+    deleted: boolean;
+  }>;
+  sessionsRevoked: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InactiveMediaRecommendation {
+  videoId: string;
+  title: string;
+  ageDays: number;
+  tier: '30d' | '60d' | '90d' | '120d+';
+  viewsCount: number;
+  suggestion: string;
+  isArchived: boolean;
+}
+
+export interface AccountStorageInsights {
+  accountQuotaBytes: number;
+  isCustomQuota: boolean;
+  usedBytes: number;
+  remainingBytes: number;
+  usagePercent: number;
+  warningLevel: 'ok' | 'approaching' | 'critical';
+  breakdown: Record<StorageCategory, { bytes: number; count: number }>;
+  largestFiles: Array<{
+    id: string;
+    title: string;
+    category: StorageCategory;
+    sizeBytes: number;
+    createdAt: string;
+  }>;
+  duplicateHintsCount: number;
+  inactiveRecommendations: InactiveMediaRecommendation[];
+}
+
+export interface DeploymentHistoryRecord {
+  id: string;
+  version: string;
+  environment: string;
+  status: 'healthy' | 'rolled_back' | 'canary';
+  note: string;
+  recordedAt: string;
+}
+
 export interface PlatformConfigState {
   publicViewerFeedEnabled: boolean;
   creatorBetaOnlyMode: boolean;
   storageQuotaBytes: number;
   storageUsedBytes: number;
   quarantineCount: number;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  disabledFeatures: {
+    uploads: boolean;
+    registration: boolean;
+    comments: boolean;
+    groups: boolean;
+  };
+  environment: string;
+  lastBackupExportAt: string | null;
+  deploymentHistory: DeploymentHistoryRecord[];
 }
