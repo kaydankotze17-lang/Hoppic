@@ -26,6 +26,8 @@ export const SCRAPE_TOTAL_TARGET =
   SCRAPE_CATEGORY_TARGETS.educational +
   SCRAPE_CATEGORY_TARGETS.random;
 
+export const CURRENT_SCRAPE_CATALOG_VERSION = 3;
+
 export const EXTERNAL_SOURCE_ACCOUNT = {
   id: 'usr_external_source_videos',
   username: 'external_source_videos',

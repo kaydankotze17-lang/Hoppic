@@ -35,6 +35,7 @@ import type {
   VideoRecord,
 } from '../shared/types';
 import {
+  CURRENT_SCRAPE_CATALOG_VERSION,
   EXTERNAL_SOURCE_ACCOUNT,
   SCRAPE_CATEGORY_TARGETS,
   SCRAPE_TOTAL_TARGET,
@@ -251,6 +252,7 @@ export function createCleanInitialDatabase(
       countsByCategory: createEmptyScrapeCounts(),
       lastBatchAt: null,
       lastError: null,
+      catalogVersion: CURRENT_SCRAPE_CATALOG_VERSION,
     },
   };
 }
@@ -324,6 +326,7 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
     if (v.externalSourceUrl === undefined) v.externalSourceUrl = null;
     if (v.externalPlatform === undefined) v.externalPlatform = null;
     if (v.externalEmbedUrl === undefined) v.externalEmbedUrl = null;
+    if (v.externalAudioUrl === undefined) v.externalAudioUrl = null;
     if (!v.playbackMode) {
       v.playbackMode = v.videoUrl ? 'native_video' : v.externalEmbedUrl ? 'upgraded_embed' : 'poster_link';
     }
@@ -337,7 +340,16 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
     if (r.appealReviewerId === undefined) r.appealReviewerId = null;
     if (typeof r.mutedOrBlockedTarget !== 'boolean') r.mutedOrBlockedTarget = false;
   }
-  if (!parsed.scrapeState || typeof parsed.scrapeState !== 'object') {
+  const needsModernCatalogUpgrade =
+    !parsed.scrapeState ||
+    typeof parsed.scrapeState !== 'object' ||
+    (parsed.scrapeState.catalogVersion || 1) < CURRENT_SCRAPE_CATALOG_VERSION;
+
+  if (needsModernCatalogUpgrade) {
+    // Purge legacy pre-2000 / unfiltered external scrape entries while keeping real user uploads/data intact
+    parsed.videos = parsed.videos.filter(
+      (v) => v.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id && !v.id.startsWith('vid_ext_'),
+    );
     parsed.scrapeState = {
       status: 'idle',
       totalTarget: SCRAPE_TOTAL_TARGET,
@@ -346,10 +358,12 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
       countsByCategory: createEmptyScrapeCounts(),
       lastBatchAt: null,
       lastError: null,
+      catalogVersion: CURRENT_SCRAPE_CATALOG_VERSION,
     };
   } else {
     parsed.scrapeState.targets = { ...SCRAPE_CATEGORY_TARGETS };
     parsed.scrapeState.totalTarget = SCRAPE_TOTAL_TARGET;
+    parsed.scrapeState.catalogVersion = CURRENT_SCRAPE_CATALOG_VERSION;
     parsed.scrapeState.countsByCategory = {
       ...createEmptyScrapeCounts(),
       ...(parsed.scrapeState.countsByCategory || {}),

@@ -251,6 +251,7 @@ function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser
     externalSourceUrl: video.externalSourceUrl || null,
     externalPlatform: video.externalPlatform || null,
     externalEmbedUrl: video.externalEmbedUrl || null,
+    externalAudioUrl: video.externalAudioUrl || null,
     playbackMode:
       video.playbackMode ||
       (video.videoUrl ? 'native_video' : video.externalEmbedUrl ? 'upgraded_embed' : 'poster_link'),

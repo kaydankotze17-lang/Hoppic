@@ -748,7 +748,145 @@ test('Unified Web API enforces origin, authentication, URL safety, and paginated
   assert.equal(feedJson.videos[0].creatorDisplayName, 'External Source Videos');
 });
 
+import { normalizeExistingDb } from '../server/storeCore';
+import { buildVideoRecordFromScraped, interleaveScrapedBatches } from '../server/scraperCore';
+import { CURRENT_SCRAPE_CATALOG_VERSION } from './feedScrollRules';
 
+test('normalizeExistingDb purges legacy pre-v2 external items while keeping real creator uploads', () => {
+  const db = createCleanInitialDatabase(0);
+  db.scrapeState.catalogVersion = 1;
+  db.scrapeState.totalScraped = 1;
+  db.videos.push(
+    {
+      id: 'vid_ext_legacy_stooges',
+      creatorId: EXTERNAL_SOURCE_ACCOUNT.id,
+      creatorUsername: EXTERNAL_SOURCE_ACCOUNT.username,
+      creatorDisplayName: EXTERNAL_SOURCE_ACCOUNT.displayName,
+      creatorAvatarUrl: '',
+      title: 'Old 1930s Clip',
+      caption: '',
+      hashtags: ['meme'],
+      soundTitle: 'Internet Archive',
+      soundPermittedReuse: false,
+      videoUrl: 'https://archive.org/download/old.mp4',
+      posterUrl: '',
+      mimeType: 'video/mp4',
+      fileSizeBytes: 0,
+      durationSec: 15,
+      trimStartSec: 0,
+      trimEndSec: 15,
+      textOverlay: '',
+      visibility: 'public',
+      processingStatus: 'ready',
+      rightsBasis: 'authorised_embed',
+      sourceAttribution: 'Internet Archive',
+      playbackMode: 'native_video',
+      allowComments: 'everyone',
+      allowDownloads: false,
+      watermarkIncludeCreator: false,
+      isFeatured: false,
+      isArchived: false,
+      archivedAt: null,
+      likesCount: 0,
+      commentsCount: 0,
+      repostsCount: 0,
+      savesCount: 0,
+      downloadsCount: 0,
+      viewsCount: 0,
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'vid_real_user_clip',
+      creatorId: 'usr_real_1',
+      creatorUsername: 'realcreator',
+      creatorDisplayName: 'Real Creator',
+      creatorAvatarUrl: '',
+      title: 'My Own Skate Clip',
+      caption: '',
+      hashtags: ['skate'],
+      soundTitle: 'Original',
+      soundPermittedReuse: true,
+      videoUrl: '/uploads/skate.mp4',
+      posterUrl: '',
+      mimeType: 'video/mp4',
+      fileSizeBytes: 1200,
+      durationSec: 12,
+      trimStartSec: 0,
+      trimEndSec: 12,
+      textOverlay: '',
+      visibility: 'public',
+      processingStatus: 'ready',
+      rightsBasis: 'original_creator',
+      sourceAttribution: 'Original',
+      playbackMode: 'native_video',
+      allowComments: 'everyone',
+      allowDownloads: true,
+      watermarkIncludeCreator: true,
+      isFeatured: false,
+      isArchived: false,
+      archivedAt: null,
+      likesCount: 2,
+      commentsCount: 0,
+      repostsCount: 0,
+      savesCount: 0,
+      downloadsCount: 0,
+      viewsCount: 10,
+      createdAt: new Date().toISOString(),
+    },
+  );
 
+  const migrated = normalizeExistingDb(db);
+  assert.equal(migrated.scrapeState.catalogVersion, CURRENT_SCRAPE_CATALOG_VERSION);
+  assert.equal(migrated.scrapeState.totalScraped, 0);
+  assert.deepEqual(
+    migrated.videos.map((v) => v.id),
+    ['vid_real_user_clip'],
+  );
+});
 
+test('interleaveScrapedBatches round-robins modern providers and preserves Coub audio URLs', () => {
+  const coub = [
+    {
+      sourceUrl: 'https://coub.com/view/abc1',
+      platformName: 'Coub',
+      title: 'Funny Vine Edit',
+      authorHandle: 'meme_editor',
+      posterUrl: 'https://coub-anubis-a.akamaized.net/poster1.jpg',
+      directVideoUrl: 'https://coub-anubis-a.akamaized.net/video1.mp4',
+      embedUrl: null,
+      audioUrl: 'https://coub-anubis-a.akamaized.net/audio1.mp3',
+      playbackMode: 'native_video' as const,
+      durationSec: 10,
+      tags: ['vine'],
+    },
+  ];
+  const yt = [
+    {
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      platformName: 'YouTube',
+      title: 'Iconic 2000s Meme',
+      authorHandle: 'Channel',
+      posterUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      directVideoUrl: '',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&mute=1',
+      playbackMode: 'upgraded_embed' as const,
+      durationSec: 45,
+      tags: ['2000s'],
+    },
+  ];
+
+  const mixed = interleaveScrapedBatches(coub, yt);
+  assert.equal(mixed.length, 2);
+  assert.equal(mixed[0].platformName, 'Coub');
+  assert.equal(mixed[1].platformName, 'YouTube');
+
+  const record = buildVideoRecordFromScraped(mixed[0], 'meme', {
+    id: EXTERNAL_SOURCE_ACCOUNT.id,
+    username: EXTERNAL_SOURCE_ACCOUNT.username,
+    displayName: EXTERNAL_SOURCE_ACCOUNT.displayName,
+    avatarUrl: '',
+  });
+  assert.equal(record.externalAudioUrl, 'https://coub-anubis-a.akamaized.net/audio1.mp3');
+  assert.equal(record.creatorDisplayName, 'External Source Videos');
+});
 

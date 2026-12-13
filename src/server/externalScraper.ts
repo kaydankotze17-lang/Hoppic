@@ -1,8 +1,9 @@
 /**
  * @file src/server/externalScraper.ts
- * @description Node.js resumable, rate-paced background scraper for 10,000 real public
- * external videos under "External Source Videos" (2K Meme, 2K Anime/Movie Edits,
- * 2K Educational, 4K Random). Uses scraperCore.ts primitives + local store.
+ * @description Node.js resumable background scraper for 10,000 real modern (2000s–2026)
+ * videos under "External Source Videos" (2K Meme, 2K Anime/Movie Edits, 2K Educational,
+ * 4K Random) interleaving Coub native MP4s, YouTube Popular/Shorts/Search, US/English
+ * Dailymotion, and Vimeo.
  */
 
 import type { ExternalScrapeStatus } from '../shared/types';
@@ -14,15 +15,18 @@ import {
   getNextScrapeCategory,
 } from '../shared/feedScrollRules';
 import {
-  ARCHIVE_QUERIES,
+  COUB_TAG_QUERIES,
   DAILYMOTION_QUERIES,
   VIMEO_CHANNELS,
-  YOUTUBE_FEEDS,
+  YOUTUBE_SEARCH_QUERIES,
   buildVideoRecordFromScraped,
-  fetchArchiveDirectVideos,
+  buildYouTubeFeedUrls,
+  fetchCoubTagVideos,
   fetchDailymotionVideos,
   fetchVimeoChannelVideos,
   fetchYouTubeFeedVideos,
+  fetchYouTubeSearchVideos,
+  interleaveScrapedBatches,
   syncScrapeCountsFromVideos,
   type RawScrapedItem,
 } from './scraperCore';
@@ -134,71 +138,92 @@ class ExternalScraperManager {
 
           let unsavedCount = 0;
 
-          for (const archiveQuery of ARCHIVE_QUERIES[category]) {
+          // Phase 1: Heavily favor Coub native MP4+MP3 loops (~75%) interleaved with YouTube Popular/Shorts/Search (~25%)
+          // so consecutive swipes play natively without external bot-wall friction.
+          const ytFeeds = buildYouTubeFeedUrls(category);
+          const coubTags = COUB_TAG_QUERIES[category] || [];
+          const ytQueries = YOUTUBE_SEARCH_QUERIES[category] || [];
+
+          const starterRounds = Math.max(ytQueries.length, coubTags.length);
+          for (let i = 0; i < starterRounds; i += 1) {
             if (this.stopRequested || addedThisRun >= limitThisRun) break;
             if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
-            for (let page = 1; page <= 3; page += 1) {
-              if (db.scrapeState.countsByCategory[category] >= targetForCategory || addedThisRun >= limitThisRun) break;
-              const archiveItems = await fetchArchiveDirectVideos(archiveQuery, page, 24);
-              const added = appendItems(archiveItems, category);
-              unsavedCount += added;
-              if (unsavedCount >= 12) unsavedCount = flushIfNeeded(unsavedCount);
-              if (archiveItems.length === 0) break;
-              await sleep(120);
+
+            const tagPrimary = coubTags[i] || coubTags[i % Math.max(1, coubTags.length)];
+            const tagSecondary = coubTags[(i + 1) % Math.max(1, coubTags.length)];
+
+            const coubA = tagPrimary ? fetchCoubTagVideos(tagPrimary, 1, 25) : Promise.resolve([]);
+            const coubB = tagPrimary ? fetchCoubTagVideos(tagPrimary, 2, 25) : Promise.resolve([]);
+            const coubC = tagSecondary ? fetchCoubTagVideos(tagSecondary, 1, 25) : Promise.resolve([]);
+            const ytSearchPromise = ytQueries[i] ? fetchYouTubeSearchVideos(ytQueries[i]) : Promise.resolve([]);
+            const ytFeedA = ytFeeds[i] ? fetchYouTubeFeedVideos(ytFeeds[i]) : Promise.resolve([]);
+
+            const [coubResA, coubResB, coubResC, ytSearchRes, feedARes] = await Promise.all([
+              coubA,
+              coubB,
+              coubC,
+              ytSearchPromise,
+              ytFeedA,
+            ]);
+            const ytCombined = interleaveScrapedBatches(ytSearchRes, feedARes).slice(0, 20);
+            const interleaved = interleaveScrapedBatches(coubResA, coubResB, coubResC, ytCombined);
+            unsavedCount += appendItems(interleaved, category);
+            if (unsavedCount >= 30) {
+              unsavedCount = flushIfNeeded(unsavedCount);
+            }
+            await sleep(90);
+          }
+
+          // Finish any remaining YouTube channel Popular/Shorts/Latest feeds
+          for (let j = starterRounds * 2; j < ytFeeds.length; j += 1) {
+            if (this.stopRequested || addedThisRun >= limitThisRun) break;
+            if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
+            const feedItems = await fetchYouTubeFeedVideos(ytFeeds[j]);
+            unsavedCount += appendItems(feedItems, category);
+            if (unsavedCount >= 35) unsavedCount = flushIfNeeded(unsavedCount);
+            await sleep(70);
+          }
+
+          // Phase 2: Paginate deep into Coub top-viewed tag pages (native MP4 + audio!)
+          for (const tag of coubTags) {
+            if (this.stopRequested || addedThisRun >= limitThisRun) break;
+            if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
+            for (let page = 2; page <= 10; page += 1) {
+              if (this.stopRequested || addedThisRun >= limitThisRun) break;
+              if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
+              const coubPageItems = await fetchCoubTagVideos(tag, page, 25);
+              if (coubPageItems.length === 0) break;
+              unsavedCount += appendItems(coubPageItems, category);
+              if (unsavedCount >= 60) unsavedCount = flushIfNeeded(unsavedCount);
+              await sleep(100);
             }
           }
 
-          for (const feedUrl of YOUTUBE_FEEDS[category]) {
-            if (this.stopRequested || addedThisRun >= limitThisRun) break;
-            if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
-            const ytItems = await fetchYouTubeFeedVideos(feedUrl);
-            unsavedCount += appendItems(ytItems, category);
-            if (unsavedCount >= 25) unsavedCount = flushIfNeeded(unsavedCount);
-            await sleep(80);
-          }
-
+          // Phase 3: Vimeo creative channels
           for (const channel of VIMEO_CHANNELS[category]) {
             if (this.stopRequested || addedThisRun >= limitThisRun) break;
             if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
             for (let page = 1; page <= 3; page += 1) {
               const vimeoItems = await fetchVimeoChannelVideos(channel, page);
               unsavedCount += appendItems(vimeoItems, category);
-              if (unsavedCount >= 25) unsavedCount = flushIfNeeded(unsavedCount);
+              if (unsavedCount >= 40) unsavedCount = flushIfNeeded(unsavedCount);
               if (vimeoItems.length === 0) break;
               await sleep(80);
             }
           }
 
+          // Phase 4: US/English Dailymotion 2005+ viral clips sorted by views
           for (const query of DAILYMOTION_QUERIES[category]) {
             if (this.stopRequested || addedThisRun >= limitThisRun) break;
             if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
-
-            for (let page = 1; page <= 10; page += 1) {
+            for (let page = 1; page <= 8; page += 1) {
               if (this.stopRequested || addedThisRun >= limitThisRun) break;
               if (db.scrapeState.countsByCategory[category] >= targetForCategory) break;
-
               const dmItems = await fetchDailymotionVideos(query, page, 100);
               if (dmItems.length === 0) break;
-
-              const added = appendItems(dmItems, category);
-              unsavedCount += added;
-              if (unsavedCount >= 100) {
-                unsavedCount = flushIfNeeded(unsavedCount);
-              }
-              await sleep(140);
-            }
-          }
-
-          if (db.scrapeState.countsByCategory[category] < targetForCategory && addedThisRun < limitThisRun) {
-            for (const archiveQuery of ARCHIVE_QUERIES[category]) {
-              for (let page = 4; page <= 20; page += 1) {
-                if (db.scrapeState.countsByCategory[category] >= targetForCategory || addedThisRun >= limitThisRun) break;
-                const moreArchive = await fetchArchiveDirectVideos(archiveQuery, page, 30);
-                if (moreArchive.length === 0) break;
-                unsavedCount += appendItems(moreArchive, category);
-                if (unsavedCount >= 40) unsavedCount = flushIfNeeded(unsavedCount);
-                await sleep(140);
-              }
+              unsavedCount += appendItems(dmItems, category);
+              if (unsavedCount >= 100) unsavedCount = flushIfNeeded(unsavedCount);
+              await sleep(120);
             }
           }
 

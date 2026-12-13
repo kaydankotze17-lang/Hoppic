@@ -143,6 +143,7 @@ export interface VideoRecord {
   externalSourceUrl?: string | null;
   externalPlatform?: string | null;
   externalEmbedUrl?: string | null;
+  externalAudioUrl?: string | null;
   playbackMode?: 'native_video' | 'upgraded_embed' | 'poster_link';
   allowComments: 'everyone' | 'followers' | 'off';
   allowDownloads: boolean;
@@ -515,5 +516,6 @@ export interface ExternalScrapeStatus {
   };
   lastBatchAt: string | null;
   lastError: string | null;
+  catalogVersion?: number;
 }
 
