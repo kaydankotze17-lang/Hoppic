@@ -1,0 +1,529 @@
+/**
+ * @file src/server/storeCore.ts
+ * @description Runtime-agnostic datastore types, schema normalization, public/private projections,
+ * and audit logging for HopPic (zero filesystem or Express dependencies — works in both
+ * Cloudflare Workers and Node.js).
+ */
+
+import crypto from 'node:crypto';
+import type {
+  AccountState,
+  AgeCategory,
+  AuditLogRecord,
+  CleanupJobRecord,
+  CommentRecord,
+  CommunityGroupRecord,
+  CreatorApplicationRecord,
+  CreatorApplicationStatus,
+  DeletionJobRecord,
+  DirectMessageRecord,
+  DirectThreadRecord,
+  ExternalScrapeStatus,
+  FontChoice,
+  GroupEventRecord,
+  HypePromoCodeRecord,
+  MediaAssetRecord,
+  PlatformBadgeRecord,
+  PlatformConfigState,
+  PlatformRole,
+  PrivateAccountDetails,
+  PublicUserSummary,
+  SafetyReportRecord,
+  TeamId,
+  TextSizeId,
+  ThemeId,
+  VideoRecord,
+} from '../shared/types';
+import {
+  EXTERNAL_SOURCE_ACCOUNT,
+  SCRAPE_CATEGORY_TARGETS,
+  SCRAPE_TOTAL_TARGET,
+  createEmptyScrapeCounts,
+} from '../shared/feedScrollRules';
+import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
+
+export interface StoredUser {
+  id: string;
+  email: string;
+  username: string;
+  displayName: string;
+  passwordHash: string;
+  authProvider: 'email' | 'google';
+  googleSub?: string | null;
+  isVerifiedEmail: boolean;
+  emailVerificationCodeHash: string | null;
+  emailVerificationExpiresAt: string | null;
+  emailVerificationAttempts: number;
+  passwordResetCodeHash: string | null;
+  passwordResetExpiresAt: string | null;
+  passwordResetAttempts: number;
+  role: PlatformRole;
+  triageBadge: string | null;
+  teams: TeamId[];
+  badges: PlatformBadgeRecord[];
+  accountState: AccountState;
+  creatorStatus: CreatorApplicationStatus;
+  ageCategory: AgeCategory;
+  avatarUrl: string;
+  bannerUrl: string;
+  bannerText: string;
+  bio: string;
+  profileTheme: ThemeId;
+  profileFont: FontChoice;
+  profileTextSize?: TextSizeId;
+  twoFactorEnabled: boolean;
+  totpSecret: string | null;
+  dataSaverMode: boolean;
+  reducedMotion: boolean;
+  showInboxActivitySummary: boolean;
+  readReceiptsEnabled: boolean;
+  typingIndicatorsEnabled: boolean;
+  autoArchiveEnabled: boolean;
+  storageQuotaBytes: number | null;
+  blockedUserIds: string[];
+  mutedUserIds: string[];
+  notInterestedVideoIds?: string[];
+  notInterestedTags?: string[];
+  recommendationHistoryCount: number;
+  deletionScheduledAt: string | null;
+  deactivatedAt: string | null;
+  restrictionReason: string | null;
+  restrictionExpiresAt: string | null;
+  selfbotStrikes: number;
+  createdAt: string;
+}
+
+export interface StoredSession {
+  id: string;
+  userId: string;
+  userAgent: string;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export interface StoredDatabase {
+  founderBootstrapped: boolean;
+  config: PlatformConfigState;
+  users: StoredUser[];
+  sessions: StoredSession[];
+  creatorApplications: CreatorApplicationRecord[];
+  videos: VideoRecord[];
+  mediaAssets: MediaAssetRecord[];
+  cleanupJobs: CleanupJobRecord[];
+  deletionJobs: DeletionJobRecord[];
+  follows: Array<{ followerId: string; followingId: string }>;
+  videoLikes: Array<{ userId: string; videoId: string }>;
+  videoSaves: Array<{ userId: string; videoId: string; collection: string }>;
+  videoReposts: Array<{ userId: string; videoId: string }>;
+  comments: CommentRecord[];
+  commentLikes: Array<{ userId: string; commentId: string }>;
+  groups: CommunityGroupRecord[];
+  groupMemberships: Array<{
+    groupId: string;
+    userId: string;
+    role: 'Owner' | 'Admin' | 'Moderator' | 'Helper' | 'VIP' | 'Member';
+  }>;
+  events: GroupEventRecord[];
+  eventRsvps: Array<{ eventId: string; userId: string; status: 'going' | 'interested' | 'cant_attend' }>;
+  hypePromos: HypePromoCodeRecord[];
+  promoRedemptions: Array<{ promoId: string; userId: string; groupId: string; redeemedAt: string }>;
+  threads: DirectThreadRecord[];
+  messages: DirectMessageRecord[];
+  reports: SafetyReportRecord[];
+  auditLogs: AuditLogRecord[];
+  scrapeState: ExternalScrapeStatus;
+}
+
+export function getFounderConfiguredEmail(env?: RuntimeEnv): string {
+  return (getEnvVar('HOPPIC_FOUNDER_EMAIL', env) || 'kaydankotze17@gmail.com').trim().toLowerCase();
+}
+
+export function getConfiguredStorageQuotaBytes(env?: RuntimeEnv): number {
+  const parsed = Number(getEnvVar('HOPPIC_STORAGE_QUOTA_BYTES', env));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1024 * 1024 * 1024;
+}
+
+export function createCleanInitialDatabase(
+  storageUsedBytes = 0,
+  env?: RuntimeEnv,
+): StoredDatabase {
+  const now = new Date().toISOString();
+  const environment = getEnvVar('HOPPIC_ENVIRONMENT', env) || 'development';
+
+  const threads: DirectThreadRecord[] = [
+    {
+      id: 'thr_trust_safety_system',
+      title: 'HopPic Trust & Safety',
+      participantIds: ['system_trust_safety'],
+      isTrustSafetySystem: true,
+      isMessageRequest: false,
+      clearedForUserIds: [],
+      unreadCount: 1,
+      lastMessagePreview: 'Official security & moderation notices appear only in this channel.',
+      updatedAt: now,
+    },
+  ];
+
+  const messages: DirectMessageRecord[] = [
+    {
+      id: 'msg_ts_1',
+      threadId: 'thr_trust_safety_system',
+      senderId: 'system_trust_safety',
+      senderName: 'HopPic Trust & Safety',
+      senderUsername: 'trust_and_safety',
+      isSystemTrustSafety: true,
+      body: 'Official System Notice: HopPic Trust & Safety will never ask for your password, 2FA code, or private keys. This official card cannot be impersonated, replied to, or blocked.',
+      replyToId: null,
+      reactions: {},
+      editedAt: null,
+      createdAt: now,
+    },
+  ];
+
+  return {
+    founderBootstrapped: false,
+    config: {
+      publicViewerFeedEnabled: true,
+      creatorBetaOnlyMode: true,
+      storageQuotaBytes: getConfiguredStorageQuotaBytes(env),
+      storageUsedBytes,
+      quarantineCount: 0,
+      maintenanceMode: false,
+      maintenanceMessage: '',
+      disabledFeatures: {
+        uploads: false,
+        registration: false,
+        comments: false,
+        groups: false,
+      },
+      environment,
+      lastBackupExportAt: null,
+      deploymentHistory: [
+        {
+          id: 'dep_init_1',
+          version: '2026.12.13-prod',
+          environment,
+          status: 'healthy',
+          note: 'Initialised HopPic creator-beta baseline with HopPic Shield enabled.',
+          recordedAt: now,
+        },
+      ],
+    },
+    users: [],
+    sessions: [],
+    creatorApplications: [],
+    videos: [],
+    mediaAssets: [],
+    cleanupJobs: [],
+    deletionJobs: [],
+    follows: [],
+    videoLikes: [],
+    videoSaves: [],
+    videoReposts: [],
+    comments: [],
+    commentLikes: [],
+    groups: [],
+    groupMemberships: [],
+    events: [],
+    eventRsvps: [],
+    hypePromos: [],
+    promoRedemptions: [],
+    threads,
+    messages,
+    reports: [],
+    auditLogs: [
+      {
+        id: 'aud_init_1',
+        actorId: 'system',
+        actorUsername: 'system',
+        action: 'PLATFORM_INIT',
+        targetType: 'config',
+        targetId: 'hoppic',
+        summary: 'Initialized clean HopPic datastore. Founder bootstrap awaiting verified authentication.',
+        createdAt: now,
+      },
+    ],
+    scrapeState: {
+      status: 'idle',
+      totalTarget: SCRAPE_TOTAL_TARGET,
+      totalScraped: 0,
+      targets: { ...SCRAPE_CATEGORY_TARGETS },
+      countsByCategory: createEmptyScrapeCounts(),
+      lastBatchAt: null,
+      lastError: null,
+    },
+  };
+}
+
+export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): StoredDatabase {
+  if (!parsed.mediaAssets) parsed.mediaAssets = [];
+  if (!parsed.cleanupJobs) parsed.cleanupJobs = [];
+  if (!parsed.deletionJobs) parsed.deletionJobs = [];
+  if (!parsed.users) parsed.users = [];
+  if (!parsed.sessions) parsed.sessions = [];
+  if (!parsed.videos) parsed.videos = [];
+  if (!parsed.follows) parsed.follows = [];
+  if (!parsed.videoLikes) parsed.videoLikes = [];
+  if (!parsed.videoSaves) parsed.videoSaves = [];
+  if (!parsed.videoReposts) parsed.videoReposts = [];
+  if (!parsed.comments) parsed.comments = [];
+  if (!parsed.commentLikes) parsed.commentLikes = [];
+  if (!parsed.groups) parsed.groups = [];
+  if (!parsed.groupMemberships) parsed.groupMemberships = [];
+  if (!parsed.events) parsed.events = [];
+  if (!parsed.eventRsvps) parsed.eventRsvps = [];
+  if (!parsed.hypePromos) parsed.hypePromos = [];
+  if (!parsed.promoRedemptions) parsed.promoRedemptions = [];
+  if (!parsed.threads) parsed.threads = [];
+  if (!parsed.messages) parsed.messages = [];
+  if (!parsed.reports) parsed.reports = [];
+  if (!parsed.auditLogs) parsed.auditLogs = [];
+  if (!parsed.creatorApplications) parsed.creatorApplications = [];
+
+  if (!parsed.config.disabledFeatures) {
+    parsed.config.disabledFeatures = {
+      uploads: false,
+      registration: false,
+      comments: false,
+      groups: false,
+    };
+  }
+  if (typeof parsed.config.maintenanceMode !== 'boolean') {
+    parsed.config.maintenanceMode = false;
+    parsed.config.maintenanceMessage = '';
+  }
+  if (!parsed.config.environment) {
+    parsed.config.environment = getEnvVar('HOPPIC_ENVIRONMENT', env) || 'development';
+  }
+  if (!parsed.config.deploymentHistory) {
+    parsed.config.deploymentHistory = [];
+  }
+
+  for (const u of parsed.users) {
+    if (!Array.isArray(u.teams)) u.teams = [];
+    if (!Array.isArray(u.badges)) u.badges = [];
+    if (!Array.isArray(u.blockedUserIds)) u.blockedUserIds = [];
+    if (!Array.isArray(u.mutedUserIds)) u.mutedUserIds = [];
+    if (!Array.isArray(u.notInterestedVideoIds)) u.notInterestedVideoIds = [];
+    if (!Array.isArray(u.notInterestedTags)) u.notInterestedTags = [];
+    if (typeof u.autoArchiveEnabled !== 'boolean') u.autoArchiveEnabled = false;
+    if (u.storageQuotaBytes === undefined) u.storageQuotaBytes = null;
+    if (u.emailVerificationCodeHash === undefined) u.emailVerificationCodeHash = null;
+    if (u.emailVerificationExpiresAt === undefined) u.emailVerificationExpiresAt = null;
+    if (typeof u.emailVerificationAttempts !== 'number') u.emailVerificationAttempts = 0;
+    if (u.passwordResetCodeHash === undefined) u.passwordResetCodeHash = null;
+    if (u.passwordResetExpiresAt === undefined) u.passwordResetExpiresAt = null;
+    if (typeof u.passwordResetAttempts !== 'number') u.passwordResetAttempts = 0;
+    if (!['small', 'default', 'large', 'xlarge'].includes(String(u.profileTextSize))) {
+      u.profileTextSize = 'default';
+    }
+  }
+  for (const v of parsed.videos) {
+    if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
+    if (typeof v.watermarkIncludeCreator !== 'boolean') v.watermarkIncludeCreator = true;
+    if (v.externalSourceUrl === undefined) v.externalSourceUrl = null;
+    if (v.externalPlatform === undefined) v.externalPlatform = null;
+    if (v.externalEmbedUrl === undefined) v.externalEmbedUrl = null;
+    if (!v.playbackMode) {
+      v.playbackMode = v.videoUrl ? 'native_video' : v.externalEmbedUrl ? 'upgraded_embed' : 'poster_link';
+    }
+  }
+  for (const r of parsed.reports) {
+    if (!r.category) r.category = 'other';
+    if (!r.evidenceNote) r.evidenceNote = '';
+    if (!Array.isArray(r.internalNotes)) r.internalNotes = [];
+    if (r.assignedReviewerId === undefined) r.assignedReviewerId = null;
+    if (r.originalReviewerId === undefined) r.originalReviewerId = null;
+    if (r.appealReviewerId === undefined) r.appealReviewerId = null;
+    if (typeof r.mutedOrBlockedTarget !== 'boolean') r.mutedOrBlockedTarget = false;
+  }
+  if (!parsed.scrapeState || typeof parsed.scrapeState !== 'object') {
+    parsed.scrapeState = {
+      status: 'idle',
+      totalTarget: SCRAPE_TOTAL_TARGET,
+      totalScraped: 0,
+      targets: { ...SCRAPE_CATEGORY_TARGETS },
+      countsByCategory: createEmptyScrapeCounts(),
+      lastBatchAt: null,
+      lastError: null,
+    };
+  } else {
+    parsed.scrapeState.targets = { ...SCRAPE_CATEGORY_TARGETS };
+    parsed.scrapeState.totalTarget = SCRAPE_TOTAL_TARGET;
+    parsed.scrapeState.countsByCategory = {
+      ...createEmptyScrapeCounts(),
+      ...(parsed.scrapeState.countsByCategory || {}),
+    };
+    if (parsed.scrapeState.status === 'running') {
+      parsed.scrapeState.status = 'idle';
+    }
+  }
+  return parsed;
+}
+
+export function ensureExternalSourceAccount(db: StoredDatabase): StoredUser {
+  const existing = db.users.find(
+    (u) => u.id === EXTERNAL_SOURCE_ACCOUNT.id || u.username.toLowerCase() === EXTERNAL_SOURCE_ACCOUNT.username,
+  );
+  if (existing) {
+    if (existing.displayName !== EXTERNAL_SOURCE_ACCOUNT.displayName) {
+      existing.displayName = EXTERNAL_SOURCE_ACCOUNT.displayName;
+    }
+    if (existing.role === 'standard') {
+      existing.role = 'approved_creator';
+    }
+    existing.creatorStatus = 'approved';
+    existing.accountState = 'normal';
+    existing.isVerifiedEmail = true;
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+  const created: StoredUser = {
+    id: EXTERNAL_SOURCE_ACCOUNT.id,
+    email: EXTERNAL_SOURCE_ACCOUNT.email,
+    username: EXTERNAL_SOURCE_ACCOUNT.username,
+    displayName: EXTERNAL_SOURCE_ACCOUNT.displayName,
+    passwordHash: `disabled:${crypto.randomBytes(24).toString('hex')}`,
+    authProvider: 'email',
+    googleSub: null,
+    isVerifiedEmail: true,
+    emailVerificationCodeHash: null,
+    emailVerificationExpiresAt: null,
+    emailVerificationAttempts: 0,
+    passwordResetCodeHash: null,
+    passwordResetExpiresAt: null,
+    passwordResetAttempts: 0,
+    role: 'approved_creator',
+    triageBadge: null,
+    teams: [],
+    badges: [
+      {
+        id: 'badge_external_source_official',
+        label: 'External Source',
+        category: 'verification',
+        description: 'Official HopPic curated account for public external social & archive videos.',
+        awardedAt: now,
+      },
+    ],
+    accountState: 'normal',
+    creatorStatus: 'approved',
+    ageCategory: 'adult',
+    avatarUrl: '',
+    bannerUrl: '',
+    bannerText: 'External Source Videos',
+    bio: 'Public external videos aggregated from social platforms and open media archives with full source attribution.',
+    profileTheme: 'charcoal',
+    profileFont: 'system',
+    profileTextSize: 'default',
+    twoFactorEnabled: false,
+    totpSecret: null,
+    dataSaverMode: false,
+    reducedMotion: false,
+    showInboxActivitySummary: false,
+    readReceiptsEnabled: false,
+    typingIndicatorsEnabled: false,
+    autoArchiveEnabled: false,
+    storageQuotaBytes: null,
+    blockedUserIds: [],
+    mutedUserIds: [],
+    notInterestedVideoIds: [],
+    notInterestedTags: [],
+    recommendationHistoryCount: 0,
+    deletionScheduledAt: null,
+    deactivatedAt: null,
+    restrictionReason: null,
+    restrictionExpiresAt: null,
+    selfbotStrikes: 0,
+    createdAt: now,
+  };
+  db.users.push(created);
+  return created;
+}
+
+export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSummary {
+  const followersCount = db.follows.filter((f) => f.followingId === user.id).length;
+  const followingCount = db.follows.filter((f) => f.followerId === user.id).length;
+  const userVideoIds = new Set(db.videos.filter((v) => v.creatorId === user.id && !v.isArchived).map((v) => v.id));
+  const totalLikesReceived = db.videoLikes.filter((l) => userVideoIds.has(l.videoId)).length;
+  const theme: ThemeId =
+    user.profileTheme === 'white' ? 'white' : user.profileTheme === 'forest' ? 'forest' : 'charcoal';
+
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl || '',
+    bannerUrl: user.bannerUrl || '',
+    bannerText: user.bannerText,
+    bio: user.bio,
+    role: user.role,
+    triageBadge: user.triageBadge,
+    teams: user.teams || [],
+    badges: user.badges || [],
+    accountState: user.accountState,
+    creatorStatus: user.creatorStatus,
+    followersCount,
+    followingCount,
+    totalLikesReceived,
+    profileTheme: theme,
+    profileFont: user.profileFont === 'dm_sans' ? 'dm_sans' : 'system',
+    profileTextSize: ['small', 'default', 'large', 'xlarge'].includes(String(user.profileTextSize))
+      ? (user.profileTextSize as TextSizeId)
+      : 'default',
+    isVerifiedEmail: user.isVerifiedEmail,
+    twoFactorEnabled: user.twoFactorEnabled,
+    isPendingDeletion: Boolean(user.deletionScheduledAt),
+    createdAt: user.createdAt,
+  };
+}
+
+export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateAccountDetails {
+  return {
+    ...toPublicUser(db, user),
+    email: user.email,
+    authProvider: user.authProvider || 'email',
+    ageCategory: user.ageCategory,
+    dataSaverMode: user.dataSaverMode,
+    reducedMotion: user.reducedMotion,
+    showInboxActivitySummary: user.showInboxActivitySummary,
+    readReceiptsEnabled: user.readReceiptsEnabled,
+    typingIndicatorsEnabled: user.typingIndicatorsEnabled,
+    autoArchiveEnabled: Boolean(user.autoArchiveEnabled),
+    storageQuotaBytes: user.storageQuotaBytes ?? null,
+    blockedUserIds: user.blockedUserIds || [],
+    mutedUserIds: user.mutedUserIds || [],
+    notInterestedVideoIds: user.notInterestedVideoIds || [],
+    notInterestedTags: user.notInterestedTags || [],
+    recommendationHistoryCount: user.recommendationHistoryCount,
+    deletionScheduledAt: user.deletionScheduledAt,
+    deactivatedAt: user.deactivatedAt,
+    restrictionReason: user.restrictionReason,
+    restrictionExpiresAt: user.restrictionExpiresAt,
+    selfbotStrikes: user.selfbotStrikes,
+  };
+}
+
+export function addAuditLog(
+  db: StoredDatabase,
+  actorId: string,
+  actorUsername: string,
+  action: string,
+  targetType: string,
+  targetId: string,
+  summary: string,
+): void {
+  db.auditLogs.unshift({
+    id: `aud_${crypto.randomBytes(6).toString('hex')}`,
+    actorId,
+    actorUsername,
+    action,
+    targetType,
+    targetId,
+    summary,
+    createdAt: new Date().toISOString(),
+  });
+  if (db.auditLogs.length > 250) {
+    db.auditLogs.length = 250;
+  }
+}

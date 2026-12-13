@@ -1,0 +1,216 @@
+/**
+ * @file src/worker.ts
+ * @description Cloudflare Workers production entry point for HopPic.
+ * Serves the built Vite frontend via `[assets]` binding and routes `/api/*` +
+ * `/auth/callback*` through the runtime-agnostic Web API router backed by
+ * Supabase persistence and Cloudinary / Supabase cardless media storage.
+ */
+
+import { getEnvVar, runWithRuntimeEnv, type RuntimeEnv } from './server/runtimeEnv';
+import { runBoundedWorkerScrapeBatch, syncScrapeCountsFromVideos } from './server/scraperCore';
+import {
+  createCleanInitialDatabase,
+  ensureExternalSourceAccount,
+  normalizeExistingDb,
+  type StoredDatabase,
+} from './server/storeCore';
+import {
+  isSupabaseConfigured,
+  loadPlatformStateFromSupabase,
+  savePlatformStateToSupabase,
+} from './server/supabaseClient';
+import { handleWebApiRequest, type WebApiPlatformAdapter } from './server/webApi';
+
+interface WorkerAssetsBinding {
+  fetch: (input: Request | URL | string, init?: RequestInit) => Promise<Response>;
+}
+
+export interface WorkerEnv extends RuntimeEnv {
+  ASSETS?: WorkerAssetsBinding;
+}
+
+interface ExecutionCtxLike {
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
+
+const CACHE_TTL_MS = 4000;
+let cachedDb: StoredDatabase | null = null;
+let cachedAtMs = 0;
+let warmupScheduled = false;
+
+function withSecurityHeaders(response: Response, extra?: Record<string, string>): Response {
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) {
+      headers.set(k, v);
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function isNoStoreStaticPath(pathname: string, contentType: string): boolean {
+  if (contentType.includes('text/html')) return true;
+  if (
+    pathname === '/' ||
+    pathname === '/index.html' ||
+    pathname === '/sw.js' ||
+    pathname === '/registerSW.js' ||
+    pathname === '/manifest.webmanifest' ||
+    pathname === '/manifest.json'
+  ) {
+    return true;
+  }
+  if (/^\/workbox-[^/]+\.js$/i.test(pathname)) return true;
+  return false;
+}
+
+async function loadWorkerDatabase(env: WorkerEnv, forceFresh = false): Promise<StoredDatabase> {
+  const now = Date.now();
+  if (!forceFresh && cachedDb && now - cachedAtMs < CACHE_TTL_MS) {
+    return cachedDb;
+  }
+
+  if (!isSupabaseConfigured(env)) {
+    if (!cachedDb) {
+      const initial = createCleanInitialDatabase(0, env);
+      ensureExternalSourceAccount(initial);
+      cachedDb = initial;
+    }
+    cachedAtMs = now;
+    return cachedDb;
+  }
+
+  const loaded = await loadPlatformStateFromSupabase<StoredDatabase>(env);
+  if (!loaded.ok) {
+    throw new Error(loaded.error);
+  }
+
+  let db: StoredDatabase;
+  if (!loaded.state) {
+    db = createCleanInitialDatabase(0, env);
+    ensureExternalSourceAccount(db);
+    await savePlatformStateToSupabase(db, env);
+  } else {
+    db = normalizeExistingDb(loaded.state, env);
+    ensureExternalSourceAccount(db);
+  }
+
+  cachedDb = db;
+  cachedAtMs = now;
+  return db;
+}
+
+async function saveWorkerDatabase(db: StoredDatabase, env: WorkerEnv): Promise<void> {
+  cachedDb = db;
+  cachedAtMs = Date.now();
+  if (!isSupabaseConfigured(env)) {
+    return;
+  }
+  const saved = await savePlatformStateToSupabase(db, env);
+  if (!saved.ok) {
+    throw new Error(saved.error || 'Failed to persist datastore snapshot to Supabase.');
+  }
+}
+
+export default {
+  async fetch(request: Request, env: WorkerEnv, ctx?: ExecutionCtxLike): Promise<Response> {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    // 1. Route API and Google OAuth 2.0 callback requests through unified Web API handler
+    if (
+      pathname === '/api' ||
+      pathname.startsWith('/api/') ||
+      pathname === '/auth/callback' ||
+      pathname === '/auth/callback/'
+    ) {
+      return runWithRuntimeEnv(env, async () => {
+        const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method.toUpperCase());
+        const adapter: WebApiPlatformAdapter = {
+          runtime: 'worker',
+          env,
+          loadDb: async () => {
+            const db = await loadWorkerDatabase(env, isMutation);
+            if (!warmupScheduled && db.videos.length === 0 && pathname === '/api/feed') {
+              warmupScheduled = true;
+              const warmTask = runBoundedWorkerScrapeBatch(db, 40)
+                .then(() => saveWorkerDatabase(db, env))
+                .catch((err) => {
+                  console.warn('[HopPic Worker] Initial external feed warm-up skipped:', err);
+                });
+              if (ctx?.waitUntil) {
+                ctx.waitUntil(warmTask);
+              }
+            }
+            return db;
+          },
+          saveDb: (db) => saveWorkerDatabase(db, env),
+          getScrapeStatus: async (db) => ({ ...syncScrapeCountsFromVideos(db) }),
+          runScrapeBatch: async (db, maxNewVideos) => {
+            const status = await runBoundedWorkerScrapeBatch(db, maxNewVideos || 80);
+            return status;
+          },
+        };
+
+        const response = await handleWebApiRequest(request, adapter);
+        return withSecurityHeaders(response);
+      });
+    }
+
+    // 2. Reject unhosted legacy /uploads/ calls cleanly if static assets do not provide them
+    if (pathname.startsWith('/uploads/')) {
+      return withSecurityHeaders(
+        new Response(
+          JSON.stringify({
+            error:
+              'Local /uploads storage is unavailable on Cloudflare Workers. Configure Cloudinary or Supabase Storage.',
+          }),
+          {
+            status: 404,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+            },
+          },
+        ),
+      );
+    }
+
+    // 3. Serve built Vite SPA & static files from Workers Assets binding
+    if (!env.ASSETS || typeof env.ASSETS.fetch !== 'function') {
+      return withSecurityHeaders(
+        new Response(
+          `HopPic static asset binding (ASSETS) is missing in ${getEnvVar('HOPPIC_ENVIRONMENT', env) || 'worker'}.`,
+          {
+            status: 500,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+          },
+        ),
+      );
+    }
+
+    const assetResp = await env.ASSETS.fetch(request);
+    const contentType = assetResp.headers.get('content-type') || '';
+
+    if (isNoStoreStaticPath(pathname, contentType)) {
+      return withSecurityHeaders(assetResp, {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      });
+    }
+
+    if (pathname.startsWith('/assets/')) {
+      return withSecurityHeaders(assetResp, {
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      });
+    }
+
+    return withSecurityHeaders(assetResp);
+  },
+};

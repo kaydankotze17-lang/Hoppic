@@ -459,5 +459,296 @@ test('External social video parser upgrades YouTube, Shorts, Vimeo, TikTok, and 
   assert.equal(unsafe.valid, false);
 });
 
+import {
+  SCRAPE_CATEGORY_ORDER,
+  SCRAPE_CATEGORY_TARGETS,
+  SCRAPE_TOTAL_TARGET,
+  computeSnapTargetIndex,
+  getNextScrapeCategory,
+  getRemainingScrapeQuotas,
+  getTotalScrapeCount,
+  shouldCommitReleasedSlide,
+} from './feedScrollRules';
+
+test('Feed scroll playback only commits when user lets go of gesture', () => {
+  assert.equal(computeSnapTargetIndex(0, 800, 10), 0);
+  assert.equal(computeSnapTargetIndex(780, 800, 10), 1);
+  assert.equal(computeSnapTargetIndex(99999, 800, 10), 9);
+
+  // While user is still holding/dragging past 60% into next video, NEVER switch active video
+  const whileHolding = shouldCommitReleasedSlide({
+    isUserHolding: true,
+    currentIndex: 0,
+    scrollTop: 580,
+    clientHeight: 800,
+    totalCount: 10,
+  });
+  assert.deepEqual(whileHolding, { commit: false, targetIndex: 0 });
+
+  // As soon as user lets go and slide snaps to next video, commit the switch
+  const afterRelease = shouldCommitReleasedSlide({
+    isUserHolding: false,
+    currentIndex: 0,
+    scrollTop: 790,
+    clientHeight: 800,
+    totalCount: 10,
+  });
+  assert.deepEqual(afterRelease, { commit: true, targetIndex: 1 });
+});
+
+test('10,000-video external scrape quotas follow 2K Meme -> 2K Anime/Movie -> 2K Educational -> 4K Random order', () => {
+  assert.equal(SCRAPE_TOTAL_TARGET, 10000);
+  assert.deepEqual(SCRAPE_CATEGORY_ORDER, ['meme', 'anime_movie_edits', 'educational', 'random']);
+  assert.deepEqual(SCRAPE_CATEGORY_TARGETS, {
+    meme: 2000,
+    anime_movie_edits: 2000,
+    educational: 2000,
+    random: 4000,
+  });
+
+  assert.equal(getNextScrapeCategory({ meme: 1999, anime_movie_edits: 0, educational: 0, random: 0 }), 'meme');
+  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 10, educational: 0, random: 0 }), 'anime_movie_edits');
+  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 2000, educational: 5, random: 0 }), 'educational');
+  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 2000, educational: 2000, random: 3999 }), 'random');
+  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 2000, educational: 2000, random: 4000 }), null);
+
+  const rem = getRemainingScrapeQuotas({ meme: 500, anime_movie_edits: 2000, educational: 1500, random: 100 });
+  assert.deepEqual(rem, { meme: 1500, anime_movie_edits: 0, educational: 500, random: 3900 });
+  assert.equal(getTotalScrapeCount({ meme: 500, anime_movie_edits: 2000, educational: 1500, random: 100 }), 4100);
+});
+
+import {
+  createSignedOAuthStateCookie,
+  isAllowedRequestOrigin,
+} from '../server/oauthHelpers';
+import { signCloudinaryParams, toOptimizedCloudinaryUrl } from '../server/cloudinary';
+import { createCleanInitialDatabase, ensureExternalSourceAccount } from '../server/storeCore';
+import { handleWebApiRequest, type WebApiPlatformAdapter } from '../server/webApi';
+import { signSessionId } from '../server/auth';
+import { EXTERNAL_SOURCE_ACCOUNT } from './feedScrollRules';
+
+test('Cross-isolate signed OAuth cookie state verifies across isolates and rejects tampering', () => {
+  const env = { HOPPIC_SESSION_SECRET: 'test_worker_secret_hex_1234567890abcdef' };
+  const issued = createSignedOAuthStateCookie(env);
+  assert.ok(issued.cookieToken.startsWith('v2.'));
+  assert.equal(issued.state.length, 64);
+
+  // Tampered signature must fail
+  const tampered = issued.cookieToken.slice(0, -4) + '0000';
+  assert.equal(consumeOAuthState(issued.state, tampered, env).ok, false);
+
+  // Wrong state parameter must fail
+  assert.equal(consumeOAuthState('wrong_state', issued.cookieToken, env).ok, false);
+
+  // Valid token + state succeeds even without any in-memory map entry
+  const valid = consumeOAuthState(issued.state, issued.cookieToken, env);
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.ok(valid.codeVerifier.length >= 32);
+  }
+});
+
+test('Cloudinary signing and mobile URL optimization produce deterministic output without exposing secret', async () => {
+  const sig = await signCloudinaryParams({ folder: 'hoppic/videos', timestamp: 1700000000 }, 'my_secret');
+  assert.equal(sig.length, 40);
+  assert.match(sig, /^[a-f0-9]{40}$/);
+
+  const optimized = toOptimizedCloudinaryUrl(
+    'https://res.cloudinary.com/demo/video/upload/v1700000000/hoppic/clip.mp4',
+    'video',
+  );
+  assert.equal(
+    optimized,
+    'https://res.cloudinary.com/demo/video/upload/f_auto,q_auto:good/v1700000000/hoppic/clip.mp4',
+  );
+  assert.equal(toOptimizedCloudinaryUrl(optimized, 'video'), optimized);
+});
+
+test('Unified Web API enforces origin, authentication, URL safety, and paginated External Source Videos feed', async () => {
+  const env = {
+    HOPPIC_ENVIRONMENT: 'production',
+    APP_URL: 'https://hoppic.example.workers.dev',
+    HOPPIC_SESSION_SECRET: 'worker_test_session_secret_value_0123456789',
+  };
+  const db = createCleanInitialDatabase(0, env);
+  const extAccount = ensureExternalSourceAccount(db);
+  db.users.push({
+    id: 'usr_tester',
+    email: 'tester@example.com',
+    username: 'tester',
+    displayName: 'Tester',
+    passwordHash: '',
+    authProvider: 'google',
+    isVerifiedEmail: true,
+    emailVerificationCodeHash: null,
+    emailVerificationExpiresAt: null,
+    emailVerificationAttempts: 0,
+    passwordResetCodeHash: null,
+    passwordResetExpiresAt: null,
+    passwordResetAttempts: 0,
+    role: 'standard',
+    triageBadge: null,
+    teams: [],
+    badges: [],
+    accountState: 'normal',
+    creatorStatus: 'none',
+    ageCategory: 'adult',
+    avatarUrl: '',
+    bannerUrl: '',
+    bannerText: '',
+    bio: '',
+    profileTheme: 'charcoal',
+    profileFont: 'system',
+    profileTextSize: 'default',
+    twoFactorEnabled: false,
+    totpSecret: null,
+    dataSaverMode: false,
+    reducedMotion: false,
+    showInboxActivitySummary: true,
+    readReceiptsEnabled: true,
+    typingIndicatorsEnabled: true,
+    autoArchiveEnabled: false,
+    storageQuotaBytes: null,
+    blockedUserIds: [],
+    mutedUserIds: [],
+    recommendationHistoryCount: 0,
+    deletionScheduledAt: null,
+    deactivatedAt: null,
+    restrictionReason: null,
+    restrictionExpiresAt: null,
+    selfbotStrikes: 0,
+    createdAt: new Date().toISOString(),
+  });
+  db.sessions.push({
+    id: 'sid_test_user',
+    userId: 'usr_tester',
+    userAgent: 'TestBrowser',
+    createdAt: new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+  });
+  db.videos.push({
+    id: 'vid_ext_sample',
+    creatorId: extAccount.id,
+    creatorUsername: extAccount.username,
+    creatorDisplayName: EXTERNAL_SOURCE_ACCOUNT.displayName,
+    creatorAvatarUrl: '',
+    title: 'Sample Meme Clip',
+    caption: '',
+    hashtags: ['meme'],
+    soundTitle: 'Dailymotion · Creator',
+    soundPermittedReuse: false,
+    videoUrl: '',
+    posterUrl: 'https://s1.dmcdn.net/v/test/x720',
+    mimeType: 'video/mp4',
+    fileSizeBytes: 0,
+    durationSec: 20,
+    trimStartSec: 0,
+    trimEndSec: 20,
+    textOverlay: '',
+    visibility: 'public',
+    processingStatus: 'ready',
+    rightsBasis: 'authorised_embed',
+    sourceAttribution: 'External · Dailymotion',
+    externalSourceUrl: 'https://www.dailymotion.com/video/x8abcde',
+    externalPlatform: 'Dailymotion',
+    externalEmbedUrl: 'https://www.dailymotion.com/embed/video/x8abcde',
+    playbackMode: 'upgraded_embed',
+    allowComments: 'everyone',
+    allowDownloads: false,
+    watermarkIncludeCreator: false,
+    isFeatured: false,
+    isArchived: false,
+    archivedAt: null,
+    likesCount: 0,
+    commentsCount: 0,
+    repostsCount: 0,
+    savesCount: 0,
+    downloadsCount: 0,
+    viewsCount: 0,
+    createdAt: new Date().toISOString(),
+  });
+
+  const adapter: WebApiPlatformAdapter = {
+    runtime: 'worker',
+    env,
+    loadDb: async () => db,
+    saveDb: async () => undefined,
+    getScrapeStatus: async () => db.scrapeState,
+    runScrapeBatch: async () => db.scrapeState,
+  };
+
+  assert.equal(isAllowedRequestOrigin('https://evil.example.com', 'https://hoppic.example.workers.dev', env), false);
+  assert.equal(isAllowedRequestOrigin('https://hoppic.example.workers.dev', 'https://hoppic.example.workers.dev', env), true);
+
+  // 1. Cross-origin POST rejected with 403
+  const crossOriginResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/auth/logout', {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example.com' },
+    }),
+    adapter,
+  );
+  assert.equal(crossOriginResp.status, 403);
+
+  // 2. Unauthenticated write rejected with 401
+  const unauthCommentResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/videos/vid_ext_sample/comments', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+      },
+      body: JSON.stringify({ body: 'Nice clip' }),
+    }),
+    adapter,
+  );
+  assert.equal(unauthCommentResp.status, 401);
+
+  // 3. Unsafe comment image attachment URL rejected with 400
+  const signedCookie = `hoppic_sid=${encodeURIComponent(signSessionId('sid_test_user', env))}`;
+  const badCommentResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/videos/vid_ext_sample/comments', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Cookie: signedCookie,
+      },
+      body: JSON.stringify({
+        body: 'Check link',
+        attachmentMime: 'image/png',
+        imageAttachmentUrl: 'javascript:alert(1)',
+      }),
+    }),
+    adapter,
+  );
+  assert.equal(badCommentResp.status, 400);
+
+  // 4. Health & paginated feed report Worker runtime and External Source Videos
+  const healthResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/health'),
+    adapter,
+  );
+  assert.equal(healthResp.status, 200);
+  const healthJson = (await healthResp.json()) as { runtime: string };
+  assert.equal(healthJson.runtime, 'worker');
+
+  const feedResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/feed?offset=0&limit=5'),
+    adapter,
+  );
+  assert.equal(feedResp.status, 200);
+  const feedJson = (await feedResp.json()) as {
+    totalCount: number;
+    hasMore: boolean;
+    videos: Array<{ creatorDisplayName: string }>;
+  };
+  assert.equal(feedJson.totalCount, 1);
+  assert.equal(feedJson.hasMore, false);
+  assert.equal(feedJson.videos[0].creatorDisplayName, 'External Source Videos');
+});
+
+
+
 
 

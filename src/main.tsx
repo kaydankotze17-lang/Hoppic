@@ -1,5 +1,83 @@
-import {createRoot} from 'react-dom/client';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { ErrorBoundary, clearHopPicCachesAndReload } from './components/ErrorBoundary.tsx';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(<App />);
+const RECOVERY_GUARD_KEY = 'hoppic_chunk_recovery_at';
+
+function triggerGuardedAssetRecovery(): void {
+  try {
+    const last = Number(window.sessionStorage.getItem(RECOVERY_GUARD_KEY) || '0');
+    if (Date.now() - last < 15_000) {
+      return;
+    }
+    window.sessionStorage.setItem(RECOVERY_GUARD_KEY, String(Date.now()));
+  } catch {
+    // Continue even if sessionStorage is disabled
+  }
+  void clearHopPicCachesAndReload();
+}
+
+function isChunkOrAssetLoadError(reasonOrEvent: unknown): boolean {
+  const text =
+    reasonOrEvent instanceof Error
+      ? reasonOrEvent.message
+      : typeof reasonOrEvent === 'string'
+      ? reasonOrEvent
+      : '';
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError|Unable to preload CSS/i.test(
+    text,
+  );
+}
+
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  triggerGuardedAssetRecovery();
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  if (isChunkOrAssetLoadError(event.reason)) {
+    event.preventDefault();
+    triggerGuardedAssetRecovery();
+  }
+});
+
+// Clean up any legacy dev Service Workers in development or preview so stale bundles never persist
+if (import.meta.env.DEV && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .catch(() => {});
+} else if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
+  const updateSW = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      void updateSW(true);
+    },
+    onRegisterError(err) {
+      console.warn('[HopPic PWA] Service worker registration skipped:', err);
+    },
+  });
+}
+
+const rootEl = document.getElementById('root');
+if (!rootEl) {
+  throw new Error('Root element #root not found in document.');
+}
+
+createRoot(rootEl).render(
+  <StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </StrictMode>,
+);

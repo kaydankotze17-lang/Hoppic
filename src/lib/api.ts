@@ -1,10 +1,6 @@
 /**
  * @file src/lib/api.ts
- * @description Typed HTTP client helpers for calling the HopPic Express API.
- *
- * Beginner Note:
- * Using `credentials: 'include'` tells the browser to send our HTTP-only
- * `hoppic_sid` session cookie automatically on every API request.
+ * @description Typed HTTP client helpers for calling the HopPic API (Node Express or Cloudflare Workers).
  */
 
 export class ApiError extends Error {
@@ -27,11 +23,28 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const controller = !options.signal ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 15_000) : null;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers,
+      credentials: 'include',
+      signal: options.signal || controller?.signal,
+    });
+  } catch (err) {
+    if (timeoutId) clearTimeout(timeoutId);
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    throw new ApiError(
+      isAbort ? 'Request timed out. Please check your connection.' : 'Network error while reaching HopPic.',
+      0,
+      {},
+    );
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   const text = await res.text();
   let parsed: Record<string, unknown> = {};

@@ -496,3 +496,24 @@ export interface PlatformConfigState {
   lastBackupExportAt: string | null;
   deploymentHistory: DeploymentHistoryRecord[];
 }
+
+export interface ExternalScrapeStatus {
+  status: 'idle' | 'running' | 'completed';
+  totalTarget: number;
+  totalScraped: number;
+  targets: {
+    meme: number;
+    anime_movie_edits: number;
+    educational: number;
+    random: number;
+  };
+  countsByCategory: {
+    meme: number;
+    anime_movie_edits: number;
+    educational: number;
+    random: number;
+  };
+  lastBatchAt: string | null;
+  lastError: string | null;
+}
+

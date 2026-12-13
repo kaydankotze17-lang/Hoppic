@@ -9,3 +9,7 @@ coverage/
 server/data/
 public/uploads/
 .playwright-cli/
+.wrangler/
+.wrangler-dist/
+dev-dist/
+

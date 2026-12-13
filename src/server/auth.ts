@@ -1,19 +1,21 @@
 /**
  * @file src/server/auth.ts
- * @description Server-side authentication utilities: password hashing, signed
- * HTTP-only session cookies, TOTP 2FA verification, and request rate limiting.
+ * @description Runtime-agnostic authentication utilities: password hashing, signed
+ * HTTP-only session cookies, TOTP 2FA verification, and bounded request rate limiting.
+ * Works identically in Cloudflare Workers (`nodejs_compat`) and Node.js.
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { isHttpsRuntime } from './oauthHelpers';
+import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
 export const SESSION_COOKIE_NAME = 'hoppic_sid';
 
 const RUNTIME_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 
-function getSessionSecret(): string {
-  const configured = process.env['HOPPIC_SESSION_SECRET'];
+export function getSessionSecret(env?: RuntimeEnv): string {
+  const configured = getEnvVar('HOPPIC_SESSION_SECRET', env).trim();
   if (configured && !configured.startsWith('REPLACE_WITH_')) {
     return configured;
   }
@@ -22,36 +24,54 @@ function getSessionSecret(): string {
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  if (typeof crypto.scryptSync === 'function') {
+    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  }
+  const derived = crypto.pbkdf2Sync(password, salt, 120_000, 64, 'sha256').toString('hex');
+  return `pbkdf2:${salt}:${derived}`;
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (!storedHash) return false;
+  if (storedHash.startsWith('pbkdf2:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return false;
+    const [, salt, originalHex] = parts;
+    const derivedBuf = crypto.pbkdf2Sync(password, salt, 120_000, 64, 'sha256');
+    const originalBuf = Buffer.from(originalHex, 'hex');
+    if (derivedBuf.length !== originalBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, originalBuf);
+  }
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, originalHex] = parts;
+  if (typeof crypto.scryptSync !== 'function') return false;
   const derivedBuf = crypto.scryptSync(password, salt, 64);
   const originalBuf = Buffer.from(originalHex, 'hex');
   if (derivedBuf.length !== originalBuf.length) return false;
   return crypto.timingSafeEqual(derivedBuf, originalBuf);
 }
 
-export function signSessionId(sessionId: string): string {
+export function signSessionId(sessionId: string, env?: RuntimeEnv): string {
   const sig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', getSessionSecret(env))
     .update(sessionId)
     .digest('hex');
   return `${sessionId}.${sig}`;
 }
 
-export function verifySignedSessionCookie(cookieValue: string | undefined): string | null {
+export function verifySignedSessionCookie(
+  cookieValue: string | undefined,
+  env?: RuntimeEnv,
+): string | null {
   if (!cookieValue) return null;
   const dotIdx = cookieValue.lastIndexOf('.');
   if (dotIdx <= 0) return null;
   const sessionId = cookieValue.slice(0, dotIdx);
   const providedSig = cookieValue.slice(dotIdx + 1);
   const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', getSessionSecret(env))
     .update(sessionId)
     .digest('hex');
   const a = Buffer.from(providedSig, 'hex');
@@ -60,19 +80,50 @@ export function verifySignedSessionCookie(cookieValue: string | undefined): stri
   return crypto.timingSafeEqual(a, b) ? sessionId : null;
 }
 
-export function parseCookies(req: Request): Record<string, string> {
-  const header = req.headers.cookie;
+export function parseCookieHeader(header: string | null | undefined): Record<string, string> {
   if (!header) return {};
   const result: Record<string, string> = {};
   for (const part of header.split(';')) {
     const eq = part.indexOf('=');
     if (eq > -1) {
-      const k = decodeURIComponent(part.slice(0, eq).trim());
-      const v = decodeURIComponent(part.slice(eq + 1).trim());
-      result[k] = v;
+      try {
+        const k = decodeURIComponent(part.slice(0, eq).trim());
+        const v = decodeURIComponent(part.slice(eq + 1).trim());
+        result[k] = v;
+      } catch {
+        // ignore malformed cookie encoding
+      }
     }
   }
   return result;
+}
+
+export function serializeCookie(
+  name: string,
+  value: string,
+  options: {
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: 'lax' | 'strict' | 'none';
+    path?: string;
+    maxAgeSeconds?: number;
+  },
+): string {
+  const parts = [`${encodeURIComponent(name)}=${encodeURIComponent(value)}`];
+  parts.push(`Path=${options.path || '/'}`);
+  if (typeof options.maxAgeSeconds === 'number') {
+    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`);
+  }
+  if (options.httpOnly !== false) parts.push('HttpOnly');
+  if (options.secure) parts.push('Secure');
+  const sameSite =
+    options.sameSite === 'none' ? 'None' : options.sameSite === 'strict' ? 'Strict' : 'Lax';
+  parts.push(`SameSite=${sameSite}`);
+  return parts.join('; ');
+}
+
+export function parseCookies(req: Request): Record<string, string> {
+  return parseCookieHeader(req.headers.cookie);
 }
 
 export function getSessionCookieOptions(req?: Request) {
@@ -166,12 +217,24 @@ export function verifyTotpCode(secretBase32: string, code: string): boolean {
 }
 
 // ============================================================================
-// SIMPLE SLIDING-WINDOW RATE LIMITER
+// BOUNDED SLIDING-WINDOW RATE LIMITER
 // ============================================================================
 const rateBuckets = new Map<string, number[]>();
+const MAX_RATE_BUCKETS = 4000;
 
 export function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now();
+  if (rateBuckets.size > MAX_RATE_BUCKETS) {
+    for (const [bucketKey, tsList] of rateBuckets.entries()) {
+      const fresh = tsList.filter((t) => now - t < windowMs);
+      if (fresh.length === 0) {
+        rateBuckets.delete(bucketKey);
+      } else {
+        rateBuckets.set(bucketKey, fresh);
+      }
+      if (rateBuckets.size <= MAX_RATE_BUCKETS / 2) break;
+    }
+  }
   const timestamps = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
   if (timestamps.length >= maxRequests) {
     rateBuckets.set(key, timestamps);

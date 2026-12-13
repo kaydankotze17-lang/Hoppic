@@ -1,9 +1,10 @@
 /**
  * @file src/server/email.ts
- * @description Server-side email delivery for HopPic verification and recovery codes.
- * Reads EMAIL_PROVIDER_API_KEY and EMAIL_FROM_ADDRESS only from process.env.
- * Never logs or returns raw verification/recovery codes.
+ * @description Runtime-agnostic server-side email delivery for HopPic verification and recovery codes.
+ * Reads EMAIL_PROVIDER_API_KEY and EMAIL_FROM_ADDRESS from Worker bindings or process.env.
  */
+
+import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
 export interface EmailSendResult {
   configured: boolean;
@@ -11,9 +12,9 @@ export interface EmailSendResult {
   error?: string;
 }
 
-export function isEmailProviderConfigured(): boolean {
-  const apiKey = (process.env['EMAIL_PROVIDER_API_KEY'] || '').trim();
-  const fromAddress = (process.env['EMAIL_FROM_ADDRESS'] || '').trim();
+export function isEmailProviderConfigured(env?: RuntimeEnv): boolean {
+  const apiKey = getEnvVar('EMAIL_PROVIDER_API_KEY', env).trim();
+  const fromAddress = getEnvVar('EMAIL_FROM_ADDRESS', env).trim();
   return Boolean(
     apiKey &&
       fromAddress &&
@@ -22,15 +23,18 @@ export function isEmailProviderConfigured(): boolean {
   );
 }
 
-export async function sendTransactionalCodeEmail(options: {
-  to: string;
-  subject: string;
-  heading: string;
-  code: string;
-  expiresMinutes: number;
-  purposeLine: string;
-}): Promise<EmailSendResult> {
-  if (!isEmailProviderConfigured()) {
+export async function sendTransactionalCodeEmail(
+  options: {
+    to: string;
+    subject: string;
+    heading: string;
+    code: string;
+    expiresMinutes: number;
+    purposeLine: string;
+  },
+  env?: RuntimeEnv,
+): Promise<EmailSendResult> {
+  if (!isEmailProviderConfigured(env)) {
     return {
       configured: false,
       delivered: false,
@@ -38,8 +42,8 @@ export async function sendTransactionalCodeEmail(options: {
     };
   }
 
-  const apiKey = process.env['EMAIL_PROVIDER_API_KEY']!.trim();
-  const from = process.env['EMAIL_FROM_ADDRESS']!.trim();
+  const apiKey = getEnvVar('EMAIL_PROVIDER_API_KEY', env).trim();
+  const from = getEnvVar('EMAIL_FROM_ADDRESS', env).trim();
 
   const textBody = [
     options.heading,

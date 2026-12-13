@@ -37,6 +37,7 @@ import {
   formatFileSizeLabel,
   sanitizeExternalHttpUrl,
 } from '../shared/videoRules';
+import { shouldCommitReleasedSlide } from '../shared/feedScrollRules';
 import type { CommentRecord, PrivateAccountDetails, VideoRecord, VideoVisibility } from '../shared/types';
 import { HopPicLogo } from './HopPicLogo';
 import { SecretWarningDialog } from './SecretWarningDialog';
@@ -45,6 +46,10 @@ import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface VideoFeedViewProps {
   videos: VideoRecord[];
+  totalVideosCount?: number;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   activeTab: 'for_you' | 'following';
   onTabChange: (tab: 'for_you' | 'following') => void;
   searchQuery: string;
@@ -66,6 +71,10 @@ interface VideoFeedViewProps {
 
 export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   videos,
+  totalVideosCount,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   activeTab,
   onTabChange,
   searchQuery,
@@ -128,18 +137,31 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
+  const isUserHoldingRef = useRef(false);
+  const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeIndexRef = useRef(0);
 
   const menuVideo = menuVideoId ? videos.find((v) => v.id === menuVideoId) || null : null;
 
   const clampedIndex = videos.length > 0 ? Math.min(activeIndex, videos.length - 1) : 0;
+  activeIndexRef.current = clampedIndex;
   const currentVideo = videos[clampedIndex] || null;
 
   useEffect(() => {
     setActiveIndex(0);
+    activeIndexRef.current = 0;
     if (feedScrollerRef.current) {
       feedScrollerRef.current.scrollTop = 0;
     }
   }, [activeTab, searchQuery]);
+
+  // Trigger infinite pagination cleanly before reaching the end of loaded videos
+  useEffect(() => {
+    if (!hasMore || loadingMore || !onLoadMore || videos.length === 0) return;
+    if (clampedIndex >= videos.length - 8) {
+      onLoadMore();
+    }
+  }, [clampedIndex, videos.length, hasMore, loadingMore, onLoadMore]);
 
   // Support shared ?video= deep links on initial feed load
   const deepLinkedHandledRef = useRef<string | null>(null);
@@ -162,31 +184,76 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }
   }, [videos]);
 
-  // Smooth snap-scroll detection using IntersectionObserver so the next video slides in continuously
-  useEffect(() => {
-    const root = feedScrollerRef.current;
-    if (!root || videos.length === 0) return;
+  function clearScrollSettleTimer() {
+    if (scrollSettleTimerRef.current) {
+      clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+  }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
-            const idxAttr = entry.target.getAttribute('data-video-index');
-            const parsed = idxAttr ? Number(idxAttr) : NaN;
-            if (!Number.isNaN(parsed)) {
-              setActiveIndex(parsed);
-            }
-          }
-        }
-      },
-      { root, threshold: [0.6] },
-    );
-
-    slideRefs.current.forEach((el) => {
-      if (el) observer.observe(el);
+  function commitSettledSlide() {
+    const scroller = feedScrollerRef.current;
+    if (!scroller || videos.length === 0) return;
+    const result = shouldCommitReleasedSlide({
+      isUserHolding: isUserHoldingRef.current,
+      currentIndex: activeIndexRef.current,
+      scrollTop: scroller.scrollTop,
+      clientHeight: scroller.clientHeight,
+      totalCount: videos.length,
     });
+    if (result.commit) {
+      setActiveIndex(result.targetIndex);
+    }
+  }
 
-    return () => observer.disconnect();
+  function scheduleSettleCommit(delayMs = 110) {
+    clearScrollSettleTimer();
+    scrollSettleTimerRef.current = setTimeout(() => {
+      scrollSettleTimerRef.current = null;
+      commitSettledSlide();
+    }, delayMs);
+  }
+
+  function handleFeedGestureStart() {
+    isUserHoldingRef.current = true;
+    clearScrollSettleTimer();
+  }
+
+  function handleFeedGestureEnd() {
+    if (!isUserHoldingRef.current) return;
+    isUserHoldingRef.current = false;
+    scheduleSettleCommit(90);
+  }
+
+  // Listen to native scrollend + window release events so the new video ONLY commits & plays once user lets go
+  useEffect(() => {
+    const scroller = feedScrollerRef.current;
+    if (!scroller) return;
+
+    const onScrollEnd = () => {
+      if (isUserHoldingRef.current) return;
+      clearScrollSettleTimer();
+      commitSettledSlide();
+    };
+
+    const onWindowRelease = () => {
+      handleFeedGestureEnd();
+    };
+
+    scroller.addEventListener('scrollend', onScrollEnd);
+    window.addEventListener('pointerup', onWindowRelease, { passive: true });
+    window.addEventListener('pointercancel', onWindowRelease, { passive: true });
+    window.addEventListener('touchend', onWindowRelease, { passive: true });
+    window.addEventListener('touchcancel', onWindowRelease, { passive: true });
+
+    return () => {
+      clearScrollSettleTimer();
+      scroller.removeEventListener('scrollend', onScrollEnd);
+      window.removeEventListener('pointerup', onWindowRelease);
+      window.removeEventListener('pointercancel', onWindowRelease);
+      window.removeEventListener('touchend', onWindowRelease);
+      window.removeEventListener('touchcancel', onWindowRelease);
+    };
   }, [videos.length]);
 
   function sendEmbedCommand(video: VideoRecord, action: 'play' | 'pause' | 'mute' | 'unmute' | 'handshake') {
@@ -222,6 +289,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             ? { method: 'pause' }
             : { method: 'setMuted', value: action === 'mute' };
         iframe.contentWindow.postMessage(JSON.stringify(payload), '*');
+      } else if (embedUrl.includes('dailymotion.com')) {
+        if (action === 'handshake') return;
+        const cmd =
+          action === 'play'
+            ? { command: 'play', parameters: [] }
+            : action === 'pause'
+            ? { command: 'pause', parameters: [] }
+            : { command: 'muted', parameters: [action === 'mute'] };
+        iframe.contentWindow.postMessage(JSON.stringify(cmd), '*');
       } else if (embedUrl.includes('tiktok.com')) {
         if (action === 'handshake') return;
         const typeMap = {
@@ -245,6 +321,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         event.origin.includes('youtube-nocookie.com') ||
         event.origin.includes('youtube.com') ||
         event.origin.includes('vimeo.com') ||
+        event.origin.includes('dailymotion.com') ||
         event.origin.includes('tiktok.com');
       if (!isSupportedOrigin) return;
 
@@ -275,10 +352,16 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           ? info.playerState
           : undefined;
 
-      if (ytState === 1 || payload.event === 'play' || payload.type === 'onStateChange') {
+      if (
+        ytState === 1 ||
+        payload.event === 'play' ||
+        payload.event === 'playing' ||
+        payload.event === 'video_start' ||
+        payload.type === 'onStateChange'
+      ) {
         setEmbedPlayingById((prev) => (prev[matchedId] ? prev : { ...prev, [matchedId]: true }));
         setEmbedBlockedById((prev) => (prev[matchedId] ? { ...prev, [matchedId]: false } : prev));
-      } else if (payload.event === 'onError') {
+      } else if (payload.event === 'onError' || payload.event === 'error') {
         setEmbedPlayingById((prev) => ({ ...prev, [matchedId]: false }));
         setEmbedBlockedById((prev) => ({ ...prev, [matchedId]: true }));
       }
@@ -989,13 +1072,39 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             )}
           </div>
 
-          {/* CONTINUOUS SNAP-SCROLL CONTAINER: dragging/scrolling immediately reveals next/previous video */}
+          {/* SNAP-SCROLL CONTAINER: dragging shows preview smoothly, new video plays only after user lets go */}
           {videos.length > 0 ? (
             <div
               ref={feedScrollerRef}
+              data-active-index={clampedIndex}
+              onPointerDown={handleFeedGestureStart}
+              onPointerUp={handleFeedGestureEnd}
+              onPointerCancel={handleFeedGestureEnd}
+              onTouchStart={handleFeedGestureStart}
+              onTouchEnd={handleFeedGestureEnd}
+              onTouchCancel={handleFeedGestureEnd}
+              onScroll={() => {
+                if (!isUserHoldingRef.current) {
+                  scheduleSettleCommit(120);
+                }
+              }}
               className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar"
             >
               {videos.map((video, idx) => {
+                const isInWindow = Math.abs(idx - clampedIndex) <= 2;
+                if (!isInWindow) {
+                  return (
+                    <div
+                      key={video.id}
+                      ref={(el) => {
+                        slideRefs.current[idx] = el;
+                      }}
+                      data-video-index={idx}
+                      className="relative h-full w-full shrink-0 snap-start snap-always bg-black"
+                    />
+                  );
+                }
+
                 const isBuffering = Boolean(bufferingById[video.id]);
                 const playbackError = errorById[video.id] || null;
                 const isPaused = Boolean(pausedById[video.id]);
@@ -1047,6 +1156,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             <img
                               src={video.posterUrl}
                               alt={video.title}
+                              loading={idx === clampedIndex ? 'eager' : 'lazy'}
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="h-full w-full object-cover opacity-85"
                             />
@@ -1079,6 +1190,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           <img
                             src={video.posterUrl}
                             alt={video.title}
+                            loading={idx === clampedIndex ? 'eager' : 'lazy'}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="absolute inset-0 h-full w-full object-cover opacity-75"
                           />
@@ -1107,12 +1220,20 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         ref={(el) => {
                           videoRefs.current[video.id] = el;
                         }}
-                        src={video.videoUrl}
+                        src={isNearActive ? video.videoUrl : undefined}
                         poster={video.posterUrl || undefined}
                         playsInline
                         loop
                         muted={isMuted}
-                        preload={currentUser?.dataSaverMode ? 'metadata' : 'auto'}
+                        preload={
+                          idx === clampedIndex
+                            ? currentUser?.dataSaverMode
+                              ? 'metadata'
+                              : 'auto'
+                            : isNearActive
+                            ? 'metadata'
+                            : 'none'
+                        }
                         onClick={() => togglePlayPause(video)}
                         onTimeUpdate={(e) => {
                           const el = e.currentTarget;
@@ -1291,7 +1412,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           onClick={() => onOpenCreatorProfile(video.creatorId)}
                           className="text-left text-sm font-bold text-white hover:underline"
                         >
-                          @{video.creatorUsername}
+                          {video.creatorId === 'usr_external_source_videos'
+                            ? video.creatorDisplayName
+                            : `@${video.creatorUsername}`}
                         </button>
                         {currentUser?.id !== video.creatorId && (
                           <button
@@ -1416,7 +1539,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               <ChevronUp className="h-5 w-5" />
             </button>
             <div className="text-center font-mono-nums text-xs text-[var(--hp-muted)]">
-              {clampedIndex + 1}/{videos.length}
+              {clampedIndex + 1}/
+              {(totalVideosCount && totalVideosCount > videos.length
+                ? totalVideosCount
+                : videos.length
+              ).toLocaleString()}
             </div>
             <button
               type="button"

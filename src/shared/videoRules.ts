@@ -312,7 +312,7 @@ export function parseExternalSocialVideo(rawUrl: string | null | undefined): Par
         valid: true,
         sourceUrl: safeUrl,
         platformName: 'Dailymotion',
-        embedUrl: `https://geo.dailymotion.com/player.html?video=${encodeURIComponent(id)}&mute=true&controls=false&ui-start-screen-info=false&queue-enable=false`,
+        embedUrl: `https://geo.dailymotion.com/player.html?video=${encodeURIComponent(id)}&autoplay=1&mute=true&controls=false&ui-start-screen-info=false&queue-enable=false&api=postMessage`,
         directVideoUrl: null,
         fallbackPosterUrl: '',
         playbackMode: 'upgraded_embed',

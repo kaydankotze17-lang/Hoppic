@@ -7,6 +7,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
+import { externalScraper } from './src/server/externalScraper';
 import { createApiRouter, handleGoogleOAuthCallback } from './src/server/routes';
 
 const PORT = Number(process.env['PORT']) || 3000;
@@ -30,8 +31,18 @@ async function startServer(): Promise<void> {
 
   if (process.env['NODE_ENV'] === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'index.html' || base === 'sw.js' || base === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      }),
+    );
     app.get(/.*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
@@ -44,6 +55,7 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`HopPic server running on http://localhost:${PORT}`);
+    externalScraper.ensureBackgroundScrapeStarted();
   });
 }
 
