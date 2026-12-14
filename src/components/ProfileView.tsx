@@ -38,6 +38,7 @@ import {
 import { hasStaffConsoleAccess, TEAM_CATALOG } from '../shared/security';
 import type {
   AgeVerificationSubmission,
+  CreatorAnalyticsSummary,
   FontChoice,
   PrivateAccountDetails,
   PublicUserSummary,
@@ -76,6 +77,13 @@ interface ProfileViewProps {
   onOpenGuidelines: () => void;
   onOpenAndroidApp: () => void;
   onSelectVideo: (videoId: string) => void;
+  onOpenAccountStanding?: () => void;
+  onOpenAppearanceStudio?: () => void;
+  onOpenPlus?: () => void;
+  onOpenPromote?: () => void;
+  onOpenSupportCentre?: () => void;
+  onOpenStaffApply?: () => void;
+  onOpenLegal?: () => void;
 }
 
 const STATUS_TONES = [
@@ -137,6 +145,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenGuidelines,
   onOpenAndroidApp,
   onSelectVideo,
+  onOpenAccountStanding,
+  onOpenAppearanceStudio,
+  onOpenPlus,
+  onOpenPromote,
+  onOpenSupportCentre,
+  onOpenStaffApply,
+  onOpenLegal,
 }) => {
   const targetId = viewingUserId || currentUser?.id || null;
   const isOwnProfile = Boolean(currentUser && targetId === currentUser.id);
@@ -145,7 +160,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [savedVideos, setSavedVideos] = useState<VideoRecord[]>([]);
   const [viewerFollows, setViewerFollows] = useState(false);
-  const [tab, setTab] = useState<'videos' | 'saved' | 'activity' | 'appearance' | 'security'>('videos');
+  const [tab, setTab] = useState<'videos' | 'saved' | 'analytics' | 'activity' | 'appearance' | 'security'>('videos');
+  const [creatorAnalytics, setCreatorAnalytics] = useState<CreatorAnalyticsSummary | null>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
 
   // Appearance & Profile Form
   const [editDisplayName, setEditDisplayName] = useState('');
@@ -273,6 +290,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     void loadProfile();
   }, [targetId, currentUser?.id]);
 
+  async function loadAnalytics() {
+    if (!isOwnProfile) return;
+    setLoadingAnalytics(true);
+    try {
+      const r = await apiRequest<{ summary: CreatorAnalyticsSummary }>('/api/creator/analytics');
+      setCreatorAnalytics(r.summary || null);
+    } catch {
+      setCreatorAnalytics(null);
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  }
+
   useEffect(() => {
     if (isOwnProfile && tab === 'security') {
       apiRequest<{ sessions: SessionRecord[] }>('/api/auth/sessions')
@@ -282,6 +312,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       void loadVerificationAndTeamApps();
     } else if (isOwnProfile && tab === 'activity') {
       void loadActivity();
+    } else if (isOwnProfile && tab === 'analytics') {
+      void loadAnalytics();
     }
     if (tab !== 'security') {
       stopSelfieCam();
@@ -888,6 +920,74 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
 
+              {isOwnProfile && (
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--hp-border)] pt-3">
+                  {onOpenAppearanceStudio && (
+                    <button
+                      type="button"
+                      onClick={onOpenAppearanceStudio}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      Appearance Studio
+                    </button>
+                  )}
+                  {onOpenAccountStanding && (
+                    <button
+                      type="button"
+                      onClick={onOpenAccountStanding}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      Account Standing
+                    </button>
+                  )}
+                  {onOpenPlus && (
+                    <button
+                      type="button"
+                      onClick={onOpenPlus}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-brand)]/40 bg-[var(--hp-brand-soft)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:opacity-90"
+                    >
+                      {currentUser?.isPlus ? 'HopPic Plus Active' : 'HopPic Plus'}
+                    </button>
+                  )}
+                  {onOpenPromote && (
+                    <button
+                      type="button"
+                      onClick={onOpenPromote}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      HopPic Promote
+                    </button>
+                  )}
+                  {onOpenStaffApply && (
+                    <button
+                      type="button"
+                      onClick={onOpenStaffApply}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      Staff Application (15-Q)
+                    </button>
+                  )}
+                  {onOpenSupportCentre && (
+                    <button
+                      type="button"
+                      onClick={onOpenSupportCentre}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                    >
+                      Support Centre
+                    </button>
+                  )}
+                  {onOpenLegal && (
+                    <button
+                      type="button"
+                      onClick={onOpenLegal}
+                      className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                    >
+                      Legal &amp; Policies
+                    </button>
+                  )}
+                </div>
+              )}
+
               {profile.bio && (
                 <p className="mt-4 max-w-2xl text-sm text-[var(--hp-text)] leading-relaxed">{profile.bio}</p>
               )}
@@ -938,6 +1038,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }`}
                 >
                   Saved ({savedVideos.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('analytics')}
+                  className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
+                    tab === 'analytics' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
+                  }`}
+                >
+                  Creator Analytics
                 </button>
                 <button
                   type="button"
@@ -1022,6 +1131,97 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="col-span-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center text-sm text-[var(--hp-muted)]">
                   No videos here yet.
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* CREATOR ANALYTICS TAB */}
+          {tab === 'analytics' && isOwnProfile && (
+            <div className="mt-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold">Creator Analytics</h2>
+                  <p className="text-xs text-[var(--hp-muted)]">
+                    Aggregate reach and engagement performance across your videos.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadAnalytics()}
+                  className="min-h-[36px] rounded-lg border border-[var(--hp-border)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                >
+                  Refresh
+                </button>
+              </div>
+              {loadingAnalytics ? (
+                <div className="py-8 text-center text-xs text-[var(--hp-muted)]">Loading creator analytics...</div>
+              ) : creatorAnalytics ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="text-[11px] text-[var(--hp-muted)]">Views</div>
+                      <div className="mt-1 font-mono-nums text-lg font-bold">{creatorAnalytics.totalViews}</div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="text-[11px] text-[var(--hp-muted)]">Likes</div>
+                      <div className="mt-1 font-mono-nums text-lg font-bold">{creatorAnalytics.totalLikes}</div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="text-[11px] text-[var(--hp-muted)]">Comments</div>
+                      <div className="mt-1 font-mono-nums text-lg font-bold">{creatorAnalytics.totalComments}</div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="text-[11px] text-[var(--hp-muted)]">Saves</div>
+                      <div className="mt-1 font-mono-nums text-lg font-bold">{creatorAnalytics.totalSaves}</div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="text-[11px] text-[var(--hp-muted)]">Shares</div>
+                      <div className="mt-1 font-mono-nums text-lg font-bold">{creatorAnalytics.totalShares}</div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
+                      <div className="text-[11px] text-[var(--hp-muted)]">Engagement</div>
+                      <div className="mt-1 font-mono-nums text-lg font-bold">{creatorAnalytics.engagementRatePct}%</div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                      <div className="text-xs font-semibold">Discovery Source Breakdown</div>
+                      <div className="mt-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--hp-muted)]">For You Recommendations</span>
+                          <span className="font-mono-nums font-semibold">{creatorAnalytics.recommendationSharePct}%</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--hp-muted)]">Search &amp; Topics</span>
+                          <span className="font-mono-nums font-semibold">{creatorAnalytics.searchSharePct}%</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--hp-muted)]">Followers</span>
+                          <span className="font-mono-nums font-semibold">{creatorAnalytics.followersSharePct}%</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                      <div className="text-xs font-semibold">7-Day Reach Summary</div>
+                      <div className="mt-2 space-y-1.5 text-xs font-mono-nums">
+                        {creatorAnalytics.reachByDay.map((d) => (
+                          <div key={d.date} className="flex items-center justify-between">
+                            <span className="text-[var(--hp-muted)]">{d.date}</span>
+                            <span>{d.views} views · {d.engagement} eng</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-2.5 text-xs text-[var(--hp-muted)]">
+                    {creatorAnalytics.antiManipulationNotice}
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs text-[var(--hp-muted)]">No analytics available yet.</p>
               )}
             </div>
           )}

@@ -1,8 +1,8 @@
 /**
  * @file src/server/oauthHelpers.ts
- * @description Runtime-agnostic Google OAuth 2.0 helpers (APP_URL/Worker origin resolution,
+ * @description Runtime-agnostic Google OAuth 2.0 helpers (request-origin-first URL resolution,
  * isolate-safe stateless HMAC+PKCE state tokens paired with HttpOnly browser cookies,
- * single-use local replay protection, and safe callback HTML).
+ * single-use local replay protection, and BroadcastChannel + opener fallback callback HTML).
  */
 
 import crypto from 'node:crypto';
@@ -26,22 +26,52 @@ const pendingStates = (globalStore.__hoppicOauthPendingStates ??= new Map());
 
 export const OAUTH_STATE_COOKIE_NAME = 'oauth_state_nonce';
 
-export function getAppUrl(requestOrigin?: string, env?: RuntimeEnv): string {
+function parseValidHttpOrigin(raw: string | undefined): string {
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return '';
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0';
+  } catch {
+    return false;
+  }
+}
+
+export function getConfiguredAppOrigin(env?: RuntimeEnv): string {
   const candidates = [getEnvVar('APP_URL', env), getEnvVar('HOPPIC_APP_URL', env)];
   for (const raw of candidates) {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed === 'MY_APP_URL' || trimmed.startsWith('REPLACE_')) continue;
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        return trimmed.replace(/\/+$/, '');
-      }
-    } catch {
-      // ignore invalid configured URL
-    }
+    const valid = parseValidHttpOrigin(raw);
+    if (valid) return valid;
   }
-  if (requestOrigin) {
-    return requestOrigin.replace(/\/+$/, '');
+  return '';
+}
+
+export function getAppUrl(requestOrigin?: string, env?: RuntimeEnv): string {
+  const reqOrigin = parseValidHttpOrigin(requestOrigin);
+  const configured = getConfiguredAppOrigin(env);
+
+  // Prefer the active request origin whenever it is a real public origin (e.g., *.workers.dev,
+  // custom domain, or *.run.app preview), or when APP_URL is unset, so OAuth redirect_uri,
+  // session cookies, and postMessage origins always match the user's current tab.
+  if (reqOrigin && (!isLoopbackOrigin(reqOrigin) || !configured)) {
+    return reqOrigin;
+  }
+  if (configured) {
+    return configured;
+  }
+  if (reqOrigin) {
+    return reqOrigin;
   }
   return 'http://localhost:3000';
 }
@@ -71,7 +101,10 @@ export function isAllowedRequestOrigin(
 ): boolean {
   if (!originHeader) return false;
   if (originHeader === getExpectedOrigin(requestOrigin, env)) return true;
-  if (requestOrigin && originHeader === requestOrigin) return true;
+  const reqOrigin = parseValidHttpOrigin(requestOrigin);
+  if (reqOrigin && originHeader === reqOrigin) return true;
+  const configured = getConfiguredAppOrigin(env);
+  if (configured && originHeader === configured) return true;
   return false;
 }
 
@@ -225,26 +258,42 @@ export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string)
     ? { type: 'OAUTH_AUTH_SUCCESS' }
     : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Google sign-in failed' };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const safeErrorDisplay = (errorMessage || 'Google sign-in failed. You can close this window and try again.')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   const statusText = success
-    ? 'Google sign-in successful. This window will close automatically.'
-    : 'Google sign-in failed. You can close this window and try again.';
+    ? 'Google sign-in successful. Returning you to HopPic...'
+    : safeErrorDisplay;
 
   return `<!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>HopPic Google Sign-In</title></head>
-  <body>
+  <body style="font-family:system-ui,-apple-system,sans-serif;background:#0f1115;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+    <div>
+      <p style="font-size:15px;margin:0 0 14px;">${statusText}</p>
+      <a href="/" style="color:#ffffff;font-size:13px;text-decoration:underline;">Return to HopPic</a>
+    </div>
     <script>
       (function () {
         var msg = ${safeJson};
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            var bc = new BroadcastChannel('hoppic_oauth_channel');
+            bc.postMessage(msg);
+            bc.close();
+          }
+        } catch (e) {}
         if (window.opener) {
-          window.opener.postMessage(msg, window.location.origin);
-          window.close();
+          try {
+            window.opener.postMessage(msg, window.location.origin);
+          } catch (e) {}
+          setTimeout(function () { window.close(); }, 120);
         } else {
-          window.location.href = '/';
+          setTimeout(function () { window.location.replace('/'); }, ${success ? 120 : 1800});
         }
       })();
     </script>
-    <p>${statusText}</p>
   </body>
 </html>`;
 }

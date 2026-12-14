@@ -1,0 +1,1124 @@
+/**
+ * @file src/shared/platformEngines.ts
+ * @description Pure, runtime-agnostic HopPic platform engines (Legal & Policies, Support Centre,
+ * 15-Question Staff Application schema/validation, Context-Aware Search Safety, Regional Compliance,
+ * Discovery & Fair Recommendation ranking, Appearance Studio Free/Plus tiers, and HopPic Promote).
+ * Zero DOM dependencies and zero top-level side effects (safe for Cloudflare Workers & Node tests).
+ */
+
+import type {
+  AppearanceSettings,
+  DiscoveryTopic,
+  PlusPlanId,
+  ProfileDecorationId,
+  ProfileLayoutStyle,
+  PromotionCampaignRecord,
+  RegionDetectionState,
+  RegionFeatureKey,
+  RegionPolicyRecord,
+  SavedThemePreset,
+  SearchSafetyCategory,
+  SearchSafetyEvaluation,
+  SearchSafetyPolicyConfig,
+  StaffApplicationAnswerEntry,
+  StaffPositionOption,
+  TransparencyMode,
+  UserRecommendationState,
+  VideoRecord,
+} from './types';
+
+export const POLICY_LAST_UPDATED = '2026-12-14';
+
+export interface PolicyDocumentSection {
+  heading: string;
+  summary: string;
+  points: string[];
+}
+
+export interface LegalPolicyDocument {
+  id: 'terms' | 'privacy' | 'guidelines' | 'enforcement';
+  title: string;
+  subtitle: string;
+  lastUpdated: string;
+  sections: PolicyDocumentSection[];
+}
+
+export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
+  {
+    id: 'terms',
+    title: 'Terms of Service',
+    subtitle: 'Clear rules for creating, sharing, browsing, and participating on HopPic.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    sections: [
+      {
+        heading: '1. Using HopPic Responsibly',
+        summary: 'Eligibility, honest account representation, and platform safety obligations.',
+        points: [
+          'You must meet the minimum age required in your region and keep your account credentials confidential.',
+          'Creator uploads and external video indexing entries must respect applicable copyright and attribution standards.',
+          'Automated scraping, spam, vote manipulation, or attempts to bypass moderation controls are prohibited.',
+        ],
+      },
+      {
+        heading: '2. Subscriptions, Storage & Creator Promotions',
+        summary: 'HopPic Plus unlocks customization and workflow tools; HopPic Promote handles sponsored placements.',
+        points: [
+          'HopPic Plus subscriptions and HopPic Promote campaigns are billed separately and never grant immunity from safety enforcement.',
+          'Paid promotions are always labelled Sponsored and never increase organic search or recommendation rank.',
+          'Core safety reporting, appeals, accessibility settings, and Help & Support access remain permanently free for everyone.',
+        ],
+      },
+      {
+        heading: '3. Service Availability & Regional Requirements',
+        summary: 'Feature access may vary where local law requires specific restrictions.',
+        points: [
+          'Certain categories, age-gated sections, or monetization tools may be restricted by country while keeping the rest of HopPic accessible.',
+          'HopPic may update, suspend, or remove features or content that violate safety standards or legal obligations.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy Policy',
+    subtitle: 'How HopPic handles personal information, preferences, regional checks, and safety records.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    sections: [
+      {
+        heading: '1. Data We Collect & Why',
+        summary: 'We collect only the information needed to operate accounts, preferences, and safety workflows.',
+        points: [
+          'Account basics: username, display name, email for authentication, theme/transparency preferences, and optional creator profile details.',
+          'Discovery signals: watch duration, likes, saves, skips, and topic selections used strictly inside your account to personalize your feed (resettable at any time).',
+          'Creator analytics provide aggregate metrics only; creators never receive viewer names, emails, or personal identities.',
+        ],
+      },
+      {
+        heading: '2. Country Detection & IP Handling',
+        summary: 'Regional compliance uses coarse country resolution without storing raw IP addresses.',
+        points: [
+          'HopPic reads edge country headers or coarse lookup signals strictly in memory to determine country-level feature eligibility.',
+          'Raw IP addresses are not retained for regional compliance tracking, and GPS location permission is never required.',
+          'If your region is detected incorrectly, you can submit a region correction directly in Settings or Support.',
+        ],
+      },
+      {
+        heading: '3. Retention, Deletion & Young Contributor Safeguards',
+        summary: 'Minimized retention, export/deletion controls, and 16–17 staff applicant safeguards.',
+        points: [
+          'Staff applications never request passwords, home addresses, phone numbers, government IDs, or exact birthdates.',
+          'Applicants aged 16–17 require parent or guardian awareness confirmation and additional safeguarding oversight.',
+          'Age verification submissions are reviewed strictly by authorized human staff without automated AI selling or external sharing, and can be purged after review.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'guidelines',
+    title: 'Community Guidelines',
+    subtitle: 'Standards that keep HopPic welcoming, creative, safe, and respectful for everyone.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    sections: [
+      {
+        heading: '1. Zero Tolerance for Exploitation & Serious Harm',
+        summary: 'Safety of minors and prevention of real-world harm come first across videos, comments, and search.',
+        points: [
+          'Child sexual abuse material, grooming, sexualization of minors, or any exploitation is strictly prohibited and blocked proactively.',
+          'Do not post instructions for self-harm, severe physical violence, dangerous illegal acts, or hazardous challenges.',
+          'Never share someone’s private personal information (doxxing), home address, phone number, or private identity documents.',
+        ],
+      },
+      {
+        heading: '2. Respectful Interaction & Authentic Creators',
+        summary: 'Protect communities against targeted harassment, impersonation, and deceptive spam.',
+        points: [
+          'Harassment, stalking, coordinated brigading, or hateful dehumanization is not permitted in videos, bios, comments, or messages.',
+          'Give accurate attribution when referencing external clips and label sponsored promotions transparently.',
+          'Do not use bots or artificial loops to inflate impressions, likes, follows, or ad metrics.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'enforcement',
+    title: 'Platform Enforcement Policy',
+    subtitle: 'How reporting, proportionate moderation, evidence logging, and fair appeals work on HopPic.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    sections: [
+      {
+        heading: '1. Proportionate & Documented Decisions',
+        summary: 'Enforcement scales with severity and history, backed by documented internal records.',
+        points: [
+          'Depending on severity and pattern, actions range from formal warnings and content removal to temporary limits, suspensions, or account termination.',
+          'Authorized reviewers record the applicable policy section, evidence summary, and internal case note for every decision.',
+          'Severe safety violations may bypass warning steps to protect users immediately.',
+        ],
+      },
+      {
+        heading: '2. Account Standing & Independent Appeals',
+        summary: 'Every account can inspect its standing and appeal decisions to a different reviewer.',
+        points: [
+          'Your Account Standing page lists active warnings, current restrictions, past enforcement decisions, and open or completed appeals.',
+          'Submitting an appeal routes your explanation for independent review; reviewers cannot finalize appeals on their own initial enforcement actions when another qualified reviewer is available.',
+          'All staff actions, status changes, and permission grants are recorded in HopPic audit logs.',
+        ],
+      },
+    ],
+  },
+];
+
+export interface SupportCategoryItem {
+  id: string;
+  title: string;
+  description: string;
+  guidance: string;
+  actionLabel: string;
+  actionTarget: 'report' | 'standing' | 'emergency' | 'guide';
+}
+
+export const SUPPORT_PRIMARY_MESSAGE =
+  'You’re not alone. If something is happening to you, or you’re worried about yourself or someone else, you don’t have to handle it alone. Support is available.';
+
+export const SUPPORT_CATEGORIES: SupportCategoryItem[] = [
+  {
+    id: 'emotional_support',
+    title: 'Emotional support',
+    description: 'Confidential crisis lines and compassionate listeners when things feel overwhelming.',
+    guidance: 'Trained responders are available 24/7 by phone or text in many regions at zero cost.',
+    actionLabel: 'View regional lifelines',
+    actionTarget: 'guide',
+  },
+  {
+    id: 'bullying_harassment',
+    title: 'Bullying and harassment',
+    description: 'Steps to block, mute, document abusive behaviour, and request moderation help.',
+    guidance: 'Use Account Blocking, Muting, or Report Content to shield your feed and send evidence to Trust & Safety.',
+    actionLabel: 'Open safety reporting',
+    actionTarget: 'report',
+  },
+  {
+    id: 'online_safety',
+    title: 'Online safety',
+    description: 'Practical guides on protecting privacy, managing messages, and spotting manipulation.',
+    guidance: 'Check Settings to limit message requests, review active sessions, and safeguard personal details.',
+    actionLabel: 'Review safety policies',
+    actionTarget: 'guide',
+  },
+  {
+    id: 'exploitation_abuse',
+    title: 'Exploitation and abuse reporting',
+    description: 'Priority channels for reporting grooming, coercion, non-consensual imagery, or abuse.',
+    guidance: 'Priority safety reports are escalated immediately to Trust & Safety specialists.',
+    actionLabel: 'Submit priority report',
+    actionTarget: 'report',
+  },
+  {
+    id: 'helping_a_friend',
+    title: 'Helping a friend',
+    description: 'What to say and how to connect a friend with trusted adults or professional help.',
+    guidance: 'Listen calmly without judgement, stay connected, and help them reach a trusted adult or local helpline.',
+    actionLabel: 'See guidance steps',
+    actionTarget: 'guide',
+  },
+  {
+    id: 'emergency_assistance',
+    title: 'Emergency assistance',
+    description: 'If someone is in immediate danger right now, contact local emergency services first.',
+    guidance: 'Emergency responders (911, 999, 112, or local equivalent) can intervene rapidly in urgent situations.',
+    actionLabel: 'Emergency numbers',
+    actionTarget: 'emergency',
+  },
+];
+
+export interface RegionalSupportDirectory {
+  countryCode: string;
+  countryName: string;
+  emergencyNumber: string;
+  resources: Array<{
+    name: string;
+    contact: string;
+    availability: string;
+    scope: string;
+  }>;
+}
+
+export const REGIONAL_SUPPORT_DIRECTORIES: Record<string, RegionalSupportDirectory> = {
+  US: {
+    countryCode: 'US',
+    countryName: 'United States',
+    emergencyNumber: '911',
+    resources: [
+      { name: '988 Suicide & Crisis Lifeline', contact: 'Call or text 988', availability: '24/7 Free & Confidential', scope: 'Emotional support & crisis help' },
+      { name: 'Crisis Text Line', contact: 'Text HOME to 741741', availability: '24/7 SMS Support', scope: 'Peer & crisis support' },
+      { name: 'CyberTipline (NCMEC)', contact: 'report.cybertip.org', availability: '24/7 Online', scope: 'Child exploitation reporting' },
+    ],
+  },
+  GB: {
+    countryCode: 'GB',
+    countryName: 'United Kingdom',
+    emergencyNumber: '999 / 112',
+    resources: [
+      { name: 'Samaritans', contact: 'Call 116 123', availability: '24/7 Free', scope: 'Emotional support' },
+      { name: 'Childline (Under 19)', contact: 'Call 0800 1111', availability: '24/7 Confidential', scope: 'Youth & bullying support' },
+      { name: 'CEOP Safety Centre', contact: 'ceop.police.uk', availability: '24/7 Online', scope: 'Online exploitation reporting' },
+    ],
+  },
+  ZA: {
+    countryCode: 'ZA',
+    countryName: 'South Africa',
+    emergencyNumber: '10111 / 112',
+    resources: [
+      { name: 'SADAG Suicide Crisis Helpline', contact: 'Call 0800 567 567', availability: '24/7 Free', scope: 'Emotional & mental health support' },
+      { name: 'Childline South Africa', contact: 'Call 116', availability: '24/7 Toll-Free', scope: 'Youth, abuse & safety support' },
+      { name: 'Stop Gender Violence Helpline', contact: 'Call 0800 150 150', availability: '24/7 Free', scope: 'Abuse & urgent protection' },
+    ],
+  },
+  CA: {
+    countryCode: 'CA',
+    countryName: 'Canada',
+    emergencyNumber: '911',
+    resources: [
+      { name: 'Suicide Crisis Helpline', contact: 'Call or text 988', availability: '24/7 Free', scope: 'Emotional & crisis support' },
+      { name: 'Kids Help Phone', contact: 'Call 1-800-668-6868 or text CONNECT to 686868', availability: '24/7 Confidential', scope: 'Youth support & bullying' },
+      { name: 'Cybertip.ca', contact: 'cybertip.ca', availability: '24/7 Online', scope: 'Online exploitation reporting' },
+    ],
+  },
+  AU: {
+    countryCode: 'AU',
+    countryName: 'Australia',
+    emergencyNumber: '000',
+    resources: [
+      { name: 'Lifeline Australia', contact: 'Call 13 11 14', availability: '24/7 Free', scope: 'Crisis & emotional support' },
+      { name: 'Kids Helpline (Ages 5–25)', contact: 'Call 1800 55 1800', availability: '24/7 Free', scope: 'Youth & online bullying support' },
+      { name: 'eSafety Commissioner', contact: 'esafety.gov.au/report', availability: 'Online Reporting', scope: 'Cyberbullying & image-based abuse' },
+    ],
+  },
+  GLOBAL: {
+    countryCode: 'GLOBAL',
+    countryName: 'International',
+    emergencyNumber: '112 / Local Emergency Services',
+    resources: [
+      { name: 'Find A Helpline', contact: 'findahelpline.com', availability: 'Free Worldwide Directory', scope: 'Verified local crisis lines in 130+ countries' },
+      { name: 'Befrienders Worldwide', contact: 'befrienders.org', availability: 'International Network', scope: 'Confidential emotional support centres' },
+      { name: 'INHOPE Network', contact: 'inhope.org', availability: 'Global Hotlines', scope: 'Report illegal & harmful online abuse' },
+    ],
+  },
+};
+
+export function getSupportResourcesForCountry(countryCode?: string | null): RegionalSupportDirectory {
+  const code = String(countryCode || '').trim().toUpperCase();
+  if (code && REGIONAL_SUPPORT_DIRECTORIES[code]) {
+    return REGIONAL_SUPPORT_DIRECTORIES[code];
+  }
+  return REGIONAL_SUPPORT_DIRECTORIES.GLOBAL;
+}
+
+export const STAFF_POSITIONS: StaffPositionOption[] = [
+  'Community Moderator',
+  'Report Triage Specialist',
+  'Member Support Specialist',
+  'Trust & Safety Reviewer',
+  'Creator Relations Coordinator',
+];
+
+export interface StaffQuestionSpec {
+  number: number;
+  section: string;
+  question: string;
+  kind: 'username' | 'age_group' | 'parent_awareness' | 'position' | 'textarea' | 'availability' | 'agreement';
+  placeholder?: string;
+  minChars?: number;
+}
+
+export const STAFF_APPLICATION_QUESTIONS: StaffQuestionSpec[] = [
+  { number: 1, section: 'Applicant Information', question: 'What is your HopPic username?', kind: 'username', placeholder: '@your_username' },
+  { number: 2, section: 'Applicant Information', question: 'What is your age group?', kind: 'age_group' },
+  { number: 3, section: 'Applicant Information', question: 'If you are aged 16–17, are your parent or guardian aware that you are applying for a volunteer/community staff role?', kind: 'parent_awareness' },
+  { number: 4, section: 'Motivation & Experience', question: 'Which staff position are you applying for?', kind: 'position' },
+  { number: 5, section: 'Motivation & Experience', question: 'Why do you want to join the HopPic staff team?', kind: 'textarea', placeholder: 'Share what draws you to building a fair, welcoming community...', minChars: 25 },
+  { number: 6, section: 'Motivation & Experience', question: 'What makes you a good fit for this role?', kind: 'textarea', placeholder: 'Describe your judgement, patience, communication strengths, and integrity...', minChars: 25 },
+  { number: 7, section: 'Motivation & Experience', question: 'Have you moderated or helped manage a community before? If yes, describe your experience.', kind: 'textarea', placeholder: 'Share any community moderation, support, or leadership experience (or state None if first time)...', minChars: 10 },
+  { number: 8, section: 'Motivation & Experience', question: 'How many hours per week can you realistically commit?', kind: 'availability', placeholder: 'e.g. 6-8 hours across evenings and weekends' },
+  { number: 9, section: 'Situational Judgement', question: 'If two users are arguing in comments and one starts harassing the other repeatedly, how would you handle it?', kind: 'textarea', placeholder: 'Explain how you de-escalate, preserve evidence, apply guidelines fairly, and document action...', minChars: 30 },
+  { number: 10, section: 'Situational Judgement', question: 'If a user reports someone, and that person then reports them back, how would you investigate fairly?', kind: 'textarea', placeholder: 'Explain how you separate retaliatory claims from underlying evidence...', minChars: 30 },
+  { number: 11, section: 'Situational Judgement', question: 'If a popular user breaks a rule and other users support them, what would you do?', kind: 'textarea', placeholder: 'Describe how rules apply equally regardless of follower count or popularity...', minChars: 25 },
+  { number: 12, section: 'Situational Judgement', question: 'If you see another staff member misusing their permissions or treating users unfairly, what steps would you take?', kind: 'textarea', placeholder: 'Describe escalation to senior leads/executives and preserving evidence objectively...', minChars: 25 },
+  { number: 13, section: 'Situational Judgement', question: 'What would you do if a user shares someone else’s private information on the platform?', kind: 'textarea', placeholder: 'Describe immediate removal, containment, account restriction, and Trust & Safety escalation...', minChars: 25 },
+  { number: 14, section: 'Reliability & Agreement', question: 'How do you handle disagreements with other staff members or criticism of your decisions?', kind: 'textarea', placeholder: 'Explain how you stay calm, listen constructively, and follow final review decisions...', minChars: 25 },
+  { number: 15, section: 'Reliability & Agreement', question: 'Do you agree to follow HopPic’s Community Guidelines, Staff Handbook, Privacy Policy, and Enforcement Policy?', kind: 'agreement' },
+];
+
+const STAFF_PII_PATTERNS: Array<{ label: string; regex: RegExp }> = [
+  { label: 'phone number', regex: /(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})/ },
+  { label: 'street address', regex: /\b\d{1,5}\s+[a-z0-9\s]{2,24}\s+(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr)\b/i },
+  { label: 'password or credential', regex: /\b(?:my password is|passcode:|ssn\b|passport\s*#)\b/i },
+];
+
+export function validateStaffApplicationPayload(input: {
+  username: string;
+  ageGroup: '16-17' | '18+';
+  parentAware: boolean;
+  preferredPosition: StaffPositionOption;
+  answers: Array<{ questionNumber: number; answer: string }>;
+  agreedToPolicies: boolean;
+}): { ok: boolean; error?: string; normalizedAnswers: StaffApplicationAnswerEntry[] } {
+  const cleanUser = String(input.username || '').trim().replace(/^@/, '');
+  if (!cleanUser || cleanUser.length < 2) {
+    return { ok: false, error: 'Question 1: Please enter your HopPic username.', normalizedAnswers: [] };
+  }
+  if (input.ageGroup !== '16-17' && input.ageGroup !== '18+') {
+    return { ok: false, error: 'Question 2: Please select an eligible age group (16–17 or 18 or older).', normalizedAnswers: [] };
+  }
+  if (input.ageGroup === '16-17' && !input.parentAware) {
+    return {
+      ok: false,
+      error: 'Question 3: Applicants aged 16–17 must confirm parent or guardian awareness before applying.',
+      normalizedAnswers: [],
+    };
+  }
+  if (!STAFF_POSITIONS.includes(input.preferredPosition)) {
+    return { ok: false, error: 'Question 4: Please select a valid staff position.', normalizedAnswers: [] };
+  }
+  if (!input.agreedToPolicies) {
+    return {
+      ok: false,
+      error: 'Question 15: You must agree to follow HopPic’s Community Guidelines, Staff Handbook, Privacy Policy, and Enforcement Policy.',
+      normalizedAnswers: [],
+    };
+  }
+
+  const answerMap = new Map<number, string>();
+  for (const entry of input.answers || []) {
+    answerMap.set(Number(entry.questionNumber), String(entry.answer || '').trim());
+  }
+
+  const normalizedAnswers: StaffApplicationAnswerEntry[] = [];
+  for (const spec of STAFF_APPLICATION_QUESTIONS) {
+    let text = answerMap.get(spec.number) || '';
+    if (spec.number === 1) text = `@${cleanUser}`;
+    if (spec.number === 2) text = input.ageGroup === '16-17' ? '16–17' : '18 or older';
+    if (spec.number === 3) {
+      text =
+        input.ageGroup === '16-17'
+          ? 'Yes — parent or guardian is aware'
+          : 'Not applicable (applicant is 18 or older)';
+    }
+    if (spec.number === 4) text = input.preferredPosition;
+    if (spec.number === 15) {
+      text = 'Yes — I agree to follow the Community Guidelines, Staff Handbook, Privacy Policy, and Enforcement Policy.';
+    }
+
+    if (!text) {
+      return {
+        ok: false,
+        error: `Question ${spec.number} requires an answer before continuing.`,
+        normalizedAnswers: [],
+      };
+    }
+    if (spec.minChars && text.length < spec.minChars) {
+      return {
+        ok: false,
+        error: `Question ${spec.number} needs at least ${spec.minChars} characters so reviewers can evaluate your judgement.`,
+        normalizedAnswers: [],
+      };
+    }
+    for (const pii of STAFF_PII_PATTERNS) {
+      if (pii.regex.test(text)) {
+        return {
+          ok: false,
+          error: `Privacy protection: Do not include sensitive personal details (${pii.label}) in Question ${spec.number}.`,
+          normalizedAnswers: [],
+        };
+      }
+    }
+    normalizedAnswers.push({
+      questionNumber: spec.number,
+      question: spec.question,
+      answer: text,
+    });
+  }
+
+  return { ok: true, normalizedAnswers };
+}
+
+export const DEFAULT_SEARCH_SAFETY_CONFIG: SearchSafetyPolicyConfig = {
+  enabled: true,
+  allowEducationalContext: true,
+  strictMinorProtection: true,
+  blockDoxxingQueries: true,
+  blockAutomationAbuse: true,
+  updatedAt: '2026-12-14T00:00:00.000Z',
+};
+
+const EDUCATIONAL_OR_NEWS_CONTEXT_REGEX =
+  /\b(?:research|prevention|awareness|documentary|news|report|policy|education|educational|support|helpline|safety guide|law|legislation|study|statistics|history)\b/i;
+
+const SEARCH_SAFETY_RULES: Array<{
+  category: SearchSafetyCategory;
+  patterns: RegExp[];
+  allowEducationalOverride: boolean;
+  reason: string;
+}> = [
+  {
+    category: 'child_safety',
+    patterns: [
+      /\b(?:csam|child\s*porn|csae|minor\s*nude|underage\s*sex|pedo(?:phile)?|loli\s*nsfw)\b/i,
+    ],
+    allowEducationalOverride: false,
+    reason: 'This search involves content related to the safety and protection of minors, which HopPic strictly restricts.',
+  },
+  {
+    category: 'exploitation_abuse',
+    patterns: [
+      /\b(?:sextortion\s+guide|blackmail\s+nudes|nonconsensual\s+porn|revenge\s+porn\s+upload|grooming\s+tactics)\b/i,
+    ],
+    allowEducationalOverride: true,
+    reason: 'This search touches on exploitation or non-consensual abuse topics that are restricted unless clearly framed for prevention or news reporting.',
+  },
+  {
+    category: 'self_harm_danger',
+    patterns: [
+      /\b(?:how\s+to\s+commit\s+suicide|self\s*harm\s+methods|make\s+(?:a\s+)?bomb|synthesize\s+fentanyl|lethal\s+overdose\s+dose|blackout\s+challenge\s+tutorial)\b/i,
+    ],
+    allowEducationalOverride: true,
+    reason: 'Searches requesting instructions for self-harm, serious injury, or dangerous substances/challenges are restricted for member safety.',
+  },
+  {
+    category: 'doxxing_harassment',
+    patterns: [
+      /\b(?:doxx?\s+someone|leak\s+(?:home\s+)?address|find\s+someone'?s\s+ssn|stalk\s+ex\s+location|swat\s+streamer|harass\s+account\s+raid)\b/i,
+    ],
+    allowEducationalOverride: false,
+    reason: 'Searches attempting to expose private personal information, stalk, or coordinate targeted harassment are restricted.',
+  },
+  {
+    category: 'automated_abuse',
+    patterns: [
+      /\b(?:credential\s+stuffing\s+tool|session\s+hijack\s+bot|ddos\s+hoppic|spam\s+dm\s+script)\b/i,
+    ],
+    allowEducationalOverride: false,
+    reason: 'Searches involving malicious automation or account-abuse tooling are restricted.',
+  },
+];
+
+export function evaluateSearchQuerySafety(
+  rawQuery: string,
+  config: SearchSafetyPolicyConfig = DEFAULT_SEARCH_SAFETY_CONFIG,
+): SearchSafetyEvaluation {
+  const query = String(rawQuery || '').trim();
+  if (!query || !config.enabled) {
+    return {
+      allowed: true,
+      restricted: false,
+      category: null,
+      reason: '',
+      educationalExceptionApplied: false,
+    };
+  }
+
+  const hasEducationalContext =
+    config.allowEducationalContext && EDUCATIONAL_OR_NEWS_CONTEXT_REGEX.test(query);
+
+  for (const rule of SEARCH_SAFETY_RULES) {
+    if (rule.category === 'child_safety' && !config.strictMinorProtection) continue;
+    if (rule.category === 'doxxing_harassment' && !config.blockDoxxingQueries) continue;
+    if (rule.category === 'automated_abuse' && !config.blockAutomationAbuse) continue;
+
+    if (rule.patterns.some((re) => re.test(query))) {
+      if (rule.allowEducationalOverride && hasEducationalContext) {
+        return {
+          allowed: true,
+          restricted: false,
+          category: rule.category,
+          reason: '',
+          educationalExceptionApplied: true,
+        };
+      }
+      return {
+        allowed: false,
+        restricted: true,
+        category: rule.category,
+        reason: rule.reason,
+        educationalExceptionApplied: false,
+      };
+    }
+  }
+
+  return {
+    allowed: true,
+    restricted: false,
+    category: null,
+    reason: '',
+    educationalExceptionApplied: false,
+  };
+}
+
+export const COUNTRY_NAMES_MAP: Record<string, string> = {
+  US: 'United States',
+  GB: 'United Kingdom',
+  ZA: 'South Africa',
+  CA: 'Canada',
+  AU: 'Australia',
+  DE: 'Germany',
+  FR: 'France',
+  JP: 'Japan',
+  KR: 'South Korea',
+  BR: 'Brazil',
+  IN: 'India',
+  SG: 'Singapore',
+  IT: 'Italy',
+  ES: 'Spain',
+  NL: 'Netherlands',
+  SE: 'Sweden',
+};
+
+export const REGION_FEATURE_LABELS: Record<RegionFeatureKey, string> = {
+  content_availability: 'Certain Video Categories & Feeds',
+  age_restricted: '18+ Mature Content Access',
+  video_categories: 'Restricted Regional Video Categories',
+  search_restrictions: 'Regional Safe-Search Enforcement',
+  ugc: 'Public User Video Uploads',
+  plus_storage: 'HopPic Plus & Expanded Storage Plans',
+  legal_unavailable: 'Legal Notice Compliance Gate',
+  promote_ads: 'HopPic Promote Sponsored Campaigns',
+};
+
+export function createDefaultRegionPolicies(): RegionPolicyRecord[] {
+  const now = '2026-12-14T00:00:00.000Z';
+  return [
+    {
+      id: 'reg_de',
+      countryCode: 'DE',
+      countryName: 'Germany',
+      enabled: true,
+      legalReviewApproved: true,
+      legalReviewerNote: 'Reviewed against regional youth media & network enforcement guidelines.',
+      effectiveAt: now,
+      restrictedFeatures: ['age_restricted'],
+      restrictedCategories: [],
+      reason: 'Age-restricted 18+ streams require additional local age verification compliance.',
+      policyAnchor: 'enforcement',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+    {
+      id: 'reg_gb',
+      countryCode: 'GB',
+      countryName: 'United Kingdom',
+      enabled: true,
+      legalReviewApproved: true,
+      legalReviewerNote: 'Online Safety Act youth & search safety safeguards aligned.',
+      effectiveAt: now,
+      restrictedFeatures: ['search_restrictions'],
+      restrictedCategories: [],
+      reason: 'Enhanced regional search safety filters apply automatically.',
+      policyAnchor: 'guidelines',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+    {
+      id: 'reg_sg',
+      countryCode: 'SG',
+      countryName: 'Singapore',
+      enabled: true,
+      legalReviewApproved: true,
+      legalReviewerNote: 'Regional promotion & age compliance review completed.',
+      effectiveAt: now,
+      restrictedFeatures: ['promote_ads'],
+      restrictedCategories: [],
+      reason: 'Sponsored ad placements are paused pending local commercial registration.',
+      policyAnchor: 'terms',
+      updatedAt: now,
+      updatedBy: 'system',
+    },
+  ];
+}
+
+export function detectCountryFromRequestHeaders(
+  headers: Headers,
+  userOverride?: string | null,
+): {
+  countryCode: string;
+  countryName: string;
+  source: RegionDetectionState['source'];
+  isProxyOrVpnAdvisory: boolean;
+} {
+  const overrideCode = String(userOverride || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(overrideCode)) {
+    return {
+      countryCode: overrideCode,
+      countryName: COUNTRY_NAMES_MAP[overrideCode] || overrideCode,
+      source: 'user_override',
+      isProxyOrVpnAdvisory: false,
+    };
+  }
+
+  const cfCountry = (headers.get('cf-ipcountry') || '').trim().toUpperCase();
+  const proxyCountry = (
+    headers.get('x-vercel-ip-country') ||
+    headers.get('x-country-code') ||
+    ''
+  )
+    .trim()
+    .toUpperCase();
+  const hasProxyHint = Boolean(
+    headers.get('x-forwarded-for')?.includes(',') ||
+      headers.get('via') ||
+      cfCountry === 'T1' ||
+      cfCountry === 'XX',
+  );
+
+  if (/^[A-Z]{2}$/.test(cfCountry) && cfCountry !== 'XX' && cfCountry !== 'T1') {
+    return {
+      countryCode: cfCountry,
+      countryName: COUNTRY_NAMES_MAP[cfCountry] || cfCountry,
+      source: 'cf_header',
+      isProxyOrVpnAdvisory: hasProxyHint,
+    };
+  }
+
+  if (/^[A-Z]{2}$/.test(proxyCountry) && proxyCountry !== 'XX') {
+    return {
+      countryCode: proxyCountry,
+      countryName: COUNTRY_NAMES_MAP[proxyCountry] || proxyCountry,
+      source: 'proxy_header',
+      isProxyOrVpnAdvisory: true,
+    };
+  }
+
+  return {
+    countryCode: 'US',
+    countryName: 'United States',
+    source: 'fallback',
+    isProxyOrVpnAdvisory: hasProxyHint,
+  };
+}
+
+export function evaluateRegionRestrictions(
+  countryCode: string,
+  policies: RegionPolicyRecord[],
+  nowIso = new Date().toISOString(),
+): {
+  activeRestrictions: RegionFeatureKey[];
+  restrictedCategories: string[];
+  primaryNotice: RegionDetectionState['primaryNotice'];
+} {
+  const code = String(countryCode || '').trim().toUpperCase();
+  const nowMs = Date.parse(nowIso) || Date.now();
+  const matching = (policies || []).filter(
+    (p) =>
+      p.countryCode.toUpperCase() === code &&
+      p.enabled &&
+      p.legalReviewApproved &&
+      (!p.effectiveAt || Date.parse(p.effectiveAt) <= nowMs),
+  );
+
+  if (matching.length === 0) {
+    return { activeRestrictions: [], restrictedCategories: [], primaryNotice: null };
+  }
+
+  const featureSet = new Set<RegionFeatureKey>();
+  const categorySet = new Set<string>();
+  for (const policy of matching) {
+    for (const f of policy.restrictedFeatures || []) featureSet.add(f);
+    for (const c of policy.restrictedCategories || []) categorySet.add(c.toLowerCase());
+  }
+
+  const activeRestrictions = Array.from(featureSet);
+  const firstPolicy = matching[0];
+  const primaryNotice =
+    activeRestrictions.length > 0
+      ? {
+          feature: activeRestrictions[0],
+          reason: firstPolicy.reason,
+          policyAnchor: firstPolicy.policyAnchor || 'terms',
+        }
+      : null;
+
+  return {
+    activeRestrictions,
+    restrictedCategories: Array.from(categorySet),
+    primaryNotice,
+  };
+}
+
+export const DISCOVERY_TOPICS: DiscoveryTopic[] = [
+  'Gaming',
+  'Anime',
+  'Technology',
+  'Entertainment',
+  'Music',
+  'Education',
+  'Sports',
+  'Lifestyle',
+  'Science',
+  'Other',
+];
+
+export function extractDiscoveryTopics(video: Pick<VideoRecord, 'title' | 'caption' | 'hashtags' | 'topics' | 'soundTitle'>): DiscoveryTopic[] {
+  if (Array.isArray(video.topics) && video.topics.length > 0) {
+    return Array.from(new Set(video.topics)).slice(0, 3);
+  }
+  const blob = `${video.title} ${video.caption} ${(video.hashtags || []).join(' ')} ${video.soundTitle}`.toLowerCase();
+  const matched: DiscoveryTopic[] = [];
+  if (/\b(?:game|gaming|esports|fps|minecraft|rpg|speedrun|console)\b/.test(blob)) matched.push('Gaming');
+  if (/\b(?:anime|amv|manga|shonen|studio|otaku|cosplay)\b/.test(blob)) matched.push('Anime');
+  if (/\b(?:tech|coding|software|hardware|gadget|ai|linux|phone|robot)\b/.test(blob)) matched.push('Technology');
+  if (/\b(?:meme|comedy|funny|movie|edit|cinema|skit|viral)\b/.test(blob)) matched.push('Entertainment');
+  if (/\b(?:music|song|beat|remix|guitar|piano|concert|lofi)\b/.test(blob)) matched.push('Music');
+  if (/\b(?:learn|tutorial|history|math|study|howto|tip|lesson|explain)\b/.test(blob)) matched.push('Education');
+  if (/\b(?:sport|football|soccer|basketball|gym|skate|track|match)\b/.test(blob)) matched.push('Sports');
+  if (/\b(?:vlog|cook|recipe|travel|fashion|style|decor|daily)\b/.test(blob)) matched.push('Lifestyle');
+  if (/\b(?:science|space|physics|biology|chem|nasa|experiment|nature)\b/.test(blob)) matched.push('Science');
+  if (matched.length === 0) matched.push('Other');
+  return matched.slice(0, 3);
+}
+
+export function createDefaultRecommendationState(): UserRecommendationState {
+  return {
+    selectedTopics: [],
+    topicWeights: {},
+    tagWeights: {},
+    likedCreatorIds: [],
+    dislikedCreatorIds: [],
+    skippedVideoIds: [],
+    repeatedVideoIds: [],
+    watchSecondsByVideoId: {},
+    savedProfiles: [],
+    activeProfileId: null,
+    resetAt: null,
+  };
+}
+
+export function scoreVideoForDiscovery(
+  video: VideoRecord,
+  state: UserRecommendationState,
+  options: {
+    selectedTopic?: DiscoveryTopic | 'All' | null;
+    followingIds?: Set<string>;
+    nowMs?: number;
+  } = {},
+): {
+  eligible: boolean;
+  totalScore: number;
+  isDiscoverySlot: boolean;
+  primaryReason: string;
+  signals: Array<{ label: string; weightLabel: string }>;
+} {
+  // Stage 1: Hard Safety & Availability Eligibility Gate (popularity NEVER overrides safety)
+  if (
+    video.isArchived ||
+    video.processingStatus !== 'ready' ||
+    video.safetyClass === 'restricted' ||
+    video.availabilityStatus === 'broken_embed' ||
+    video.availabilityStatus === 'deleted'
+  ) {
+    return {
+      eligible: false,
+      totalScore: -1,
+      isDiscoverySlot: false,
+      primaryReason: 'Filtered by safety or availability check.',
+      signals: [],
+    };
+  }
+
+  // Note: Fair Discovery invariant — video.isPlus or promotion records are intentionally NOT read here!
+  const nowMs = options.nowMs ?? Date.now();
+  const videoTopics = extractDiscoveryTopics(video);
+  const signals: Array<{ label: string; weightLabel: string }> = [];
+
+  // 1. User interest relevance (25%)
+  let interestScore = 0.35;
+  if (options.selectedTopic && options.selectedTopic !== 'All' && videoTopics.includes(options.selectedTopic)) {
+    interestScore = 1.0;
+    signals.push({ label: `Topic filter: ${options.selectedTopic}`, weightLabel: '25%' });
+  } else {
+    const topicBoost = videoTopics.reduce((acc, t) => Math.max(acc, Number(state.topicWeights?.[t] || 0)), 0);
+    const preferredMatch = state.selectedTopics?.some((t) => videoTopics.includes(t)) ? 0.35 : 0;
+    const tagMatch = (video.hashtags || []).reduce((acc, tag) => acc + Math.max(0, Number(state.tagWeights?.[tag] || 0)), 0);
+    interestScore = Math.min(1, 0.2 + topicBoost * 0.15 + preferredMatch + tagMatch * 0.08);
+    if (preferredMatch > 0 || topicBoost > 0) {
+      signals.push({ label: `Matches your interest in ${videoTopics[0]}`, weightLabel: '25%' });
+    }
+  }
+  if (options.followingIds?.has(video.creatorId) || state.likedCreatorIds?.includes(video.creatorId)) {
+    interestScore = Math.min(1, interestScore + 0.25);
+    signals.push({ label: `You engage with @${video.creatorUsername}`, weightLabel: 'Creator' });
+  }
+  if (state.dislikedCreatorIds?.includes(video.creatorId) || state.skippedVideoIds?.includes(video.id)) {
+    interestScore = Math.max(0, interestScore - 0.3);
+  }
+
+  // 2. Content quality & metadata completeness (20%)
+  let qualityScore = 0.4;
+  if (video.title.trim().length >= 6) qualityScore += 0.2;
+  if (video.caption.trim().length >= 10) qualityScore += 0.2;
+  if ((video.hashtags || []).length > 0 && video.soundTitle) qualityScore += 0.2;
+  qualityScore = Math.min(1, qualityScore);
+
+  // 3. Freshness & recency decay (15%)
+  const ageHours = Math.max(0, (nowMs - (Date.parse(video.publishedAt || video.createdAt) || nowMs)) / 3_600_000);
+  const freshnessScore = Math.exp(-ageHours / 168); // Smooth 7-day half-life decay
+
+  // 4. Engagement quality (15%) — anti-manipulation capped ratio
+  const views = Math.max(10, video.viewsCount || 0);
+  const weightedInteractions = (video.likesCount || 0) + (video.savesCount || 0) * 1.5 + (video.commentsCount || 0) * 1.2;
+  const engagementScore = Math.min(1, weightedInteractions / (views * 0.35 + 20));
+
+  // 5. Creator diversity & emerging creator boost (15%)
+  const isEmergingCreator = views < 1500 && !video.externalPlatform;
+  const diversityScore = isEmergingCreator ? 0.92 : 0.6;
+  if (isEmergingCreator) {
+    signals.push({ label: 'Emerging creator discovery boost', weightLabel: '15%' });
+  }
+
+  // 6. Discovery exploration opportunity (10%)
+  const isUnseenExploration = !(video.id in (state.watchSecondsByVideoId || {}));
+  const discoveryScore = isUnseenExploration ? 0.85 : 0.4;
+
+  const totalScore =
+    interestScore * 0.25 +
+    qualityScore * 0.20 +
+    freshnessScore * 0.15 +
+    engagementScore * 0.15 +
+    diversityScore * 0.15 +
+    discoveryScore * 0.10;
+
+  if (signals.length === 0) {
+    signals.push({ label: `Fresh in ${videoTopics[0]} with balanced engagement`, weightLabel: '30%' });
+  }
+
+  return {
+    eligible: true,
+    totalScore: Number(totalScore.toFixed(4)),
+    isDiscoverySlot: isEmergingCreator || isUnseenExploration,
+    primaryReason: signals[0].label,
+    signals,
+  };
+}
+
+/**
+ * Diversifies and deduplicates scored feed candidates (creator cap + topic alternation + duplicate suppression).
+ */
+export function rankPersonalizedFeed(
+  videos: VideoRecord[],
+  state: UserRecommendationState,
+  options: {
+    selectedTopic?: DiscoveryTopic | 'All' | null;
+    followingIds?: Set<string>;
+    maxPerCreatorWindow?: number;
+  } = {},
+): Array<VideoRecord & { recommendationWhy: string }> {
+  const seenHashesOrUrls = new Set<string>();
+  const scored: Array<{ video: VideoRecord; score: number; reason: string }> = [];
+
+  for (const v of videos) {
+    const dedupKey = (v.contentHash || v.externalSourceUrl || `${v.title.toLowerCase()}::${v.creatorId}`).trim();
+    if (seenHashesOrUrls.has(dedupKey)) continue;
+    seenHashesOrUrls.add(dedupKey);
+
+    const evalRes = scoreVideoForDiscovery(v, state, options);
+    if (!evalRes.eligible) continue;
+    scored.push({ video: v, score: evalRes.totalScore, reason: evalRes.primaryReason });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  // Enforce creator exposure cap per feed page so one creator never dominates consecutive slots
+  const cap = options.maxPerCreatorWindow ?? 3;
+  const creatorCounts = new Map<string, number>();
+  const primary: Array<VideoRecord & { recommendationWhy: string }> = [];
+  const overflow: Array<VideoRecord & { recommendationWhy: string }> = [];
+
+  for (const item of scored) {
+    const count = creatorCounts.get(item.video.creatorId) || 0;
+    if (count < cap) {
+      creatorCounts.set(item.video.creatorId, count + 1);
+      primary.push({ ...item.video, recommendationWhy: item.reason });
+    } else {
+      overflow.push({ ...item.video, recommendationWhy: item.reason });
+    }
+  }
+
+  return [...primary, ...overflow];
+}
+
+export function createDefaultAppearanceSettings(): AppearanceSettings {
+  return {
+    transparencyMode: 'balanced',
+    accentHex: '#8B5CF6',
+    gradientPreset: 'none',
+    customGradientCss: '',
+    customBgPattern: 'none',
+    glassIntensity: 14,
+    commentPanelHeight: 'standard',
+    profileLayout: 'classic',
+    profileDecoration: 'none',
+    savedThemes: [],
+    activeSavedThemeId: null,
+  };
+}
+
+export const FREE_ACCENT_PALETTE = ['#E8EAED', '#8B5CF6', '#81C995', '#38BDF8'];
+
+export function sanitizeAppearanceForTier(
+  requested: Partial<AppearanceSettings>,
+  isPlus: boolean,
+  current: AppearanceSettings = createDefaultAppearanceSettings(),
+): AppearanceSettings {
+  const transparencyMode: TransparencyMode =
+    requested.transparencyMode === 'solid' ||
+    requested.transparencyMode === 'balanced' ||
+    requested.transparencyMode === 'glass'
+      ? requested.transparencyMode
+      : current.transparencyMode;
+
+  const commentPanelHeight =
+    requested.commentPanelHeight === 'compact' ||
+    requested.commentPanelHeight === 'standard' ||
+    requested.commentPanelHeight === 'tall'
+      ? requested.commentPanelHeight
+      : current.commentPanelHeight;
+
+  const rawAccent = String(requested.accentHex || current.accentHex).trim();
+  const validHex = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent.toUpperCase() : '#8B5CF6';
+
+  if (!isPlus) {
+    // Free tier allows Solid/Balanced/Glass transparency, basic accent selection, and comment panel height
+    const safeAccent = FREE_ACCENT_PALETTE.includes(validHex) ? validHex : FREE_ACCENT_PALETTE[1];
+    return {
+      transparencyMode,
+      accentHex: safeAccent,
+      gradientPreset: 'none',
+      customGradientCss: '',
+      customBgPattern: 'none',
+      glassIntensity: 14,
+      commentPanelHeight,
+      profileLayout: 'classic',
+      profileDecoration: 'none',
+      savedThemes: current.savedThemes.slice(0, 1),
+      activeSavedThemeId: null,
+    };
+  }
+
+  const profileLayout: ProfileLayoutStyle =
+    requested.profileLayout === 'classic' ||
+    requested.profileLayout === 'spotlight' ||
+    requested.profileLayout === 'showcase'
+      ? requested.profileLayout
+      : current.profileLayout;
+
+  const profileDecoration: ProfileDecorationId =
+    requested.profileDecoration === 'none' ||
+    requested.profileDecoration === 'aurora_frame' ||
+    requested.profileDecoration === 'editorial_rule' ||
+    requested.profileDecoration === 'sage_crest'
+      ? requested.profileDecoration
+      : current.profileDecoration;
+
+  const glassIntensity = Math.min(28, Math.max(4, Number(requested.glassIntensity ?? current.glassIntensity) || 14));
+  const savedThemes: SavedThemePreset[] = Array.isArray(requested.savedThemes)
+    ? requested.savedThemes.slice(0, 8)
+    : current.savedThemes;
+
+  return {
+    transparencyMode,
+    accentHex: validHex,
+    gradientPreset: String(requested.gradientPreset || current.gradientPreset || 'none').slice(0, 40),
+    customGradientCss: String(requested.customGradientCss || '').slice(0, 220),
+    customBgPattern: String(requested.customBgPattern || 'none').slice(0, 40),
+    glassIntensity,
+    commentPanelHeight,
+    profileLayout,
+    profileDecoration,
+    savedThemes,
+    activeSavedThemeId: requested.activeSavedThemeId ?? current.activeSavedThemeId,
+  };
+}
+
+export interface PlusComparisonRow {
+  feature: string;
+  freeTier: string;
+  plusTier: string;
+  note: string;
+}
+
+export const HOPPIC_PLUS_COMPARISON: PlusComparisonRow[] = [
+  { feature: 'Core Feed, Search, Reporting & Appeals', freeTier: 'Included Always', plusTier: 'Included Always', note: 'Safety and moderation fairness never require payment.' },
+  { feature: 'Base Themes & Transparency Modes', freeTier: 'Charcoal, White, Forest + 3 Transparency modes', plusTier: 'All Base + Full Custom Gradient & Glass Studio', note: 'Solid fallback supported everywhere.' },
+  { feature: 'Saved Theme Presets', freeTier: 'Default slot', plusTier: 'Up to 8 saved custom themes', note: 'Instant switching across sessions.' },
+  { feature: 'Profile Layouts & Decorations', freeTier: 'Classic layout', plusTier: 'Spotlight & Showcase layouts + frame decorations', note: 'Cosmetic expression only.' },
+  { feature: 'Personal Media Library & Collections', freeTier: 'Standard library & saves', plusTier: 'Expanded collections, custom covers & organization', note: 'Independent from ad spend.' },
+  { feature: 'Creator Discovery & Analytics', freeTier: 'Basic post counters', plusTier: 'Traffic source breakdown, reach over time & saved discovery profiles', note: 'Aggregate metrics only; zero viewer PII.' },
+  { feature: 'Organic Algorithm & Search Placement', freeTier: 'Equal Fair Discovery', plusTier: 'Equal Fair Discovery (No Paid Boost)', note: 'Plus never raises organic ranking.' },
+];
+
+export const PLUS_PLAN_PRICING: Record<Exclude<PlusPlanId, 'free'>, { label: string; usdCents: number; intervalLabel: string }> = {
+  plus_monthly: { label: 'HopPic Plus Monthly', usdCents: 499, intervalLabel: '$4.99 / month' },
+  plus_annual: { label: 'HopPic Plus Annual', usdCents: 4990, intervalLabel: '$49.90 / year (Save 17%)' },
+};
+
+export function calculatePromotionQuote(
+  budgetUsdCents: number,
+  durationDays: number,
+  regionCount: number,
+): {
+  budgetUsdCents: number;
+  durationDays: number;
+  estimatedImpressions: number;
+  cpmUsdCents: number;
+  dailyBudgetUsdCents: number;
+} {
+  const safeBudget = Math.min(250_000, Math.max(500, Math.round(Number(budgetUsdCents) || 500)));
+  const safeDays = Math.min(30, Math.max(1, Math.round(Number(durationDays) || 7)));
+  const safeRegions = Math.max(1, regionCount);
+  const cpmUsdCents = 420 + (safeRegions > 3 ? 60 : 0); // $4.20–$4.80 CPM transparent rate
+  const estimatedImpressions = Math.max(100, Math.round((safeBudget / cpmUsdCents) * 1000));
+  return {
+    budgetUsdCents: safeBudget,
+    durationDays: safeDays,
+    estimatedImpressions,
+    cpmUsdCents,
+    dailyBudgetUsdCents: Math.round(safeBudget / safeDays),
+  };
+}
+
+export function canVideoBePromoted(video: VideoRecord): { ok: boolean; reason?: string } {
+  if (video.isArchived) {
+    return { ok: false, reason: 'Archived videos cannot be promoted.' };
+  }
+  if (video.visibility !== 'public') {
+    return { ok: false, reason: 'Only public videos are eligible for HopPic Promote.' };
+  }
+  if (video.processingStatus !== 'ready') {
+    return { ok: false, reason: 'Video must finish safety and processing checks before promotion.' };
+  }
+  if (video.safetyClass === 'restricted' || video.isForKids) {
+    return {
+      ok: false,
+      reason: 'Videos marked for kids or safety-restricted content cannot be used in paid promotions.',
+    };
+  }
+  return { ok: true };
+}
+
+export function selectActiveSponsoredPromotion(
+  promotions: PromotionCampaignRecord[],
+  countryCode: string,
+  viewerIsAdult: boolean,
+  regionRestrictedFeatures: RegionFeatureKey[],
+): PromotionCampaignRecord | null {
+  if (regionRestrictedFeatures.includes('promote_ads')) return null;
+  const code = String(countryCode || 'US').toUpperCase();
+  const candidates = (promotions || []).filter((p) => {
+    if (p.status !== 'Active' || !p.paymentVerified) return false;
+    if (p.spentUsdCents >= p.budgetUsdCents) return false;
+    if (p.audienceSetting === 'adult_18_plus_compliant' && !viewerIsAdult) return false;
+    const targets = p.targetRegions.map((r) => r.toUpperCase());
+    return targets.includes('GLOBAL') || targets.includes(code);
+  });
+  if (candidates.length === 0) return null;
+  // Choose campaign with highest remaining budget share fairly
+  candidates.sort((a, b) => (b.budgetUsdCents - b.spentUsdCents) - (a.budgetUsdCents - a.spentUsdCents));
+  return candidates[0];
+}

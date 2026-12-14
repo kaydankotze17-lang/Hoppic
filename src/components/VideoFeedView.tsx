@@ -4,6 +4,8 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   Edit3,
@@ -12,6 +14,7 @@ import {
   Flame,
   Globe,
   Heart,
+  HelpCircle,
   Image as ImageIcon,
   Info,
   MessageCircle,
@@ -24,7 +27,10 @@ import {
   Search,
   Share2,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Volume2,
   VolumeX,
   X,
@@ -42,15 +48,21 @@ import {
   formatFileSizeLabel,
   getVideoFilterCss,
 } from '../shared/videoRules';
+import { DISCOVERY_TOPICS } from '../shared/platformEngines';
 import { shouldCommitReleasedSlide } from '../shared/feedScrollRules';
 import type {
+  CommentPanelHeightMode,
   CommentRecord,
+  DiscoveryTopic,
   PrivateAccountDetails,
+  PromotionCampaignRecord,
+  RecommendationExplanation,
   UserStatusStory,
   VideoRecord,
   VideoVisibility,
 } from '../shared/types';
 import { HopPicLogo } from './HopPicLogo';
+import { SearchRestrictedCard } from './SearchRestrictedCard';
 import { SecretWarningDialog } from './SecretWarningDialog';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
@@ -65,8 +77,20 @@ interface VideoFeedViewProps {
   onLoadMore?: () => void;
   activeTab: 'for_you' | 'following' | 'trending';
   onTabChange: (tab: 'for_you' | 'following' | 'trending') => void;
+  feedTopic?: DiscoveryTopic | 'All';
+  onTopicChange?: (topic: DiscoveryTopic | 'All') => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  feedRestricted?: { query: string; category: string | null; reason: string } | null;
+  sponsoredPlacement?: {
+    promotion: PromotionCampaignRecord;
+    video: VideoRecord;
+    label: string;
+  } | null;
+  onFindSupport?: () => void;
+  onResetFeedSearch?: () => void;
+  onUserRecPreferencesUpdated?: () => void;
+  onUpdateCommentHeight?: (h: CommentPanelHeightMode) => void;
   onOpenDiscover?: (q?: string) => void;
   onOpenSoundLibrary?: (soundTitle: string) => void;
   statuses?: UserStatusStory[];
@@ -95,8 +119,16 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onLoadMore,
   activeTab,
   onTabChange,
+  feedTopic = 'All',
+  onTopicChange,
   searchQuery,
   onSearchChange,
+  feedRestricted = null,
+  sponsoredPlacement = null,
+  onFindSupport,
+  onResetFeedSearch,
+  onUserRecPreferencesUpdated,
+  onUpdateCommentHeight,
   onOpenDiscover,
   onOpenSoundLibrary,
   statuses = [],
@@ -117,11 +149,16 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [embedBlockedById, setEmbedBlockedById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, string | null>>({});
   const [searchOpen, setSearchOpen] = useState(false);
+  const [topicsOpen, setTopicsOpen] = useState(false);
   const [activeStatusStory, setActiveStatusStory] = useState<UserStatusStory | null>(null);
   const [viralSubmittingId, setViralSubmittingId] = useState<string | null>(null);
 
-  // Conversation (Comments) state
+  // Conversation (Floating Translucent Comments) state
   const [commentsOpenMobile, setCommentsOpenMobile] = useState(false);
+  const [commentsCollapsedDesktop, setCommentsCollapsedDesktop] = useState(false);
+  const [localCommentHeight, setLocalCommentHeight] = useState<CommentPanelHeightMode>(
+    currentUser?.appearance?.commentPanelHeight || 'standard',
+  );
   const [commentsTab, setCommentsTab] = useState<'top' | 'newest' | 'picks'>('top');
   const [comments, setComments] = useState<CommentRecord[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
@@ -134,7 +171,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
   // Three-dot video menu & downloads state
   const [menuVideoId, setMenuVideoId] = useState<string | null>(null);
-  const [menuSubView, setMenuSubView] = useState<'actions' | 'about' | 'edit' | 'block_confirm'>('actions');
+  const [menuSubView, setMenuSubView] = useState<
+    'actions' | 'about' | 'edit' | 'block_confirm' | 'why_seeing'
+  >('actions');
+  const [whySeeingData, setWhySeeingData] = useState<RecommendationExplanation | null>(null);
+  const [whySeeingLoading, setWhySeeingLoading] = useState(false);
+  const [adReportOpen, setAdReportOpen] = useState(false);
+  const [adReportReason, setAdReportReason] = useState('Misleading or irrelevant promotion');
+  const [adReportSent, setAdReportSent] = useState(false);
+  const [sponsoredDismissed, setSponsoredDismissed] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<{
     videoId: string;
     percent: number | null;
@@ -164,6 +209,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const isUserHoldingRef = useRef(false);
   const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeIndexRef = useRef(0);
+  const watchStartRef = useRef<{ videoId: string; startedAt: number } | null>(null);
+
+  const commentHeight = currentUser?.appearance?.commentPanelHeight || localCommentHeight;
+
+  useEffect(() => {
+    if (currentUser?.appearance?.commentPanelHeight) {
+      setLocalCommentHeight(currentUser.appearance.commentPanelHeight);
+    }
+  }, [currentUser?.appearance?.commentPanelHeight]);
 
   const menuVideo = menuVideoId ? videos.find((v) => v.id === menuVideoId) || null : null;
 
@@ -466,10 +520,27 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   }, [clampedIndex, videos, pausedById, isMuted]);
 
   useEffect(() => {
+    const prevWatch = watchStartRef.current;
+    if (prevWatch && prevWatch.videoId !== currentVideo?.id && currentUser) {
+      const watchSeconds = Math.round((Date.now() - prevWatch.startedAt) / 1000);
+      if (watchSeconds >= 1) {
+        apiRequest(`/api/videos/${prevWatch.videoId}/signal`, {
+          method: 'POST',
+          body: JSON.stringify({
+            type: watchSeconds < 3 ? 'skip' : 'watch',
+            watchSeconds,
+          }),
+        }).catch(() => {});
+      }
+    }
+
     if (!currentVideo) {
+      watchStartRef.current = null;
       setComments([]);
       return;
     }
+
+    watchStartRef.current = { videoId: currentVideo.id, startedAt: Date.now() };
     setCommentsLoading(true);
     apiRequest<{ comments: CommentRecord[] }>(`/api/videos/${currentVideo.id}/comments`)
       .then((res) => setComments(res.comments))
@@ -477,7 +548,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       .finally(() => setCommentsLoading(false));
 
     apiRequest(`/api/videos/${currentVideo.id}/view`, { method: 'POST' }).catch(() => {});
-  }, [currentVideo?.id]);
+  }, [currentVideo?.id, currentUser?.id]);
 
   function scrollToIndex(targetIdx: number) {
     const bounded = Math.max(0, Math.min(videos.length - 1, targetIdx));
@@ -718,6 +789,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   async function handleNotInterested(video: VideoRecord) {
     try {
       await apiRequest(`/api/videos/${video.id}/not-interested`, { method: 'POST' });
+      if (currentUser) {
+        await apiRequest(`/api/videos/${video.id}/signal`, {
+          method: 'POST',
+          body: JSON.stringify({ type: 'show_less' }),
+        });
+      }
     } catch {
       // still update local session view
     }
@@ -725,6 +802,77 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     onVideoRemovedFromFeed?.(video.id, video.hashtags || []);
     setShareNotice("We'll show fewer clips like this");
     setTimeout(() => setShareNotice(null), 2600);
+  }
+
+  async function handleRecSignal(video: VideoRecord, signalType: 'more_like_this' | 'show_less') {
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    try {
+      await apiRequest(`/api/videos/${video.id}/signal`, {
+        method: 'POST',
+        body: JSON.stringify({ type: signalType }),
+      });
+      setMenuVideoId(null);
+      if (signalType === 'show_less') {
+        onVideoRemovedFromFeed?.(video.id, video.hashtags || []);
+      }
+      setShareNotice(
+        signalType === 'more_like_this'
+          ? 'Preference saved · More topics like this'
+          : 'Preference saved · Showing fewer like this',
+      );
+      setTimeout(() => setShareNotice(null), 2600);
+      onUserRecPreferencesUpdated?.();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleOpenWhySeeing(video: VideoRecord) {
+    setMenuSubView('why_seeing');
+    setWhySeeingLoading(true);
+    setWhySeeingData(null);
+    try {
+      const res = await apiRequest<RecommendationExplanation>(`/api/videos/${video.id}/why-seeing`);
+      setWhySeeingData(res);
+    } catch {
+      setWhySeeingData(null);
+    } finally {
+      setWhySeeingLoading(false);
+    }
+  }
+
+  async function handleResetRecommendations() {
+    if (currentUser) {
+      await apiRequest('/api/recommendations/preferences', {
+        method: 'POST',
+        body: JSON.stringify({ reset: true }),
+      }).catch(() => {});
+    }
+    setMenuVideoId(null);
+    setShareNotice('Recommendations reset to neutral discovery');
+    setTimeout(() => setShareNotice(null), 2600);
+    onUserRecPreferencesUpdated?.();
+  }
+
+  async function handleSubmitAdReport(promotionId: string) {
+    try {
+      await apiRequest(`/api/promote/ads/${promotionId}/report`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: adReportReason, details: 'Reported from feed sponsored card.' }),
+      });
+      setAdReportSent(true);
+      setAdReportOpen(false);
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleChangeCommentHeight(next: CommentPanelHeightMode) {
+    setLocalCommentHeight(next);
+    onUpdateCommentHeight?.(next);
   }
 
   async function handleConfirmBlockCreator(video: VideoRecord) {
@@ -871,24 +1019,56 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     commentsTab === 'picks' ? sortedComments.filter((c) => c.isCreatorPick) : sortedComments;
 
   const ConversationPanel = (
-    <div className="flex h-full flex-col bg-[var(--hp-surface)] text-[var(--hp-text)]">
-      <div className="flex items-center justify-between border-b border-[var(--hp-border)] px-4 py-3">
+    <div className="hp-panel-surface flex h-full flex-col text-[var(--hp-text)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hp-border)] px-4 py-3">
         <div>
           <h2 className="text-base font-semibold">Comments</h2>
           <p className="text-xs text-[var(--hp-muted)] tabular-nums">
             {comments.length} {comments.length === 1 ? 'reply' : 'replies'}
           </p>
         </div>
-        {commentsOpenMobile && (
-          <button
-            type="button"
-            onClick={() => setCommentsOpenMobile(false)}
-            aria-label="Close Comments panel"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]"
+        <div className="flex items-center gap-1">
+          <div
+            role="group"
+            aria-label="Comments panel height"
+            className="flex items-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)]/70 p-0.5 text-[10px]"
           >
-            <X className="h-5 w-5" />
-          </button>
-        )}
+            {(['compact', 'standard', 'tall'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => handleChangeCommentHeight(mode)}
+                className={`min-h-[26px] rounded px-2 font-medium capitalize transition-colors ${
+                  commentHeight === mode
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+          {!commentsOpenMobile && (
+            <button
+              type="button"
+              onClick={() => setCommentsCollapsedDesktop(true)}
+              aria-label="Collapse comments panel"
+              className="hidden xl:flex h-8 w-8 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          )}
+          {commentsOpenMobile && (
+            <button
+              type="button"
+              onClick={() => setCommentsOpenMobile(false)}
+              aria-label="Close Comments panel"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex gap-1 border-b border-[var(--hp-border)] px-4 py-2">
@@ -1066,21 +1246,23 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         >
           {/* TOP EDGE OVERLAY: Small HopPic logo, feed tabs, Search */}
           <div
-            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-4 pt-3 ${
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-2.5 sm:px-4 pt-2.5 sm:pt-3 ${
               videos.length > 0
                 ? 'bg-gradient-to-b from-black/65 via-black/25 to-transparent pb-6'
                 : 'border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 pb-3 backdrop-blur-md'
             }`}
           >
-            <div className="pointer-events-auto flex items-center justify-between gap-2">
-              <HopPicLogo
-                size="xs"
-                showWordmark
-                wordmarkTone={videos.length > 0 ? 'light' : 'theme'}
-                variant="badge"
-              />
+            <div className="pointer-events-auto flex items-center justify-between gap-1.5 sm:gap-2">
+              <div className="shrink-0">
+                <HopPicLogo
+                  size="xs"
+                  showWordmark
+                  wordmarkTone={videos.length > 0 ? 'light' : 'theme'}
+                  variant="badge"
+                />
+              </div>
               <div
-                className={`flex items-center gap-0.5 rounded-lg p-1 ${
+                className={`flex min-w-0 items-center gap-0.5 rounded-lg p-0.5 sm:p-1 ${
                   videos.length > 0
                     ? 'bg-black/45 backdrop-blur-md'
                     : 'border border-[var(--hp-border)] bg-[var(--hp-bg)]'
@@ -1089,7 +1271,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('for_you')}
-                  className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[30px] sm:min-h-[32px] rounded-md px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'for_you'
                         ? 'bg-white text-[#202124]'
@@ -1104,7 +1286,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('following')}
-                  className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[30px] sm:min-h-[32px] rounded-md px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'following'
                         ? 'bg-white text-[#202124]'
@@ -1119,7 +1301,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('trending')}
-                  className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`inline-flex min-h-[30px] sm:min-h-[32px] items-center gap-1 rounded-md px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'trending'
                         ? 'bg-white text-[#202124]'
@@ -1129,23 +1311,61 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                       : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
-                  <Flame className="h-3 w-3" />
+                  <Flame className="hidden sm:inline-block h-3 w-3" />
                   <span>Trending</span>
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSearchOpen((v) => !v)}
-                aria-label="Search videos"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                  videos.length > 0
-                    ? 'bg-black/45 text-white backdrop-blur-md hover:bg-black/65'
-                    : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
-                }`}
-              >
-                <Search className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+                {onTopicChange && (
+                  <button
+                    type="button"
+                    onClick={() => setTopicsOpen((v) => !v)}
+                    aria-label="Filter discovery topics"
+                    className={`flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-lg sm:px-2.5 text-xs font-medium transition-colors ${
+                      videos.length > 0
+                        ? topicsOpen || feedTopic !== 'All'
+                          ? 'bg-white text-[#202124]'
+                          : 'bg-black/45 text-white backdrop-blur-md hover:bg-black/65'
+                        : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{feedTopic === 'All' ? 'Topics' : feedTopic}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((v) => !v)}
+                  aria-label="Search videos"
+                  className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    videos.length > 0
+                      ? 'bg-black/45 text-white backdrop-blur-md hover:bg-black/65'
+                      : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
+                  }`}
+                >
+                  <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                </button>
+              </div>
             </div>
+
+            {onTopicChange && (topicsOpen || feedTopic !== 'All') && !searchOpen && (
+              <div className="pointer-events-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {(['All', ...DISCOVERY_TOPICS] as const).map((topic) => (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() => onTopicChange(topic)}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      feedTopic === topic
+                        ? 'bg-white text-[#202124]'
+                        : 'bg-black/50 text-white/85 backdrop-blur-md hover:bg-black/75'
+                    }`}
+                  >
+                    {topic}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {searchOpen && (
               <form
@@ -1204,7 +1424,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               </form>
             )}
 
-            {statuses.length > 0 && !searchOpen && (
+            {statuses.length > 0 && !searchOpen && !topicsOpen && (
               <div className="pointer-events-auto mt-2 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                 {statuses.slice(0, 14).map((story) => (
                   <button
@@ -1231,8 +1451,21 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             )}
           </div>
 
-          {/* SNAP-SCROLL CONTAINER: dragging shows preview smoothly, new video plays only after user lets go */}
-          {videos.length > 0 ? (
+          {/* SEARCH SAFETY RESTRICTION CARD OR SNAP-SCROLL CONTAINER */}
+          {feedRestricted ? (
+            <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[var(--hp-bg)] px-4 pt-16 pb-20">
+              <SearchRestrictedCard
+                query={feedRestricted.query}
+                category={feedRestricted.category}
+                reason={feedRestricted.reason}
+                onFindSupport={() => onFindSupport?.()}
+                onReturnHome={() => {
+                  onSearchChange('');
+                  onResetFeedSearch?.();
+                }}
+              />
+            </div>
+          ) : videos.length > 0 ? (
             <div
               ref={feedScrollerRef}
               data-active-index={clampedIndex}
@@ -1784,27 +2017,124 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           </div>
         )}
 
-        {/* DESKTOP RIGHT DOCK: COMMENTS */}
-        {currentVideo && (
-          <aside className="hidden xl:flex h-[calc(100vh-2rem)] max-h-[840px] w-[360px] flex-col overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
-            <div className="border-b border-[var(--hp-border)] px-4 py-2.5 text-xs text-[var(--hp-muted)]">
-              <div className="font-semibold text-[var(--hp-text)] truncate">{currentVideo.title}</div>
-              <div className="mt-0.5 truncate">{currentVideo.sourceAttribution}</div>
+        {/* DESKTOP FLOATING RIGHT DOCK: TRANSLUCENT COMMENTS + SPONSORED CARD */}
+        {currentVideo && !feedRestricted && (
+          commentsCollapsedDesktop ? (
+            <div className="hidden xl:flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCommentsCollapsedDesktop(false)}
+                className="hp-panel-surface flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--hp-border-strong)] px-3.5 py-2 text-xs font-semibold text-[var(--hp-text)] shadow-lg"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <MessageCircle className="h-4 w-4" />
+                <span>Comments ({comments.length})</span>
+              </button>
             </div>
-            <div className="flex-1 overflow-hidden">{ConversationPanel}</div>
-          </aside>
+          ) : (
+            <div className="hidden xl:flex flex-col gap-3">
+              <aside
+                className={`hp-panel-surface flex w-[360px] flex-col overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] shadow-2xl transition-all ${
+                  commentHeight === 'compact'
+                    ? 'h-[430px]'
+                    : commentHeight === 'tall'
+                    ? 'h-[calc(100vh-2rem)] max-h-[840px]'
+                    : 'h-[620px] max-h-[calc(100vh-3rem)]'
+                }`}
+              >
+                <div className="border-b border-[var(--hp-border)] px-4 py-2.5 text-xs text-[var(--hp-muted)]">
+                  <div className="font-semibold text-[var(--hp-text)] truncate">{currentVideo.title}</div>
+                  <div className="mt-0.5 truncate">{currentVideo.sourceAttribution}</div>
+                </div>
+                <div className="flex-1 overflow-hidden">{ConversationPanel}</div>
+              </aside>
+
+              {sponsoredPlacement && !sponsoredDismissed && (
+                <div className="hp-panel-surface w-[360px] rounded-2xl border border-[var(--hp-border-strong)] p-3.5 text-xs shadow-lg">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--hp-brand)]">
+                      {sponsoredPlacement.label} · @{sponsoredPlacement.promotion.creatorUsername}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSponsoredDismissed(true)}
+                      aria-label="Hide sponsored card"
+                      className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p className="mt-1 font-medium text-[var(--hp-text)] truncate">
+                    {sponsoredPlacement.promotion.promotionTitle}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = videos.findIndex((v) => v.id === sponsoredPlacement.video.id);
+                        if (idx >= 0) scrollToIndex(idx);
+                        else onOpenCreatorProfile(sponsoredPlacement.promotion.creatorId);
+                      }}
+                      className="min-h-[32px] rounded-lg bg-[var(--hp-brand)] px-3 text-[11px] font-medium text-white"
+                    >
+                      Watch Creator Clip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdReportOpen((v) => !v)}
+                      className="min-h-[32px] rounded-lg border border-[var(--hp-border)] px-2.5 text-[11px] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                    >
+                      Report ad
+                    </button>
+                  </div>
+                  {adReportSent && (
+                    <p className="mt-1.5 text-[11px] text-emerald-400">Ad report submitted for review.</p>
+                  )}
+                  {adReportOpen && (
+                    <div className="mt-2 space-y-2 border-t border-[var(--hp-border)] pt-2">
+                      <input
+                        type="text"
+                        value={adReportReason}
+                        onChange={(e) => setAdReportReason(e.target.value)}
+                        className="w-full min-h-[32px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-[11px]"
+                        placeholder="Why report this sponsored clip?"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSubmitAdReport(sponsoredPlacement.promotion.id)}
+                        className="min-h-[30px] rounded-lg border border-[var(--hp-border-strong)] px-2.5 text-[11px] font-medium"
+                      >
+                        Submit Ad Report
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )
         )}
       </div>
 
-      {/* MOBILE COMMENTS BOTTOM SHEET */}
+      {/* MOBILE FLOATING TRANSLUCENT COMMENTS SHEET */}
       {commentsOpenMobile && (
         <div
-          className="fixed inset-0 z-50 flex items-end bg-black/65 backdrop-blur-sm xl:hidden"
+          className="fixed inset-0 z-50 flex items-end bg-black/55 backdrop-blur-sm xl:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Comments"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCommentsOpenMobile(false);
+          }}
         >
-          <div className="h-[78dvh] w-full overflow-hidden rounded-t-2xl border-t border-[var(--hp-border)] bg-[var(--hp-surface)]">
+          <div
+            className={`hp-panel-surface w-full overflow-hidden rounded-t-2xl border-t border-[var(--hp-border-strong)] shadow-2xl transition-all ${
+              commentHeight === 'compact'
+                ? 'h-[38dvh]'
+                : commentHeight === 'tall'
+                ? 'h-[80dvh]'
+                : 'h-[58dvh]'
+            }`}
+          >
             {ConversationPanel}
           </div>
         </div>
@@ -1827,6 +2157,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <h2 id="video-options-title" className="truncate text-base font-semibold">
                   {menuSubView === 'about'
                     ? 'About this video'
+                    : menuSubView === 'why_seeing'
+                    ? 'Why am I seeing this?'
                     : menuSubView === 'edit'
                     ? 'Edit video details'
                     : menuSubView === 'block_confirm'
@@ -1952,6 +2284,43 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           )}
                         </button>
                       )}
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleRecSignal(menuVideo, 'more_like_this')}
+                          className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium hover:bg-[var(--hp-surface-2)]"
+                        >
+                          <ThumbsUp className="h-4 w-4 shrink-0 text-[var(--hp-brand)]" />
+                          <span>More like this</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRecSignal(menuVideo, 'show_less')}
+                          className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium hover:bg-[var(--hp-surface-2)]"
+                        >
+                          <ThumbsDown className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                          <span>Show me less</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenWhySeeing(menuVideo)}
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <HelpCircle className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                        <span>Why am I seeing this?</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleResetRecommendations()}
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <RotateCcw className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                        <span>Reset recommendations</span>
+                      </button>
 
                       <button
                         type="button"
@@ -2084,6 +2453,47 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     </span>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuSubView('actions')}
+                  className="min-h-[42px] w-full rounded-lg border border-[var(--hp-border-strong)] px-4 text-xs font-semibold"
+                >
+                  Back to options
+                </button>
+              </div>
+            )}
+
+            {menuSubView === 'why_seeing' && (
+              <div className="mt-4 space-y-3 text-xs">
+                {whySeeingLoading ? (
+                  <p className="py-4 text-center text-[var(--hp-muted)]">Checking recommendation signals...</p>
+                ) : whySeeingData ? (
+                  <>
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-2.5">
+                      <div className="font-semibold text-[var(--hp-text)]">
+                        {whySeeingData.primaryReason}
+                      </div>
+                      <div className="space-y-1.5">
+                        {whySeeingData.signals.map((sig, i) => (
+                          <div key={i} className="flex items-center justify-between gap-2 text-[var(--hp-muted)]">
+                            <span>{sig.label}</span>
+                            <span className="font-mono-nums text-[var(--hp-text)]">{sig.weightLabel}</span>
+                          </div>
+                        ))}
+                      </div>
+                      {whySeeingData.isDiscoverySlot && (
+                        <p className="text-[11px] text-[var(--hp-brand)]">
+                          Includes diversity &amp; fresh-creator discovery rotation.
+                        </p>
+                      )}
+                      <p className="border-t border-[var(--hp-border)] pt-2 text-[11px] text-[var(--hp-muted)]">
+                        {whySeeingData.fairnessGuarantee}
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[var(--hp-muted)]">Explanation unavailable right now.</p>
+                )}
                 <button
                   type="button"
                   onClick={() => setMenuSubView('actions')}

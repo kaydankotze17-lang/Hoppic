@@ -10,6 +10,7 @@ export interface CustomSelectOption {
 
 interface CustomSelectProps {
   id?: string;
+  label?: string;
   ariaLabel?: string;
   value: string;
   options: CustomSelectOption[];
@@ -21,6 +22,7 @@ interface CustomSelectProps {
 
 export const CustomSelect: React.FC<CustomSelectProps> = ({
   id,
+  label,
   ariaLabel,
   value,
   options,
@@ -32,6 +34,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listboxId = useId();
+  const generatedButtonId = useId();
+  const buttonId = id || generatedButtonId;
 
   const selected = options.find((opt) => opt.value === value) || null;
 
@@ -62,11 +66,16 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
+      {label && (
+        <label htmlFor={buttonId} className="mb-1.5 block text-xs font-medium text-[var(--hp-muted)]">
+          {label}
+        </label>
+      )}
       <button
-        id={id}
+        id={buttonId}
         type="button"
         role="combobox"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel || label}
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-controls={listboxId}

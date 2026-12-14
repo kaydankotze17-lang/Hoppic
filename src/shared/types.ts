@@ -86,6 +86,13 @@ export interface PublicUserSummary {
   profileTheme: ThemeId;
   profileFont: FontChoice;
   profileTextSize: TextSizeId;
+  isPlus?: boolean;
+  appearanceSummary?: {
+    transparencyMode: TransparencyMode;
+    accentHex: string;
+    profileLayout: ProfileLayoutStyle;
+    profileDecoration: ProfileDecorationId;
+  };
   isVerifiedEmail: boolean;
   twoFactorEnabled: boolean;
   isPendingDeletion?: boolean;
@@ -97,6 +104,13 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   email: string;
   authProvider?: 'email' | 'google';
   ageCategory: AgeCategory;
+  isPlus?: boolean;
+  plusPlan?: PlusPlanId;
+  plusExpiresAt?: string | null;
+  appearance?: AppearanceSettings;
+  countryCode?: string | null;
+  countryOverride?: string | null;
+  recState?: UserRecommendationState;
   dataSaverMode: boolean;
   reducedMotion: boolean;
   showInboxActivitySummary: boolean;
@@ -125,6 +139,12 @@ export interface VideoRecord {
   title: string;
   caption: string;
   hashtags: string[];
+  topics?: DiscoveryTopic[];
+  language?: string;
+  publishedAt?: string;
+  safetyClass?: 'safe' | 'restricted' | 'review';
+  availabilityStatus?: 'available' | 'broken_embed' | 'deleted';
+  lastMetadataRefreshAt?: string | null;
   soundTitle: string;
   soundPermittedReuse: boolean;
   videoUrl: string;
@@ -168,6 +188,7 @@ export interface VideoRecord {
   viewerHasSaved?: boolean;
   viewerHasReposted?: boolean;
   viewerFollowsCreator?: boolean;
+  recommendationWhy?: string;
 }
 
 export interface ExternalVideoMetadata {
@@ -618,5 +639,366 @@ export interface StaffDashboardStats {
   pendingTeamAppsCount: number;
   pendingAgeVerificationsCount: number;
   activeViralPushCount: number;
+  pendingStaffApplicationsCount?: number;
+  pendingAppealsCount?: number;
+  pendingSearchReportsCount?: number;
+  pendingPromotionsCount?: number;
 }
+
+export type TransparencyMode = 'solid' | 'balanced' | 'glass';
+
+export type CommentPanelHeightMode = 'compact' | 'standard' | 'tall';
+
+export type PlusPlanId = 'free' | 'plus_monthly' | 'plus_annual';
+
+export type ProfileLayoutStyle = 'classic' | 'spotlight' | 'showcase';
+
+export type ProfileDecorationId = 'none' | 'aurora_frame' | 'editorial_rule' | 'sage_crest';
+
+export interface SavedThemePreset {
+  id: string;
+  name: string;
+  baseTheme: ThemeId;
+  accentHex: string;
+  gradientCss: string;
+  bgPattern: string;
+  transparencyMode: TransparencyMode;
+  glassIntensity: number;
+}
+
+export interface AppearanceSettings {
+  transparencyMode: TransparencyMode;
+  accentHex: string;
+  gradientPreset: string;
+  customGradientCss: string;
+  customBgPattern: string;
+  glassIntensity: number;
+  commentPanelHeight: CommentPanelHeightMode;
+  profileLayout: ProfileLayoutStyle;
+  profileDecoration: ProfileDecorationId;
+  savedThemes: SavedThemePreset[];
+  activeSavedThemeId: string | null;
+}
+
+export type EnforcementActionType =
+  | 'warning'
+  | 'limit'
+  | 'suspension'
+  | 'content_removal'
+  | 'termination';
+
+export type EnforcementAppealStatus = 'none' | 'pending' | 'upheld' | 'overturned';
+
+export interface EnforcementDecisionRecord {
+  id: string;
+  userId: string;
+  username: string;
+  actionType: EnforcementActionType;
+  reason: string;
+  policySection: string;
+  targetVideoId?: string | null;
+  evidenceNote: string;
+  internalCaseNote: string;
+  actorId: string;
+  actorUsername: string;
+  expiresAt: string | null;
+  appealStatus: EnforcementAppealStatus;
+  appealReason: string | null;
+  appealOutcomeNote: string | null;
+  appealReviewerId: string | null;
+  appealSubmittedAt: string | null;
+  appealResolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StaffApplicationStatus =
+  | 'Pending'
+  | 'Under Review'
+  | 'Shortlisted'
+  | 'Accepted'
+  | 'Declined'
+  | 'Withdrawn';
+
+export type StaffPositionOption =
+  | 'Community Moderator'
+  | 'Report Triage Specialist'
+  | 'Member Support Specialist'
+  | 'Trust & Safety Reviewer'
+  | 'Creator Relations Coordinator';
+
+export interface StaffApplicationAnswerEntry {
+  questionNumber: number;
+  question: string;
+  answer: string;
+}
+
+export interface StaffApplicationNote {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface StaffApplicationHistoryEntry {
+  id: string;
+  actorUsername: string;
+  action: string;
+  fromStatus: StaffApplicationStatus | null;
+  toStatus: StaffApplicationStatus;
+  note: string;
+  createdAt: string;
+}
+
+export interface StaffApplicationRecord {
+  id: string;
+  referenceNumber: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  ageGroup: '16-17' | '18+';
+  parentAware: boolean;
+  requiresAdultOversight: boolean;
+  preferredPosition: StaffPositionOption;
+  answers: StaffApplicationAnswerEntry[];
+  agreedToPolicies: boolean;
+  status: StaffApplicationStatus;
+  permissionsAssigned: boolean;
+  assignedRole: PlatformRole | null;
+  assignedByUsername: string | null;
+  assignedAt: string | null;
+  decisionSummary: string | null;
+  internalNotes: StaffApplicationNote[];
+  history: StaffApplicationHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SearchSafetyCategory =
+  | 'child_safety'
+  | 'exploitation_abuse'
+  | 'self_harm_danger'
+  | 'doxxing_harassment'
+  | 'automated_abuse';
+
+export interface SearchSafetyEvaluation {
+  allowed: boolean;
+  restricted: boolean;
+  category: SearchSafetyCategory | null;
+  reason: string;
+  educationalExceptionApplied: boolean;
+}
+
+export interface SearchSafetyPolicyConfig {
+  enabled: boolean;
+  allowEducationalContext: boolean;
+  strictMinorProtection: boolean;
+  blockDoxxingQueries: boolean;
+  blockAutomationAbuse: boolean;
+  updatedAt: string;
+}
+
+export interface SearchSafetyStats {
+  totalBlocked: number;
+  byCategory: Record<SearchSafetyCategory, number>;
+  lastBlockedAt: string | null;
+}
+
+export interface SearchRestrictionReport {
+  id: string;
+  reporterUserId: string | null;
+  reporterUsername: string;
+  queryCategory: SearchSafetyCategory | 'unknown';
+  maskedQueryPreview: string;
+  userExplanation: string;
+  status: 'pending' | 'reviewed_upheld' | 'reviewed_adjusted';
+  reviewerNote: string | null;
+  reviewedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RegionFeatureKey =
+  | 'content_availability'
+  | 'age_restricted'
+  | 'video_categories'
+  | 'search_restrictions'
+  | 'ugc'
+  | 'plus_storage'
+  | 'legal_unavailable'
+  | 'promote_ads';
+
+export interface RegionPolicyRecord {
+  id: string;
+  countryCode: string;
+  countryName: string;
+  enabled: boolean;
+  legalReviewApproved: boolean;
+  legalReviewerNote: string;
+  effectiveAt: string;
+  restrictedFeatures: RegionFeatureKey[];
+  restrictedCategories: string[];
+  reason: string;
+  policyAnchor: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface RegionDetectionState {
+  countryCode: string;
+  countryName: string;
+  source: 'cf_header' | 'proxy_header' | 'user_override' | 'fallback';
+  isProxyOrVpnAdvisory: boolean;
+  lastCheckedAt: string;
+  activeRestrictions: RegionFeatureKey[];
+  primaryNotice: {
+    feature: RegionFeatureKey;
+    reason: string;
+    policyAnchor: string;
+  } | null;
+}
+
+export interface RegionCorrectionReport {
+  id: string;
+  userId: string | null;
+  detectedCountry: string;
+  requestedCountry: string;
+  reason: string;
+  createdAt: string;
+}
+
+export type DiscoveryTopic =
+  | 'Gaming'
+  | 'Anime'
+  | 'Technology'
+  | 'Entertainment'
+  | 'Music'
+  | 'Education'
+  | 'Sports'
+  | 'Lifestyle'
+  | 'Science'
+  | 'Other';
+
+export interface UserRecommendationProfile {
+  id: string;
+  name: string;
+  topics: DiscoveryTopic[];
+}
+
+export interface UserRecommendationState {
+  selectedTopics: DiscoveryTopic[];
+  topicWeights: Partial<Record<DiscoveryTopic, number>>;
+  tagWeights: Record<string, number>;
+  likedCreatorIds: string[];
+  dislikedCreatorIds: string[];
+  skippedVideoIds: string[];
+  repeatedVideoIds: string[];
+  watchSecondsByVideoId: Record<string, number>;
+  savedProfiles: UserRecommendationProfile[];
+  activeProfileId: string | null;
+  resetAt: string | null;
+}
+
+export interface RecommendationExplanation {
+  videoId: string;
+  primaryReason: string;
+  signals: Array<{ label: string; weightLabel: string }>;
+  isDiscoverySlot: boolean;
+  fairnessGuarantee: string;
+}
+
+export interface CreatorAnalyticsSummary {
+  totalViews: number;
+  totalLikes: number;
+  totalComments: number;
+  totalSaves: number;
+  totalShares: number;
+  engagementRatePct: number;
+  recommendationSharePct: number;
+  searchSharePct: number;
+  followersSharePct: number;
+  reachByDay: Array<{ date: string; views: number; engagement: number }>;
+  topVideos: Array<{
+    id: string;
+    title: string;
+    views: number;
+    likes: number;
+    saves: number;
+    topics: DiscoveryTopic[];
+  }>;
+  antiManipulationNotice: string;
+}
+
+export interface IndexerRunRecord {
+  id: string;
+  actorUsername: string;
+  checkedCount: number;
+  updatedMetadataCount: number;
+  duplicatesFlaggedCount: number;
+  brokenEmbedsFlaggedCount: number;
+  deletedFlaggedCount: number;
+  createdAt: string;
+}
+
+export type PromotionStatus =
+  | 'Pending Review'
+  | 'Active'
+  | 'Paused'
+  | 'Rejected'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface PromotionCampaignRecord {
+  id: string;
+  creatorId: string;
+  creatorUsername: string;
+  videoId: string;
+  videoTitle: string;
+  promotionTitle: string;
+  targetRegions: string[];
+  contentCategory: DiscoveryTopic;
+  audienceSetting: 'general_non_sensitive' | 'adult_18_plus_compliant';
+  durationDays: number;
+  budgetUsdCents: number;
+  spentUsdCents: number;
+  estimatedImpressions: number;
+  impressionsCount: number;
+  qualifiedViewsCount: number;
+  engagementCount: number;
+  status: PromotionStatus;
+  paymentVerified: boolean;
+  paymentSessionId: string;
+  reviewerId: string | null;
+  reviewerNote: string | null;
+  refundNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PromotionTransactionRecord {
+  id: string;
+  kind: 'plus' | 'promote';
+  userId: string;
+  targetId: string;
+  providerSessionId: string;
+  idempotencyKey: string;
+  amountUsdCents: number;
+  currency: 'USD';
+  status: 'pending_checkout' | 'verified_paid' | 'refunded' | 'failed';
+  createdAt: string;
+  verifiedAt: string | null;
+}
+
+export interface AdReportRecord {
+  id: string;
+  promotionId: string;
+  reporterId: string | null;
+  reporterUsername: string;
+  reason: string;
+  details: string;
+  status: 'open' | 'action_taken' | 'dismissed';
+  createdAt: string;
+}
+
 

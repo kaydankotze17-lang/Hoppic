@@ -6,24 +6,33 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  FileText,
+  HeartHandshake,
   Home,
   Inbox,
+  Layers,
   Loader2,
+  Megaphone,
   Moon,
   PlusSquare,
   RefreshCw,
+  Scale,
   Search,
   Shield,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Sun,
   Trees,
   User,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
 import { HopPicLogo } from './components/HopPicLogo';
+import { RegionalNoticeCard } from './components/RegionalNoticeCard';
+import { StaffRecruitmentPopup } from './components/StaffRecruitmentPopup';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest } from './lib/api';
 
@@ -51,6 +60,27 @@ const UploadStudioView = lazy(() =>
 const SafetyAndAdminModal = lazy(() =>
   import('./components/SafetyAndAdminModal').then((m) => ({ default: m.SafetyAndAdminModal })),
 );
+const LegalPoliciesView = lazy(() =>
+  import('./components/LegalPoliciesView').then((m) => ({ default: m.LegalPoliciesView })),
+);
+const AccountStandingView = lazy(() =>
+  import('./components/AccountStandingView').then((m) => ({ default: m.AccountStandingView })),
+);
+const SupportCentreView = lazy(() =>
+  import('./components/SupportCentreView').then((m) => ({ default: m.SupportCentreView })),
+);
+const StaffApplicationView = lazy(() =>
+  import('./components/StaffApplicationView').then((m) => ({ default: m.StaffApplicationView })),
+);
+const AppearanceStudioView = lazy(() =>
+  import('./components/AppearanceStudioView').then((m) => ({ default: m.AppearanceStudioView })),
+);
+const HopPicPlusView = lazy(() =>
+  import('./components/HopPicPlusView').then((m) => ({ default: m.HopPicPlusView })),
+);
+const HopPicPromoteView = lazy(() =>
+  import('./components/HopPicPromoteView').then((m) => ({ default: m.HopPicPromoteView })),
+);
 import {
   applyThemeToDocument,
   formatRoleLabel,
@@ -59,8 +89,13 @@ import {
 } from './lib/themes';
 import { hasStaffConsoleAccess } from './shared/security';
 import type {
+  AppearanceSettings,
+  CommentPanelHeightMode,
+  DiscoveryTopic,
   PlatformConfigState,
   PrivateAccountDetails,
+  PromotionCampaignRecord,
+  RegionFeatureKey,
   ReportTargetType,
   TextSizeId,
   ThemeId,
@@ -68,7 +103,21 @@ import type {
   VideoRecord,
 } from './shared/types';
 
-type PrimaryTab = 'home' | 'discover' | 'friends' | 'upload' | 'inbox' | 'profile' | 'staff';
+type PrimaryTab =
+  | 'home'
+  | 'discover'
+  | 'friends'
+  | 'upload'
+  | 'inbox'
+  | 'profile'
+  | 'staff'
+  | 'legal'
+  | 'standing'
+  | 'support'
+  | 'staff-apply'
+  | 'appearance'
+  | 'plus'
+  | 'promote';
 
 const THEME_PREF_KEY = 'hoppic_guest_theme';
 const TEXT_SIZE_PREF_KEY = 'hoppic_guest_text_size';
@@ -89,6 +138,7 @@ function readStoredList(key: string): string[] {
 export default function App() {
   const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
   const [feedTab, setFeedTab] = useState<'for_you' | 'following' | 'trending'>('for_you');
+  const [feedTopic, setFeedTopic] = useState<DiscoveryTopic | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [discoverInitialQuery, setDiscoverInitialQuery] = useState('');
   const [soundLibraryOpen, setSoundLibraryOpen] = useState(false);
@@ -98,6 +148,7 @@ export default function App() {
     title: string;
   } | null>(null);
   const [selectedFeedVideoId, setSelectedFeedVideoId] = useState<string | null>(null);
+  const [legalDocId, setLegalDocId] = useState<'terms' | 'privacy' | 'guidelines' | 'enforcement'>('terms');
 
   const [guestTheme, setGuestTheme] = useState<ThemeId>(() => {
     try {
@@ -118,6 +169,26 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<PrivateAccountDetails | null>(null);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfigState | null>(null);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
+  const [feedRestricted, setFeedRestricted] = useState<{
+    query: string;
+    category: string | null;
+    reason: string;
+  } | null>(null);
+  const [sponsoredPlacement, setSponsoredPlacement] = useState<{
+    promotion: PromotionCampaignRecord;
+    video: VideoRecord;
+    label: string;
+  } | null>(null);
+  const [regionStatus, setRegionStatus] = useState<{
+    countryCode: string;
+    countryName: string;
+    isProxyOrVpnAdvisory?: boolean;
+    primaryNotice?: { feature: RegionFeatureKey; reason: string } | null;
+  } | null>(null);
+  const [previewAppearance, setPreviewAppearance] = useState<{
+    theme: ThemeId;
+    appearance: AppearanceSettings;
+  } | null>(null);
   const [statuses, setStatuses] = useState<UserStatusStory[]>([]);
   const [feedTotalCount, setFeedTotalCount] = useState(0);
   const [feedHasMore, setFeedHasMore] = useState(false);
@@ -145,6 +216,7 @@ export default function App() {
         config?: PlatformConfigState;
       }>('/api/auth/me');
       setCurrentUser(res.user);
+      setPreviewAppearance(null);
       if (res.config) setPlatformConfig(res.config);
       setBootError(null);
       return res.user;
@@ -163,9 +235,24 @@ export default function App() {
     }
   }, []);
 
+  const refreshRegionStatus = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        countryCode: string;
+        countryName: string;
+        isProxyOrVpnAdvisory?: boolean;
+        primaryNotice?: { feature: RegionFeatureKey; reason: string } | null;
+      }>('/api/region/status');
+      setRegionStatus(res);
+    } catch {
+      // ignore transient region fetch error
+    }
+  }, []);
+
   function buildFeedParams(
     tab: 'for_you' | 'following' | 'trending',
     q: string,
+    topic: DiscoveryTopic | 'All',
     limit: number,
     offset: number,
   ): URLSearchParams {
@@ -175,6 +262,9 @@ export default function App() {
       limit: String(limit),
       offset: String(offset),
     });
+    if (topic && topic !== 'All') {
+      params.set('topic', topic);
+    }
     const guestHiddenIds = readStoredList(NOT_INTERESTED_IDS_KEY);
     const guestDemotedTags = readStoredList(NOT_INTERESTED_TAGS_KEY);
     if (guestHiddenIds.length > 0) params.set('excludeIds', guestHiddenIds.join(','));
@@ -182,17 +272,43 @@ export default function App() {
     return params;
   }
 
-  async function refreshFeed(tab = feedTab, q = searchQuery) {
+  async function refreshFeed(
+    tab = feedTab,
+    q = searchQuery,
+    topic: DiscoveryTopic | 'All' = feedTopic,
+  ) {
     try {
-      const params = buildFeedParams(tab, q, 40, 0);
+      const params = buildFeedParams(tab, q, topic, 40, 0);
       const res = await apiRequest<{
         videos: VideoRecord[];
         totalCount?: number;
         hasMore?: boolean;
+        restricted?: boolean;
+        restrictionCategory?: string | null;
+        restrictionReason?: string;
+        sponsoredPlacement?: {
+          promotion: PromotionCampaignRecord;
+          video: VideoRecord;
+          label: string;
+        } | null;
       }>(`/api/feed?${params.toString()}`);
-      setVideos(Array.isArray(res.videos) ? res.videos : []);
-      setFeedTotalCount(typeof res.totalCount === 'number' ? res.totalCount : res.videos.length);
-      setFeedHasMore(Boolean(res.hasMore));
+      if (res.restricted) {
+        setFeedRestricted({
+          query: q,
+          category: res.restrictionCategory ?? null,
+          reason: res.restrictionReason || 'This search violates HopPic search safety rules.',
+        });
+        setVideos([]);
+        setSponsoredPlacement(null);
+        setFeedTotalCount(0);
+        setFeedHasMore(false);
+      } else {
+        setFeedRestricted(null);
+        setVideos(Array.isArray(res.videos) ? res.videos : []);
+        setSponsoredPlacement(res.sponsoredPlacement ?? null);
+        setFeedTotalCount(typeof res.totalCount === 'number' ? res.totalCount : res.videos.length);
+        setFeedHasMore(Boolean(res.hasMore));
+      }
       setBootError(null);
     } catch (err) {
       setBootError(err instanceof Error ? err.message : 'Unable to load the video feed.');
@@ -202,10 +318,10 @@ export default function App() {
   }
 
   async function loadMoreFeed() {
-    if (loadingMoreFeed || !feedHasMore) return;
+    if (loadingMoreFeed || !feedHasMore || feedRestricted) return;
     setLoadingMoreFeed(true);
     try {
-      const params = buildFeedParams(feedTab, searchQuery, 40, videos.length);
+      const params = buildFeedParams(feedTab, searchQuery, feedTopic, 40, videos.length);
       const res = await apiRequest<{
         videos: VideoRecord[];
         totalCount?: number;
@@ -244,8 +360,12 @@ export default function App() {
   }, [refreshAuth, refreshStatuses]);
 
   useEffect(() => {
-    void refreshFeed(feedTab, searchQuery);
-  }, [feedTab, searchQuery, currentUser?.id]);
+    void refreshRegionStatus();
+  }, [refreshRegionStatus, currentUser?.id, currentUser?.countryOverride]);
+
+  useEffect(() => {
+    void refreshFeed(feedTab, searchQuery, feedTopic);
+  }, [feedTab, searchQuery, feedTopic, currentUser?.id]);
 
   useEffect(() => {
     void refreshMyVideos(currentUser?.id);
@@ -262,15 +382,25 @@ export default function App() {
 
   const activeTheme: ThemeId = normalizeThemeId(currentUser?.profileTheme || guestTheme);
   const activeTextSize: TextSizeId = normalizeTextSizeId(currentUser?.profileTextSize || guestTextSize);
+  const effectiveTheme: ThemeId = previewAppearance?.theme || activeTheme;
+  const effectiveAppearance: AppearanceSettings | null =
+    previewAppearance?.appearance || currentUser?.appearance || null;
 
   useEffect(() => {
     applyThemeToDocument(
-      activeTheme,
+      effectiveTheme,
       currentUser?.profileFont || 'system',
       activeTextSize,
       Boolean(currentUser?.reducedMotion),
+      effectiveAppearance,
     );
-  }, [activeTheme, activeTextSize, currentUser?.profileFont, currentUser?.reducedMotion]);
+  }, [
+    effectiveTheme,
+    activeTextSize,
+    currentUser?.profileFont,
+    currentUser?.reducedMotion,
+    effectiveAppearance,
+  ]);
 
   async function setThemeChoice(nextTheme: ThemeId) {
     setGuestTheme(nextTheme);
@@ -349,6 +479,20 @@ export default function App() {
     setSoundLibraryOpen(true);
   }
 
+  const handleUpdateCommentHeight = async (nextHeight: CommentPanelHeightMode) => {
+    if (!currentUser) return;
+    try {
+      const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/appearance', {
+        method: 'PATCH',
+        body: JSON.stringify({ commentPanelHeight: nextHeight }),
+      });
+      setCurrentUser(res.user);
+      setPreviewAppearance(null);
+    } catch {
+      // keep local panel height
+    }
+  };
+
   const canSeeStaff = Boolean(currentUser && hasStaffConsoleAccess(currentUser.role, currentUser.teams));
 
   const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
@@ -370,17 +514,27 @@ export default function App() {
     ...(canSeeStaff ? [{ id: 'staff' as PrimaryTab, label: 'Staff Dashboard', icon: Shield }] : []),
   ];
 
+  const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+    { id: 'appearance', label: 'Appearance Studio', icon: Layers },
+    { id: 'plus', label: 'HopPic Plus', icon: Sparkles },
+    { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
+    { id: 'standing', label: 'Account Standing', icon: Scale },
+    { id: 'support', label: 'Support Centre', icon: HeartHandshake },
+    { id: 'staff-apply', label: 'Apply for Staff', icon: UserPlus },
+    { id: 'legal', label: 'Legal & Policies', icon: FileText },
+  ];
+
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
       {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between border-r border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
-        <div>
-          <div className="px-2 py-2">
-            <HopPicLogo size="md" showWordmark variant="badge" />
-            <p className="mt-1.5 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
-          </div>
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col overflow-hidden border-r border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5">
+        <div className="shrink-0 px-1.5 pb-2">
+          <HopPicLogo size="md" showWordmark variant="badge" />
+          <p className="mt-1 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
+        </div>
 
-          <nav aria-label="Primary navigation" className="mt-6 space-y-1">
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <nav aria-label="Primary navigation" className="mt-2 space-y-0.5">
             {desktopNavItems.map((item) => {
               const Icon = item.icon;
               const active = !soundLibraryOpen && activeTab === item.id;
@@ -393,34 +547,64 @@ export default function App() {
                     if (item.id === 'profile') setViewingProfileId(null);
                     setActiveTab(item.id);
                   }}
-                  className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                  className={`flex min-h-[38px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
                       : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
                   }`}
                 >
-                  <Icon className="h-5 w-5 shrink-0" />
+                  <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
+
+          <div className="mt-3 border-t border-[var(--hp-border)] pt-2.5">
+            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
+              Studio &amp; Platform
+            </p>
+            <nav aria-label="Platform tools navigation" className="space-y-0.5">
+              {desktopUtilityLinks.map((item) => {
+                const Icon = item.icon;
+                const active = !soundLibraryOpen && activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSoundLibraryOpen(false);
+                      setActiveTab(item.id);
+                    }}
+                    className={`flex min-h-[34px] w-full items-center gap-2.5 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
         </div>
 
-        <div className="space-y-2 border-t border-[var(--hp-border)] pt-4">
+        <div className="mt-3 shrink-0 space-y-1.5 border-t border-[var(--hp-border)] pt-3">
           <button
             type="button"
             onClick={toggleThemeQuick}
             aria-label={`Cycle theme (current: ${activeTheme})`}
-            className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+            className="flex min-h-[36px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
           >
             <span className="flex items-center gap-2">
               {activeTheme === 'white' ? (
-                <Sun className="h-4 w-4" />
+                <Sun className="h-3.5 w-3.5" />
               ) : activeTheme === 'forest' ? (
-                <Trees className="h-4 w-4" />
+                <Trees className="h-3.5 w-3.5" />
               ) : (
-                <Moon className="h-4 w-4" />
+                <Moon className="h-3.5 w-3.5" />
               )}
               <span>
                 Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'}
@@ -432,9 +616,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => setAndroidModalOpen(true)}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+            className="flex min-h-[36px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
           >
-            <Smartphone className="h-4 w-4" />
+            <Smartphone className="h-3.5 w-3.5" />
             <span>Get Android &amp; iOS App</span>
           </button>
 
@@ -444,9 +628,9 @@ export default function App() {
               setSafetyModalTab('guidelines');
               setSafetyModalOpen(true);
             }}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+            className="flex min-h-[36px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
           >
-            <ShieldCheck className="h-4 w-4" />
+            <ShieldCheck className="h-3.5 w-3.5" />
             <span>Safety &amp; Guidelines</span>
           </button>
 
@@ -458,7 +642,7 @@ export default function App() {
                 setViewingProfileId(null);
                 setActiveTab('profile');
               }}
-              className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
+              className="flex min-h-[42px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
             >
               <div className="min-w-0">
                 <div className="truncate font-semibold text-[var(--hp-text)]">@{currentUser.username}</div>
@@ -470,7 +654,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="min-h-[44px] w-full rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+              className="min-h-[42px] w-full rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
             >
               Sign In
             </button>
@@ -479,7 +663,11 @@ export default function App() {
       </aside>
 
       {/* MAIN WORKSPACE VIEWPORT */}
-      <main className="relative flex-1 overflow-y-auto overflow-x-hidden">
+      <main
+        className={`relative flex-1 overflow-y-auto overflow-x-hidden ${
+          !soundLibraryOpen && activeTab === 'home' ? '' : 'pb-16 lg:pb-0'
+        }`}
+      >
         {platformConfig?.maintenanceMode && (
           <div
             role="status"
@@ -517,6 +705,26 @@ export default function App() {
           </div>
         )}
 
+        {regionStatus?.primaryNotice && activeTab !== 'legal' && activeTab !== 'support' && (
+          <div className="mx-auto max-w-5xl px-4 pt-3 sm:px-6">
+            <RegionalNoticeCard
+              countryCode={regionStatus.countryCode}
+              countryName={regionStatus.countryName}
+              affectedFeature={regionStatus.primaryNotice.feature}
+              reason={regionStatus.primaryNotice.reason}
+              isProxyOrVpnAdvisory={regionStatus.isProxyOrVpnAdvisory}
+              onOpenPolicy={() => {
+                setLegalDocId('terms');
+                setActiveTab('legal');
+              }}
+              onRegionUpdated={() => {
+                void refreshRegionStatus();
+                void refreshFeed(feedTab, searchQuery, feedTopic);
+              }}
+            />
+          </div>
+        )}
+
         {soundLibraryOpen ? (
           <Suspense
             fallback={
@@ -540,7 +748,7 @@ export default function App() {
         ) : (
           <>
             {activeTab === 'home' && (
-              bootLoading && videos.length === 0 ? (
+              bootLoading && videos.length === 0 && !feedRestricted ? (
                 <div className="flex h-full w-full flex-col items-center justify-center bg-[var(--hp-bg)] p-6 text-center text-[var(--hp-text)]">
                   <Loader2 className="h-8 w-8 animate-spin text-[var(--hp-muted)]" />
                   <p className="mt-3 text-sm font-medium text-[var(--hp-muted)]">Loading HopPic feed...</p>
@@ -556,8 +764,20 @@ export default function App() {
                   onLoadMore={() => void loadMoreFeed()}
                   activeTab={feedTab}
                   onTabChange={setFeedTab}
+                  feedTopic={feedTopic}
+                  onTopicChange={setFeedTopic}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
+                  feedRestricted={feedRestricted}
+                  sponsoredPlacement={sponsoredPlacement}
+                  onFindSupport={() => setActiveTab('support')}
+                  onResetFeedSearch={() => {
+                    setSearchQuery('');
+                    setFeedTopic('All');
+                    setFeedRestricted(null);
+                  }}
+                  onUserRecPreferencesUpdated={() => void refreshFeed(feedTab, searchQuery, feedTopic)}
+                  onUpdateCommentHeight={(h) => void handleUpdateCommentHeight(h)}
                   onOpenDiscover={(q) => {
                     setDiscoverInitialQuery(q || '');
                     setActiveTab('discover');
@@ -623,6 +843,11 @@ export default function App() {
                     setViewingProfileId(creatorId);
                     setActiveTab('profile');
                   }}
+                  onOpenSupportCentre={() => setActiveTab('support')}
+                  onReturnHome={() => {
+                    setDiscoverInitialQuery('');
+                    setActiveTab('home');
+                  }}
                 />
               )}
 
@@ -645,7 +870,10 @@ export default function App() {
                   preselectedSound={preselectedSoundForUpload}
                   onConsumePreselectedSound={() => setPreselectedSoundForUpload(null)}
                   onRequireAuth={() => setAuthModalOpen(true)}
-                  onUserUpdated={(user) => setCurrentUser(user)}
+                  onUserUpdated={(user) => {
+                    setCurrentUser(user);
+                    setPreviewAppearance(null);
+                  }}
                   onVideoCreated={handleVideoCreated}
                   onVideoUpdated={handleVideoUpdated}
                   onVideoDeleted={handleVideoDeleted}
@@ -681,6 +909,7 @@ export default function App() {
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onUserUpdated={(user) => {
                     setCurrentUser(user);
+                    setPreviewAppearance(null);
                     void refreshAuth();
                   }}
                   onStatusesChanged={() => void refreshStatuses()}
@@ -695,11 +924,21 @@ export default function App() {
                   }}
                   onOpenAdminConsole={() => setActiveTab('staff')}
                   onOpenGuidelines={() => {
-                    setSafetyModalTab('guidelines');
-                    setSafetyModalOpen(true);
+                    setLegalDocId('guidelines');
+                    setActiveTab('legal');
                   }}
                   onOpenAndroidApp={() => setAndroidModalOpen(true)}
                   onSelectVideo={openVideoInFeed}
+                  onOpenAccountStanding={() => setActiveTab('standing')}
+                  onOpenAppearanceStudio={() => setActiveTab('appearance')}
+                  onOpenPlus={() => setActiveTab('plus')}
+                  onOpenPromote={() => setActiveTab('promote')}
+                  onOpenSupportCentre={() => setActiveTab('support')}
+                  onOpenStaffApply={() => setActiveTab('staff-apply')}
+                  onOpenLegal={() => {
+                    setLegalDocId('terms');
+                    setActiveTab('legal');
+                  }}
                 />
               )}
 
@@ -709,6 +948,88 @@ export default function App() {
                   onConfigUpdated={(cfg) => setPlatformConfig(cfg)}
                   onOpenVideoInFeed={openVideoInFeed}
                   onVideoUpdated={handleVideoUpdated}
+                />
+              )}
+
+              {activeTab === 'legal' && (
+                <LegalPoliciesView
+                  initialDocId={legalDocId}
+                  onNavigateSupport={() => setActiveTab('support')}
+                  onNavigateStanding={() => setActiveTab('standing')}
+                  onBack={() => setActiveTab('home')}
+                />
+              )}
+
+              {activeTab === 'standing' && (
+                <AccountStandingView
+                  isSignedIn={Boolean(currentUser)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenEnforcementPolicy={() => {
+                    setLegalDocId('enforcement');
+                    setActiveTab('legal');
+                  }}
+                />
+              )}
+
+              {activeTab === 'support' && (
+                <SupportCentreView
+                  onOpenReportModal={() => {
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                  onOpenPolicies={() => {
+                    setLegalDocId('terms');
+                    setActiveTab('legal');
+                  }}
+                  onBack={() => setActiveTab('home')}
+                />
+              )}
+
+              {activeTab === 'staff-apply' && (
+                <StaffApplicationView
+                  currentUsername={currentUser?.username || null}
+                  isSignedIn={Boolean(currentUser)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenPolicies={() => {
+                    setLegalDocId('guidelines');
+                    setActiveTab('legal');
+                  }}
+                />
+              )}
+
+              {activeTab === 'appearance' && (
+                <AppearanceStudioView
+                  currentUser={currentUser}
+                  activeTheme={activeTheme}
+                  onUserUpdated={(user) => {
+                    setCurrentUser(user);
+                    setPreviewAppearance(null);
+                    setGuestTheme(normalizeThemeId(user.profileTheme));
+                  }}
+                  onThemePreviewChange={(theme, appearance) =>
+                    setPreviewAppearance({ theme, appearance })
+                  }
+                  onOpenPlus={() => setActiveTab('plus')}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                />
+              )}
+
+              {activeTab === 'plus' && (
+                <HopPicPlusView
+                  currentUser={currentUser}
+                  onUserUpdated={(user) => {
+                    setCurrentUser(user);
+                    setPreviewAppearance(null);
+                  }}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenAppearance={() => setActiveTab('appearance')}
+                />
+              )}
+
+              {activeTab === 'promote' && (
+                <HopPicPromoteView
+                  isSignedIn={Boolean(currentUser)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
                 />
               )}
             </Suspense>
@@ -759,6 +1080,14 @@ export default function App() {
         modalOpen={androidModalOpen}
         onOpenModal={() => setAndroidModalOpen(true)}
         onCloseModal={() => setAndroidModalOpen(false)}
+      />
+
+      <StaffRecruitmentPopup
+        isAlreadyStaff={canSeeStaff}
+        onApply={() => {
+          setSoundLibraryOpen(false);
+          setActiveTab('staff-apply');
+        }}
       />
 
       <AuthModal

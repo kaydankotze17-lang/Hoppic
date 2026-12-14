@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
+import { ExternalLink, KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import type { PrivateAccountDetails } from '../shared/types';
@@ -39,6 +39,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fallbackOAuthUrl, setFallbackOAuthUrl] = useState<string | null>(null);
+  const [authDiagnostics, setAuthDiagnostics] = useState<{
+    googleOAuthEnabled: boolean;
+    emailConfigured: boolean;
+    missingGoogleKeys: string[];
+    oauthRedirectUri: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -54,20 +61,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void fetch('/api/auth/me', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            googleOAuthEnabled?: boolean;
+            emailConfigured?: boolean;
+            missingGoogleKeys?: string[];
+            oauthRedirectUri?: string;
+          } | null,
+        ) => {
+          if (cancelled || !data) return;
+          setAuthDiagnostics({
+            googleOAuthEnabled: Boolean(data.googleOAuthEnabled),
+            emailConfigured: Boolean(data.emailConfigured),
+            missingGoogleKeys: Array.isArray(data.missingGoogleKeys) ? data.missingGoogleKeys : [],
+            oauthRedirectUri: data.oauthRedirectUri || `${window.location.origin}/auth/callback`,
+          });
+        },
+      )
+      .catch(() => {
+        // Non-blocking diagnostic check
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    const completeGoogleSignIn = async () => {
+      stopPolling();
+      popupRef.current = null;
+      setGoogleLoading(false);
+      setFallbackOAuthUrl(null);
+      setError(null);
+      const user = await onRefreshSession();
+      if (user) {
+        onSuccess(user);
+      }
+      onClose();
+    };
+
     const handleMessage = async (event: MessageEvent) => {
       if (!isTrustedOAuthOrigin(event.origin)) return;
-      if (!popupRef.current || event.source !== popupRef.current) return;
+      if (popupRef.current && event.source !== popupRef.current) return;
 
       if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
-        stopPolling();
-        popupRef.current = null;
-        setGoogleLoading(false);
-        setError(null);
-        const user = await onRefreshSession();
-        if (user) {
-          onSuccess(user);
-        }
-        onClose();
+        await completeGoogleSignIn();
       } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
         stopPolling();
         popupRef.current = null;
@@ -77,8 +120,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     };
 
     window.addEventListener('message', handleMessage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel('hoppic_oauth_channel');
+      channel.onmessage = async (event) => {
+        if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+          await completeGoogleSignIn();
+        } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
+          stopPolling();
+          popupRef.current = null;
+          setGoogleLoading(false);
+          setError(event.data.error || 'Google sign-in failed.');
+        }
+      };
+    }
+
     return () => {
       window.removeEventListener('message', handleMessage);
+      if (channel) channel.close();
       stopPolling();
     };
   }, [onClose, onRefreshSession, onSuccess]);
@@ -88,10 +148,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   async function handleGoogleSignIn() {
     setError(null);
     setNotice(null);
+    setFallbackOAuthUrl(null);
     setGoogleLoading(true);
     try {
       const response = await fetch('/api/auth/google/url', { credentials: 'include' });
-      const data = (await response.json()) as { url?: string; error?: string };
+      const data = (await response.json()) as {
+        url?: string;
+        error?: string;
+        redirectUri?: string;
+        missingKeys?: string[];
+      };
       if (!response.ok || !data.url) {
         setGoogleLoading(false);
         setError(data.error || 'Google Sign-In is unavailable right now.');
@@ -101,7 +167,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const popup = window.open(data.url, 'hoppic_google_oauth', 'width=520,height=640');
       if (!popup) {
         setGoogleLoading(false);
-        setError('Please allow popups for this site to sign in with Google.');
+        setFallbackOAuthUrl(data.url);
+        setError(
+          'Your browser blocked the sign-in popup window. Click "Open Google Sign-In" below to continue.',
+        );
         return;
       }
 
@@ -169,6 +238,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         email: string;
         delivered?: boolean;
         emailConfigured?: boolean;
+        deliveryError?: string | null;
       }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -179,7 +249,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }),
       });
       setVerifyEmail(res.email);
-      setNotice(res.message);
+      if (res.delivered === false) {
+        setError(res.deliveryError || res.message);
+      } else {
+        setNotice(res.message);
+      }
       setMode('verify');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.');
@@ -341,6 +415,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </svg>
               <span>{googleLoading ? 'Waiting for Google...' : 'Continue with Google'}</span>
             </button>
+
+            {fallbackOAuthUrl && (
+              <a
+                href={fallbackOAuthUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open Google Sign-In
+              </a>
+            )}
+
+            {authDiagnostics && !authDiagnostics.googleOAuthEnabled && (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--hp-muted)]">
+                Google OAuth setup pending on this server ({authDiagnostics.missingGoogleKeys.join(', ')}).
+                Authorized redirect URI: <span className="font-mono text-[var(--hp-text)]">{authDiagnostics.oauthRedirectUri}</span>
+              </p>
+            )}
 
             <div className="my-4 flex items-center gap-3 text-xs text-[var(--hp-muted)]">
               <div className="h-px flex-1 bg-[var(--hp-border)]" />
@@ -552,7 +645,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="flex items-start gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-xs text-[var(--hp-muted)]">
               <MailCheck className="h-4 w-4 shrink-0 text-[var(--hp-text)] mt-0.5" />
               <div>
-                Check the inbox for <strong className="text-[var(--hp-text)]">{verifyEmail}</strong> and enter the
+                Check the inbox (and spam folder) for <strong className="text-[var(--hp-text)]">{verifyEmail}</strong> and enter the
                 6-digit verification code. Codes expire after 15 minutes and are strictly single-use.
               </div>
             </div>

@@ -3,7 +3,7 @@
  * @description Android-inspired Charcoal (default), White, Forest theme & custom text size engine.
  */
 
-import type { FontChoice, PlatformRole, TextSizeId, ThemeId } from '../shared/types';
+import type { AppearanceSettings, FontChoice, PlatformRole, TextSizeId, ThemeId } from '../shared/types';
 
 export interface HopPicThemeConfig {
   id: ThemeId;
@@ -177,11 +177,37 @@ export function applyThemeToDocument(
   fontId: FontChoice,
   textSizeId: TextSizeId,
   reducedMotion: boolean,
+  appearance?: AppearanceSettings | null,
 ): void {
   const theme = HOPPIC_THEMES[normalizeThemeId(themeId)];
   const font = HOPPIC_FONTS[fontId] || HOPPIC_FONTS.system;
   const textSize = HOPPIC_TEXT_SIZES[normalizeTextSizeId(textSizeId)];
   const root = document.documentElement;
+  const mode = appearance?.transparencyMode || 'balanced';
+  const blurPx = Math.min(28, Math.max(6, Number(appearance?.glassIntensity || 14)));
+  const isLight = theme.id === 'white';
+
+  const panelBg =
+    mode === 'solid'
+      ? theme.surface
+      : mode === 'glass'
+      ? isLight
+        ? 'rgba(255, 255, 255, 0.72)'
+        : theme.id === 'forest'
+        ? 'rgba(28, 41, 35, 0.66)'
+        : 'rgba(32, 33, 36, 0.68)'
+      : isLight
+      ? 'rgba(248, 249, 250, 0.88)'
+      : theme.id === 'forest'
+      ? 'rgba(28, 41, 35, 0.86)'
+      : 'rgba(48, 49, 52, 0.86)';
+
+  const brandColor =
+    appearance?.accentHex && /^#[0-9a-fA-F]{6}$/.test(appearance.accentHex)
+      ? appearance.accentHex
+      : theme.id === 'white'
+      ? '#6D28D9'
+      : '#8B5CF6';
 
   root.style.setProperty('--hp-bg', theme.bg);
   root.style.setProperty('--hp-surface', theme.surface);
@@ -190,8 +216,8 @@ export function applyThemeToDocument(
   root.style.setProperty('--hp-border-strong', theme.borderStrong);
   root.style.setProperty('--hp-accent', theme.accent);
   root.style.setProperty('--hp-accent-text', theme.accentText);
-  root.style.setProperty('--hp-brand', theme.id === 'white' ? '#6D28D9' : '#8B5CF6');
-  root.style.setProperty('--hp-brand-strong', '#7C3AED');
+  root.style.setProperty('--hp-brand', brandColor);
+  root.style.setProperty('--hp-brand-strong', brandColor);
   root.style.setProperty(
     '--hp-brand-soft',
     theme.id === 'white' ? 'rgba(109, 40, 217, 0.10)' : 'rgba(139, 92, 246, 0.16)',
@@ -204,9 +230,22 @@ export function applyThemeToDocument(
   root.style.setProperty('--hp-warn-text', theme.warnText);
   root.style.setProperty('--hp-font-body', font.bodyFamily);
   root.style.setProperty('--hp-font-display', font.displayFamily);
+  root.style.setProperty('--hp-panel-bg', panelBg);
+  root.style.setProperty('--hp-panel-blur', mode === 'solid' || reducedMotion ? '0px' : `${mode === 'glass' ? blurPx : Math.round(blurPx * 0.65)}px`);
+  root.style.setProperty(
+    '--hp-custom-bg',
+    appearance?.customGradientCss ? appearance.customGradientCss : 'none',
+  );
   root.style.fontSize = `${textSize.rootPx}px`;
   root.dataset.theme = theme.id;
   root.dataset.textSize = textSize.id;
+  root.dataset.transparency = reducedMotion ? 'solid' : mode;
+
+  if (isLight) {
+    root.classList.remove('dark');
+  } else {
+    root.classList.add('dark');
+  }
 
   if (reducedMotion) {
     root.classList.add('reduced-motion');

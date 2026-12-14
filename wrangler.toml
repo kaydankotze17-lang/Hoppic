@@ -13,7 +13,9 @@ run_worker_first = ["/api/*", "/auth/*", "/uploads/*", "/sw.js", "/manifest.webm
 HOPPIC_ENVIRONMENT = "production"
 HOPPIC_FOUNDER_EMAIL = "kaydankotze17@gmail.com"
 HOPPIC_STORAGE_QUOTA_BYTES = "1073741824"
-EMAIL_FROM_ADDRESS = "HopPic <no-reply@your-domain.com>"
+# Optional verified sender (if unset, HopPic uses Resend's verified onboarding@resend.dev fallback):
+# EMAIL_FROM_ADDRESS = "HopPic <no-reply@your-verified-domain.com>"
+#
 # Set APP_URL (e.g. "https://hoppic.<subdomain>.workers.dev" or your custom domain)
 # plus VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY / CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY
 # via `wrangler.toml` or Cloudflare Dashboard -> Workers -> Settings -> Variables & Secrets.
@@ -23,5 +25,6 @@ EMAIL_FROM_ADDRESS = "HopPic <no-reply@your-domain.com>"
 #   npx wrangler secret put GOOGLE_CLIENT_SECRET
 #   npx wrangler secret put HOPPIC_SESSION_SECRET
 #   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-#   npx wrangler secret put EMAIL_PROVIDER_API_KEY
+#   npx wrangler secret put EMAIL_PROVIDER_API_KEY   # or RESEND_API_KEY / SENDGRID_API_KEY / BREVO_API_KEY
 #   npx wrangler secret put CLOUDINARY_API_SECRET
+#   npx wrangler secret put HOPPIC_BILLING_WEBHOOK_SECRET

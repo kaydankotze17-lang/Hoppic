@@ -97,7 +97,11 @@ async function expressToWebRequest(req: ExpressRequest): Promise<Request> {
     typeof protoHeader === 'string' && protoHeader.trim()
       ? protoHeader.split(',')[0].trim()
       : req.protocol || 'http';
-  const host = req.headers.host || 'localhost:3000';
+  const forwardedHostHeader = req.headers['x-forwarded-host'];
+  const host =
+    typeof forwardedHostHeader === 'string' && forwardedHostHeader.trim()
+      ? forwardedHostHeader.split(',')[0].trim()
+      : req.headers.host || 'localhost:3000';
   const targetUrl = `${proto}://${host}${req.originalUrl || req.url}`;
   const method = (req.method || 'GET').toUpperCase();
 

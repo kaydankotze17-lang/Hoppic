@@ -47,28 +47,68 @@ import {
   slugifySoundTitle,
   VIDEO_FILTERS,
 } from '../shared/videoRules';
+import {
+  COUNTRY_NAMES_MAP,
+  HOPPIC_PLUS_COMPARISON,
+  PLUS_PLAN_PRICING,
+  REGION_FEATURE_LABELS,
+  STAFF_APPLICATION_QUESTIONS,
+  calculatePromotionQuote,
+  canVideoBePromoted,
+  createDefaultAppearanceSettings,
+  createDefaultRecommendationState,
+  detectCountryFromRequestHeaders,
+  evaluateRegionRestrictions,
+  evaluateSearchQuerySafety,
+  extractDiscoveryTopics,
+  getSupportResourcesForCountry,
+  rankPersonalizedFeed,
+  sanitizeAppearanceForTier,
+  scoreVideoForDiscovery,
+  selectActiveSponsoredPromotion,
+  validateStaffApplicationPayload,
+} from '../shared/platformEngines';
 import type {
+  AdReportRecord,
   AgeCategory,
   AgeVerificationSubmission,
   AppDistributionInfo,
   AppInstallerEntry,
   BadgeCategory,
   CleanupJobRecord,
+  CreatorAnalyticsSummary,
   DeletionJobRecord,
+  DiscoveryTopic,
+  EnforcementActionType,
+  EnforcementDecisionRecord,
   ExternalScrapeStatus,
+  IndexerRunRecord,
   MediaAssetRecord,
   PlatformBadgeRecord,
   PlatformRole,
+  PlusPlanId,
+  PromotionCampaignRecord,
+  PromotionStatus,
+  PromotionTransactionRecord,
+  RegionCorrectionReport,
+  RegionFeatureKey,
+  RegionPolicyRecord,
   ReportCategory,
   ReportStatus,
   RightsBasis,
+  SearchRestrictionReport,
+  SearchSafetyCategory,
   SoundSummary,
+  StaffApplicationRecord,
+  StaffApplicationStatus,
   StaffDashboardStats,
+  StaffPositionOption,
   StorageProviderId,
   TeamApplicationRecord,
   TeamId,
   UserActivityItem,
   UserActivityKind,
+  UserRecommendationProfile,
   UserStatusStory,
   VideoRecord,
 } from '../shared/types';
@@ -679,8 +719,8 @@ register('GET', '/auth/callback', async (ctx) => {
     );
   }
 
-  const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env).trim();
-  const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env).trim();
+  const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env);
+  const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env);
   if (!clientId || !clientSecret) {
     return htmlResponse(
       renderOAuthCallbackHtml(false, 'Google OAuth credentials are not configured on the server.'),
@@ -794,6 +834,9 @@ register('GET', '/auth/callback', async (ctx) => {
       addAuditLog(db, user.id, user.username, 'GOOGLE_ACCOUNT_CREATED', 'user', user.id, 'Signed up via Google OAuth 2.0.');
     } else {
       user.isVerifiedEmail = true;
+      user.emailVerificationCodeHash = null;
+      user.emailVerificationExpiresAt = null;
+      user.emailVerificationAttempts = 0;
       user.deactivatedAt = null;
       if (!user.googleSub && profile.sub) user.googleSub = profile.sub;
       if (!user.avatarUrl && typeof profile.picture === 'string') user.avatarUrl = profile.picture;
@@ -832,14 +875,20 @@ register('GET', '/auth/callback', async (ctx) => {
 // ============================================================================
 register('GET', '/api/health', async (ctx) => {
   const env = ctx.adapter.env;
+  const googleClientId = getEnvVar('GOOGLE_CLIENT_ID', env);
+  const googleClientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', env);
+  const missingGoogleKeys = [
+    ...(!googleClientId ? ['GOOGLE_CLIENT_ID'] : []),
+    ...(!googleClientSecret ? ['GOOGLE_CLIENT_SECRET'] : []),
+  ];
   return jsonResponse({
     status: 'ok',
     runtime: ctx.adapter.runtime,
     environment: getEnvVar('HOPPIC_ENVIRONMENT', env) || 'development',
     founderBootstrapped: ctx.db.founderBootstrapped,
-    googleOAuthEnabled: Boolean(
-      getEnvVar('GOOGLE_CLIENT_ID', env) && getEnvVar('GOOGLE_CLIENT_SECRET', env),
-    ),
+    googleOAuthEnabled: Boolean(googleClientId && googleClientSecret),
+    missingGoogleKeys,
+    oauthRedirectUri: getRedirectUri('/auth/callback', ctx.requestOrigin, env),
     emailConfigured: isEmailProviderConfigured(env),
     supabaseConfigured: isSupabaseConfigured(env),
     cloudinaryConfigured: isCloudinaryConfigured(env),
@@ -1026,13 +1075,27 @@ register('POST', '/api/scraper/run', async (ctx) => {
 // GOOGLE OAUTH URL & AUTHENTICATION
 // ============================================================================
 register('GET', '/api/auth/google/url', (ctx) => {
-  const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env).trim();
-  const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env).trim();
-  if (!clientId || !clientSecret) {
-    return jsonResponse({
-      configured: false,
-      error: 'Google Sign-In is temporarily unavailable right now.',
-    }, 400);
+  const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env);
+  const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env);
+  const missingKeys = [
+    ...(!clientId ? ['GOOGLE_CLIENT_ID'] : []),
+    ...(!clientSecret ? ['GOOGLE_CLIENT_SECRET'] : []),
+  ];
+  const redirectUri = getRedirectUri('/auth/callback', ctx.requestOrigin, ctx.adapter.env);
+
+  if (missingKeys.length > 0) {
+    return jsonResponse(
+      {
+        configured: false,
+        missingKeys,
+        redirectUri,
+        runtime: ctx.adapter.runtime,
+        error: `Google Sign-In is not active on this ${
+          ctx.adapter.runtime === 'worker' ? 'Cloudflare Worker' : 'server'
+        } yet (${missingKeys.join(' & ')} missing from active runtime secrets).`,
+      },
+      400,
+    );
   }
 
   const { state, cookieToken, codeChallenge } = createSignedOAuthStateCookie(ctx.adapter.env);
@@ -1048,7 +1111,7 @@ register('GET', '/api/auth/google/url', (ctx) => {
 
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: getRedirectUri('/auth/callback', ctx.requestOrigin, ctx.adapter.env),
+    redirect_uri: redirectUri,
     response_type: 'code',
     scope: 'openid email profile',
     state,
@@ -1058,7 +1121,10 @@ register('GET', '/api/auth/google/url', (ctx) => {
   });
 
   return jsonResponse(
-    { url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` },
+    {
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      redirectUri,
+    },
     200,
     ctx.setCookies,
   );
@@ -1066,9 +1132,13 @@ register('GET', '/api/auth/google/url', (ctx) => {
 
 register('GET', '/api/auth/me', (ctx) => {
   const env = ctx.adapter.env;
-  const googleOAuthEnabled = Boolean(
-    getEnvVar('GOOGLE_CLIENT_ID', env) && getEnvVar('GOOGLE_CLIENT_SECRET', env),
-  );
+  const googleClientId = getEnvVar('GOOGLE_CLIENT_ID', env);
+  const googleClientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', env);
+  const missingGoogleKeys = [
+    ...(!googleClientId ? ['GOOGLE_CLIENT_ID'] : []),
+    ...(!googleClientSecret ? ['GOOGLE_CLIENT_SECRET'] : []),
+  ];
+  const googleOAuthEnabled = missingGoogleKeys.length === 0;
   const publicConfig = {
     ...ctx.db.config,
     deploymentHistory: [],
@@ -1077,6 +1147,8 @@ register('GET', '/api/auth/me', (ctx) => {
     user: ctx.currentUser ? toPrivateAccount(ctx.db, ctx.currentUser) : null,
     founderBootstrapped: ctx.db.founderBootstrapped,
     googleOAuthEnabled,
+    missingGoogleKeys,
+    oauthRedirectUri: getRedirectUri('/auth/callback', ctx.requestOrigin, env),
     emailConfigured: isEmailProviderConfigured(env),
     config: publicConfig,
   });
@@ -1118,76 +1190,102 @@ register('POST', '/api/auth/register', async (ctx) => {
   if (password.length < 8) {
     return jsonResponse({ error: 'Password must be at least 8 characters.' }, 400);
   }
-  if (db.users.some((u) => u.email.toLowerCase() === email)) {
+
+  const existingByEmail = db.users.find((u) => u.email.toLowerCase() === email);
+  if (existingByEmail && existingByEmail.isVerifiedEmail) {
     return jsonResponse({ error: 'An account with that email already exists.' }, 409);
   }
-  if (db.users.some((u) => u.username.toLowerCase() === username)) {
+  const existingByUsername = db.users.find(
+    (u) => u.username.toLowerCase() === username && u.id !== existingByEmail?.id,
+  );
+  if (existingByUsername) {
     return jsonResponse({ error: 'That username is already taken.' }, 409);
   }
 
   const rawCode = String(crypto.randomInt(100000, 999999));
   const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
 
-  const newUser: StoredUser = {
-    id: `usr_${crypto.randomBytes(8).toString('hex')}`,
-    email,
-    username,
-    displayName,
-    passwordHash: hashPassword(password),
-    authProvider: 'email',
-    googleSub: null,
-    isVerifiedEmail: false,
-    emailVerificationCodeHash: sha256Hex(rawCode),
-    emailVerificationExpiresAt: expiresAt,
-    emailVerificationAttempts: 0,
-    passwordResetCodeHash: null,
-    passwordResetExpiresAt: null,
-    passwordResetAttempts: 0,
-    role: 'standard',
-    triageBadge: null,
-    teams: [],
-    badges: [],
-    accountState: 'normal',
-    creatorStatus: 'none',
-    ageCategory,
-    avatarUrl: '',
-    bannerUrl: '',
-    bannerText: '',
-    bio: '',
-    profileTheme: 'charcoal',
-    profileFont: 'system',
-    profileTextSize: 'default',
-    twoFactorEnabled: false,
-    totpSecret: null,
-    dataSaverMode: false,
-    reducedMotion: false,
-    showInboxActivitySummary: true,
-    readReceiptsEnabled: true,
-    typingIndicatorsEnabled: true,
-    autoArchiveEnabled: false,
-    storageQuotaBytes: null,
-    blockedUserIds: [],
-    mutedUserIds: [],
-    notInterestedVideoIds: [],
-    notInterestedTags: [],
-    recommendationHistoryCount: 0,
-    deletionScheduledAt: null,
-    deactivatedAt: null,
-    restrictionReason: null,
-    restrictionExpiresAt: null,
-    selfbotStrikes: 0,
-    createdAt: new Date().toISOString(),
-  };
+  let targetUser: StoredUser;
+  if (existingByEmail && !existingByEmail.isVerifiedEmail) {
+    // Allow unverified pending registration to refresh credentials and resend code cleanly
+    existingByEmail.username = username;
+    existingByEmail.displayName = displayName;
+    existingByEmail.passwordHash = hashPassword(password);
+    existingByEmail.emailVerificationCodeHash = sha256Hex(rawCode);
+    existingByEmail.emailVerificationExpiresAt = expiresAt;
+    existingByEmail.emailVerificationAttempts = 0;
+    targetUser = existingByEmail;
+    addAuditLog(
+      db,
+      targetUser.id,
+      targetUser.username,
+      'ACCOUNT_REVERIFICATION_REQUESTED',
+      'user',
+      targetUser.id,
+      'Refreshed pending email verification code.',
+    );
+  } else {
+    targetUser = {
+      id: `usr_${crypto.randomBytes(8).toString('hex')}`,
+      email,
+      username,
+      displayName,
+      passwordHash: hashPassword(password),
+      authProvider: 'email',
+      googleSub: null,
+      isVerifiedEmail: false,
+      emailVerificationCodeHash: sha256Hex(rawCode),
+      emailVerificationExpiresAt: expiresAt,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'standard',
+      triageBadge: null,
+      teams: [],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'none',
+      ageCategory,
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'charcoal',
+      profileFont: 'system',
+      profileTextSize: 'default',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      notInterestedVideoIds: [],
+      notInterestedTags: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: new Date().toISOString(),
+    };
+    db.users.push(targetUser);
+    addAuditLog(db, targetUser.id, targetUser.username, 'ACCOUNT_REGISTERED', 'user', targetUser.id, 'New account awaiting email verification.');
+  }
 
-  db.users.push(newUser);
-  addAuditLog(db, newUser.id, newUser.username, 'ACCOUNT_REGISTERED', 'user', newUser.id, 'New account awaiting email verification.');
   await ctx.adapter.saveDb(db);
 
   const delivery = await sendTransactionalCodeEmail(
     {
-      to: newUser.email,
+      to: targetUser.email,
       subject: 'Verify your HopPic account',
-      heading: `Hi @${newUser.username}, welcome to HopPic.`,
+      heading: `Hi @${targetUser.username}, welcome to HopPic.`,
       code: rawCode,
       expiresMinutes: 15,
       purposeLine: 'Enter this single-use verification code to activate your account.',
@@ -1198,13 +1296,14 @@ register('POST', '/api/auth/register', async (ctx) => {
   return jsonResponse(
     {
       message: delivery.delivered
-        ? `Account created. Verification email sent to ${newUser.email}.`
-        : `Account created, but verification email could not be sent yet: ${delivery.error}`,
-      email: newUser.email,
+        ? `Verification email sent to ${targetUser.email}. Check your inbox or spam folder.`
+        : delivery.error || 'Account created, but verification email could not be sent yet.',
+      email: targetUser.email,
       delivered: delivery.delivered,
       emailConfigured: delivery.configured,
+      deliveryError: delivery.delivered ? null : delivery.error || null,
     },
-    201,
+    existingByEmail ? 200 : 201,
   );
 });
 
@@ -1212,7 +1311,7 @@ register('POST', '/api/auth/resend-verification', async (ctx) => {
   const db = ctx.db;
   const body = await ctx.bodyJson();
   const email = String(body['email'] || '').trim().toLowerCase();
-  if (!checkRateLimit(`resend:${ctx.clientIp}:${email}`, 5, 15 * 60_000)) {
+  if (!checkRateLimit(`resend:${ctx.clientIp}:${email}`, 6, 15 * 60_000)) {
     return jsonResponse({ error: 'Too many resend requests. Wait 15 minutes before requesting another code.' }, 429);
   }
 
@@ -1243,9 +1342,20 @@ register('POST', '/api/auth/resend-verification', async (ctx) => {
   );
 
   if (!delivery.delivered) {
-    return jsonResponse({ error: delivery.error || 'Email delivery failed.' }, 503);
+    return jsonResponse(
+      {
+        error: delivery.error || 'Email delivery failed.',
+        emailConfigured: delivery.configured,
+        delivered: false,
+      },
+      503,
+    );
   }
-  return jsonResponse({ message: `A fresh verification code was sent to ${user.email}.` });
+  return jsonResponse({
+    message: `A fresh verification code was sent to ${user.email}.`,
+    delivered: true,
+    emailConfigured: true,
+  });
 });
 
 register('POST', '/api/auth/verify-email', async (ctx) => {
@@ -1256,7 +1366,7 @@ register('POST', '/api/auth/verify-email', async (ctx) => {
 
   const body = await ctx.bodyJson();
   const email = String(body['email'] || '').trim().toLowerCase();
-  const code = String(body['code'] || '').trim();
+  const code = String(body['code'] || '').replace(/[\s-]+/g, '').trim();
 
   const user = db.users.find((u) => u.email.toLowerCase() === email);
   if (!user) return jsonResponse({ error: 'Account not found.' }, 404);
@@ -1328,6 +1438,15 @@ register('POST', '/api/auth/forgot-password', async (ctx) => {
   if (!email || !email.includes('@')) {
     return jsonResponse({ error: 'Please enter a valid account email address.' }, 400);
   }
+  if (!isEmailProviderConfigured(ctx.adapter.env)) {
+    return jsonResponse(
+      {
+        error:
+          'Password recovery emails are unavailable until EMAIL_PROVIDER_API_KEY (or RESEND_API_KEY) is configured on the server.',
+      },
+      503,
+    );
+  }
 
   const user = db.users.find((u) => u.email.toLowerCase() === email && Boolean(u.passwordHash));
   if (user && user.accountState !== 'suspended') {
@@ -1349,8 +1468,8 @@ register('POST', '/api/auth/forgot-password', async (ctx) => {
       },
       ctx.adapter.env,
     );
-    if (!delivery.delivered && !delivery.configured) {
-      return jsonResponse({ error: delivery.error }, 503);
+    if (!delivery.delivered) {
+      return jsonResponse({ error: delivery.error || 'Unable to send recovery email right now.' }, 503);
     }
   }
 
@@ -1367,7 +1486,7 @@ register('POST', '/api/auth/reset-password', async (ctx) => {
   }
   const body = await ctx.bodyJson();
   const email = String(body['email'] || '').trim().toLowerCase();
-  const code = String(body['code'] || '').trim();
+  const code = String(body['code'] || '').replace(/[\s-]+/g, '').trim();
   const newPassword = String(body['newPassword'] || '');
 
   if (newPassword.length < 8) {
@@ -1427,7 +1546,7 @@ register('POST', '/api/auth/login', async (ctx) => {
   const body = await ctx.bodyJson();
   const identifier = String(body['identifier'] || '').trim().toLowerCase();
   const password = String(body['password'] || '');
-  const totpCode = String(body['totpCode'] || '').trim();
+  const totpCode = String(body['totpCode'] || '').replace(/[\s-]+/g, '').trim();
 
   const user = db.users.find(
     (u) => u.email.toLowerCase() === identifier || u.username.toLowerCase() === identifier,
@@ -2088,19 +2207,62 @@ register('POST', '/api/creator/apply', async (ctx) => {
 register('GET', '/api/feed', async (ctx) => {
   const db = ctx.db;
   const tab = ctx.url.searchParams.get('tab') || 'for_you';
-  const search = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+  const rawQuery = (ctx.url.searchParams.get('q') || '').trim();
+  const search = rawQuery.toLowerCase();
+  const topicParam = (ctx.url.searchParams.get('topic') || 'All').trim();
   const limitRaw = Number(ctx.url.searchParams.get('limit'));
   const offsetRaw = Number(ctx.url.searchParams.get('offset'));
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, Math.round(limitRaw)) : 40;
   const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? Math.round(offsetRaw) : 0;
   const viewer = ctx.currentUser;
 
+  if (rawQuery) {
+    const safety = evaluateSearchQuerySafety(rawQuery, db.searchSafetyConfig);
+    if (!safety.allowed) {
+      db.searchSafetyStats.totalBlocked += 1;
+      if (safety.category) {
+        db.searchSafetyStats.byCategory[safety.category] =
+          (db.searchSafetyStats.byCategory[safety.category] || 0) + 1;
+      }
+      db.searchSafetyStats.lastBlockedAt = new Date().toISOString();
+      await ctx.adapter.saveDb(db);
+      return jsonResponse({
+        videos: [],
+        totalCount: 0,
+        offset,
+        limit,
+        hasMore: false,
+        restricted: true,
+        restrictionCategory: safety.category,
+        restrictionReason: safety.reason,
+        creatorBetaOnlyMode: db.config.creatorBetaOnlyMode,
+        publicViewerFeedEnabled: db.config.publicViewerFeedEnabled,
+      });
+    }
+  }
+
   if (ctx.adapter.runtime === 'node' && db.videos.length < 30 && db.scrapeState.status !== 'completed') {
     await ctx.adapter.runScrapeBatch(db, 40).catch(() => {});
   }
 
-  const eligiblePool = getEligibleFeedVideos(db, viewer);
+  const detectedRegion = detectCountryFromRequestHeaders(ctx.request.headers, viewer?.countryOverride);
+  const regionEval = evaluateRegionRestrictions(detectedRegion.countryCode, db.regionPolicies);
+
+  const eligiblePool = getEligibleFeedVideos(db, viewer).filter((v) => {
+    if (v.safetyClass === 'restricted') return false;
+    if (v.availabilityStatus === 'broken_embed' || v.availabilityStatus === 'deleted') return false;
+    if (regionEval.restrictedCategories.length > 0) {
+      const vTopics = extractDiscoveryTopics(v).map((t) => t.toLowerCase());
+      if (vTopics.some((t) => regionEval.restrictedCategories.includes(t))) return false;
+    }
+    return true;
+  });
+
   let items = [...eligiblePool];
+
+  if (topicParam && topicParam !== 'All') {
+    items = items.filter((v) => extractDiscoveryTopics(v).includes(topicParam as DiscoveryTopic));
+  }
 
   const soundCounts = new Map<string, number>();
   for (const v of eligiblePool) {
@@ -2108,18 +2270,26 @@ register('GET', '/api/feed', async (ctx) => {
     soundCounts.set(slug, (soundCounts.get(slug) || 0) + 1);
   }
 
+  const followingIds = viewer
+    ? new Set(db.follows.filter((f) => f.followerId === viewer.id).map((f) => f.followingId))
+    : new Set<string>();
+
   if (tab === 'following') {
-    if (!viewer) {
-      items = [];
-    } else {
-      const followingIds = new Set(db.follows.filter((f) => f.followerId === viewer.id).map((f) => f.followingId));
-      items = items.filter((v) => followingIds.has(v.creatorId) || v.creatorId === viewer.id);
-    }
+    items = viewer
+      ? items.filter((v) => followingIds.has(v.creatorId) || v.creatorId === viewer.id)
+      : [];
   } else if (tab === 'trending') {
     items = [...items].sort((a, b) => {
       const sa = computeViralScore(a, soundCounts.get(slugifySoundTitle(a.soundTitle)) || 1);
       const sb = computeViralScore(b, soundCounts.get(slugifySoundTitle(b.soundTitle)) || 1);
       return sb - sa;
+    });
+  } else if (tab === 'for_you' && !search) {
+    const recState = viewer?.recState || createDefaultRecommendationState();
+    items = rankPersonalizedFeed(items, recState, {
+      selectedTopic: topicParam as DiscoveryTopic | 'All',
+      followingIds,
+      maxPerCreatorWindow: 3,
     });
   }
 
@@ -2151,7 +2321,7 @@ register('GET', '/api/feed', async (ctx) => {
     notInterestedTags: [...(viewer?.notInterestedTags || []), ...deprioritizeTagsParam],
   });
 
-  if (tab === 'for_you' && !search) {
+  if (tab === 'for_you' && !search && (!topicParam || topicParam === 'All')) {
     const viewerKey = viewer ? viewer.id : `guest:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
     items = injectOneTimeViralVideos(items, eligiblePool, viewerKey);
   }
@@ -2159,23 +2329,83 @@ register('GET', '/api/feed', async (ctx) => {
   const totalCount = items.length;
   const pageSlice = items.slice(offset, offset + limit);
 
+  const sponsoredPromo = !search
+    ? selectActiveSponsoredPromotion(
+        db.promotions || [],
+        detectedRegion.countryCode,
+        viewer?.ageCategory === 'adult',
+        regionEval.activeRestrictions,
+      )
+    : null;
+  const sponsoredVideo = sponsoredPromo
+    ? db.videos.find((v) => v.id === sponsoredPromo.videoId)
+    : undefined;
+
   return jsonResponse({
     videos: pageSlice.map((v) => enrichVideo(db, v, viewer)),
     totalCount,
     offset,
     limit,
     hasMore: offset + pageSlice.length < totalCount,
+    restricted: false,
     creatorBetaOnlyMode: db.config.creatorBetaOnlyMode,
     publicViewerFeedEnabled: db.config.publicViewerFeedEnabled,
+    region: {
+      countryCode: detectedRegion.countryCode,
+      countryName: detectedRegion.countryName,
+      activeRestrictions: regionEval.activeRestrictions,
+    },
+    sponsoredPlacement:
+      sponsoredPromo && sponsoredVideo
+        ? {
+            promotion: sponsoredPromo,
+            video: enrichVideo(db, sponsoredVideo, viewer),
+            label: 'Sponsored',
+          }
+        : null,
   });
 });
 
-register('GET', '/api/discover', (ctx) => {
+register('GET', '/api/discover', async (ctx) => {
   const db = ctx.db;
   const query = (ctx.url.searchParams.get('q') || '').trim();
+  const topicParam = (ctx.url.searchParams.get('topic') || 'All').trim();
   const qLower = query.toLowerCase();
   const viewer = ctx.currentUser;
-  const eligible = getEligibleFeedVideos(db, viewer);
+
+  if (query) {
+    const safety = evaluateSearchQuerySafety(query, db.searchSafetyConfig);
+    if (!safety.allowed) {
+      db.searchSafetyStats.totalBlocked += 1;
+      if (safety.category) {
+        db.searchSafetyStats.byCategory[safety.category] =
+          (db.searchSafetyStats.byCategory[safety.category] || 0) + 1;
+      }
+      db.searchSafetyStats.lastBlockedAt = new Date().toISOString();
+      await ctx.adapter.saveDb(db);
+      return jsonResponse({
+        query,
+        restricted: true,
+        restrictionCategory: safety.category,
+        restrictionReason: safety.reason,
+        trendingVideos: [],
+        trendingSounds: [],
+        trendingCreators: [],
+        trendingHashtags: [],
+        videos: [],
+        sounds: [],
+        creators: [],
+        hashtags: [],
+      });
+    }
+  }
+
+  let eligible = getEligibleFeedVideos(db, viewer).filter(
+    (v) => v.safetyClass !== 'restricted' && v.availabilityStatus !== 'broken_embed' && v.availabilityStatus !== 'deleted',
+  );
+  if (topicParam && topicParam !== 'All') {
+    eligible = eligible.filter((v) => extractDiscoveryTopics(v).includes(topicParam as DiscoveryTopic));
+  }
 
   const soundSummaries = buildSoundSummaries(db, eligible);
   const soundCountMap = new Map(soundSummaries.map((s) => [s.slug, s.usesCount]));
@@ -2241,6 +2471,7 @@ register('GET', '/api/discover', (ctx) => {
 
   return jsonResponse({
     query,
+    restricted: false,
     trendingVideos: trendingVideos.slice(0, 12),
     trendingSounds: soundSummaries.slice(0, 10),
     trendingCreators: publicCreators.slice(0, 10),
@@ -3687,7 +3918,16 @@ register('GET', '/api/staff/overview', (ctx) => {
     pendingTeamAppsCount: (db.teamApplications || []).filter((a) => a.status === 'pending').length,
     pendingAgeVerificationsCount: (db.ageVerifications || []).filter((a) => a.status === 'pending').length,
     activeViralPushCount: db.videos.filter((v) => v.viralBoostActive).length,
+    pendingStaffApplicationsCount: (db.staffApplications || []).filter((a) =>
+      ['Pending', 'Under Review', 'Shortlisted'].includes(a.status),
+    ).length,
+    pendingAppealsCount: (db.enforcementRecords || []).filter((e) => e.appealStatus === 'pending').length,
+    pendingSearchReportsCount: (db.searchRestrictionReports || []).filter((r) => r.status === 'pending').length,
+    pendingPromotionsCount: (db.promotions || []).filter((p) => p.status === 'Pending Review').length,
   };
+
+  const canReviewStaffApps =
+    isFounder || user.role === 'executive' || user.role === 'administrator' || user.role === 'moderator';
 
   return jsonResponse({
     role: user.role,
@@ -3700,12 +3940,48 @@ register('GET', '/api/staff/overview', (ctx) => {
       canPushViral,
       canManageEngineering: canEng,
       isFounder,
+      canReviewStaffApplications: canReviewStaffApps,
     },
     stats,
     config: db.config,
     reports: visibleReports,
     creatorApplications: canReviewCreator ? db.creatorApplications : [],
     teamApplications: isFounder || user.role === 'executive' || user.role === 'administrator' ? db.teamApplications || [] : [],
+    staffApplications: canReviewStaffApps ? db.staffApplications || [] : [],
+    enforcementRecords: canMod || isFounder ? (db.enforcementRecords || []).slice(0, 100) : [],
+    searchSafety:
+      canMod || isFounder || canTriage
+        ? {
+            config: db.searchSafetyConfig,
+            stats: db.searchSafetyStats,
+            reports: (db.searchRestrictionReports || []).slice(0, 80),
+          }
+        : null,
+    regionCompliance:
+      isFounder || user.role === 'executive' || user.role === 'administrator' || canMod
+        ? {
+            policies: db.regionPolicies || [],
+            corrections: (db.regionCorrections || []).slice(0, 60),
+            featureLabels: REGION_FEATURE_LABELS,
+            supportedCountries: Object.entries(COUNTRY_NAMES_MAP).map(([code, name]) => ({ code, name })),
+          }
+        : null,
+    indexer:
+      canEng || canMod || isFounder
+        ? {
+            runs: (db.indexerRuns || []).slice(0, 20),
+            totalIndexedCount: db.videos.length,
+            brokenEmbedsCount: db.videos.filter((v) => v.availabilityStatus === 'broken_embed').length,
+            deletedFlaggedCount: db.videos.filter((v) => v.availabilityStatus === 'deleted').length,
+          }
+        : null,
+    promoteQueue:
+      canMod || isFounder || user.role === 'administrator'
+        ? {
+            campaigns: (db.promotions || []).slice(0, 80),
+            adReports: (db.adReports || []).slice(0, 60),
+          }
+        : null,
     ageVerifications: visibleAgeVerifs,
     users: canMod || isFounder ? db.users.map((u) => toPublicUser(db, u)) : [],
     topVideos,
@@ -4505,6 +4781,1288 @@ register('POST', '/api/founder/promos/:id/toggle', async (ctx) => {
   addAuditLog(ctx.db, ctx.currentUser!.id, ctx.currentUser!.username, 'FOUNDER_PROMO_TOGGLED', 'promo', promo.id, `Set ${promo.code} active=${promo.isActive}.`);
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ promo });
+});
+
+// ============================================================================
+// ACCOUNT STANDING, ENFORCEMENT HISTORY & APPEALS
+// ============================================================================
+register('GET', '/api/account/standing', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const records = (ctx.db.enforcementRecords || [])
+    .filter((r) => r.userId === user.id)
+    .map((r) => ({
+      id: r.id,
+      userId: r.userId,
+      username: r.username,
+      actionType: r.actionType,
+      reason: r.reason,
+      policySection: r.policySection,
+      targetVideoId: r.targetVideoId || null,
+      evidenceNote: r.evidenceNote,
+      expiresAt: r.expiresAt,
+      appealStatus: r.appealStatus,
+      appealReason: r.appealReason,
+      appealOutcomeNote: r.appealOutcomeNote,
+      appealSubmittedAt: r.appealSubmittedAt,
+      appealResolvedAt: r.appealResolvedAt,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
+
+  return jsonResponse({
+    accountState: user.accountState,
+    restrictionReason: user.restrictionReason,
+    restrictionExpiresAt: user.restrictionExpiresAt,
+    activeWarningsCount: records.filter((r) => r.actionType === 'warning' && r.appealStatus !== 'overturned').length,
+    decisions: records,
+  });
+});
+
+register('POST', '/api/account/standing/appeals', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const decisionId = String(body['decisionId'] || '').trim();
+  const appealReason = String(body['appealReason'] || '').trim().slice(0, 800);
+  if (!decisionId || appealReason.length < 15) {
+    return jsonResponse({ error: 'Please explain your appeal in at least 15 characters.' }, 400);
+  }
+  const decision = (ctx.db.enforcementRecords || []).find((r) => r.id === decisionId && r.userId === user.id);
+  if (!decision) return jsonResponse({ error: 'Enforcement decision not found.' }, 404);
+  if (decision.appealStatus === 'pending') {
+    return jsonResponse({ error: 'An appeal for this decision is already under review.' }, 409);
+  }
+  if (decision.appealStatus === 'overturned') {
+    return jsonResponse({ error: 'This decision was already overturned on appeal.' }, 400);
+  }
+  const now = new Date().toISOString();
+  decision.appealStatus = 'pending';
+  decision.appealReason = appealReason;
+  decision.appealSubmittedAt = now;
+  decision.updatedAt = now;
+  addAuditLog(
+    ctx.db,
+    user.id,
+    user.username,
+    'STANDING_APPEAL_SUBMITTED',
+    'enforcement',
+    decision.id,
+    `Account @${user.username} appealed ${decision.actionType} decision.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ decision });
+});
+
+register('POST', '/api/staff/enforcement', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamEnforceModeration(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Authorised Moderator or Trust & Safety role required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const targetUserId = String(body['userId'] || '').trim();
+  const actionType = String(body['actionType'] || 'warning') as EnforcementActionType;
+  const reason = String(body['reason'] || '').trim().slice(0, 400);
+  const policySection = String(body['policySection'] || 'Community Guidelines').trim().slice(0, 120);
+  const evidenceNote = String(body['evidenceNote'] || '').trim().slice(0, 500);
+  const internalCaseNote = String(body['internalCaseNote'] || '').trim().slice(0, 800);
+  const targetVideoId = body['targetVideoId'] ? String(body['targetVideoId']).trim() : null;
+  const durationHours = Number(body['durationHours'] || 0);
+
+  if (!['warning', 'limit', 'suspension', 'content_removal', 'termination'].includes(actionType)) {
+    return jsonResponse({ error: 'Invalid enforcement action type.' }, 400);
+  }
+  if (reason.length < 6) {
+    return jsonResponse({ error: 'Please provide a clear policy-grounded reason.' }, 400);
+  }
+  const target = ctx.db.users.find((u) => u.id === targetUserId || u.username.toLowerCase() === targetUserId.toLowerCase());
+  if (!target) return jsonResponse({ error: 'Target account not found.' }, 404);
+  if (target.role === 'founder' && actor.role !== 'founder') {
+    return jsonResponse({ error: 'Cannot issue enforcement against Founder account.' }, 403);
+  }
+
+  const now = new Date().toISOString();
+  const expiresAt = durationHours > 0 ? new Date(Date.now() + durationHours * 3600_000).toISOString() : null;
+  if (actionType === 'limit') {
+    target.accountState = 'limited';
+    target.restrictionReason = reason;
+    target.restrictionExpiresAt = expiresAt;
+  } else if (actionType === 'suspension' || actionType === 'termination') {
+    target.accountState = 'suspended';
+    target.restrictionReason = reason;
+    target.restrictionExpiresAt = expiresAt;
+    ctx.db.sessions = ctx.db.sessions.filter((s) => s.userId !== target.id);
+  } else if (actionType === 'content_removal' && targetVideoId) {
+    const vid = ctx.db.videos.find((v) => v.id === targetVideoId);
+    if (vid) {
+      vid.isArchived = true;
+      vid.safetyClass = 'restricted';
+    }
+  }
+
+  const record: EnforcementDecisionRecord = {
+    id: `enf_${crypto.randomBytes(6).toString('hex')}`,
+    userId: target.id,
+    username: target.username,
+    actionType,
+    reason,
+    policySection,
+    targetVideoId,
+    evidenceNote,
+    internalCaseNote,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    expiresAt,
+    appealStatus: 'none',
+    appealReason: null,
+    appealOutcomeNote: null,
+    appealReviewerId: null,
+    appealSubmittedAt: null,
+    appealResolvedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  ctx.db.enforcementRecords.unshift(record);
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'ENFORCEMENT_ISSUED',
+    'user',
+    target.id,
+    `Issued ${actionType} on @${target.username} (${policySection}): ${reason}`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ record }, 201);
+});
+
+register('POST', '/api/staff/enforcement/:id/appeal-resolve', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamEnforceModeration(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Authorised Moderator or Founder required to review appeals.' }, 403);
+  }
+  const decision = (ctx.db.enforcementRecords || []).find((r) => r.id === ctx.params.id);
+  if (!decision || decision.appealStatus !== 'pending') {
+    return jsonResponse({ error: 'Pending appeal not found.' }, 404);
+  }
+  const otherModExists = ctx.db.users.some(
+    (u) => u.id !== decision.actorId && canTeamEnforceModeration(u.role, u.teams),
+  );
+  if (
+    !canReviewAppealDecision({
+      actorId: actor.id,
+      actorRole: actor.role,
+      originalReviewerId: decision.actorId,
+    }) ||
+    (actor.id === decision.actorId && otherModExists)
+  ) {
+    return jsonResponse(
+      { error: 'Independent appeal review required: another moderator must resolve this appeal.' },
+      403,
+    );
+  }
+  const body = await ctx.bodyJson();
+  const outcome = body['outcome'] === 'overturned' ? 'overturned' : 'upheld';
+  const note = String(body['note'] || '').trim().slice(0, 500);
+  if (!note) return jsonResponse({ error: 'Appeal outcome explanation is required.' }, 400);
+
+  const now = new Date().toISOString();
+  decision.appealStatus = outcome;
+  decision.appealOutcomeNote = note;
+  decision.appealReviewerId = actor.id;
+  decision.appealResolvedAt = now;
+  decision.updatedAt = now;
+
+  if (outcome === 'overturned') {
+    const target = ctx.db.users.find((u) => u.id === decision.userId);
+    if (target) {
+      target.accountState = 'normal';
+      target.restrictionReason = null;
+      target.restrictionExpiresAt = null;
+    }
+    if (decision.targetVideoId) {
+      const vid = ctx.db.videos.find((v) => v.id === decision.targetVideoId);
+      if (vid) {
+        vid.isArchived = false;
+        vid.safetyClass = 'safe';
+      }
+    }
+  }
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'STANDING_APPEAL_RESOLVED',
+    'enforcement',
+    decision.id,
+    `Appeal ${outcome} for @${decision.username}: ${note}`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ decision });
+});
+
+// ============================================================================
+// 15-QUESTION STAFF APPLICATIONS (DECOUPLED FROM AUTO-PERMISSIONS)
+// ============================================================================
+register('GET', '/api/staff-applications/schema', () => {
+  return jsonResponse({ questions: STAFF_APPLICATION_QUESTIONS });
+});
+
+register('GET', '/api/staff-applications/mine', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const mine = (ctx.db.staffApplications || [])
+    .filter((a) => a.userId === ctx.currentUser!.id)
+    .map((a) => ({
+      id: a.id,
+      referenceNumber: a.referenceNumber,
+      ageGroup: a.ageGroup,
+      parentAware: a.parentAware,
+      requiresAdultOversight: a.requiresAdultOversight,
+      preferredPosition: a.preferredPosition,
+      status: a.status,
+      permissionsAssigned: a.permissionsAssigned,
+      assignedRole: a.assignedRole,
+      decisionSummary: a.decisionSummary,
+      answers: a.answers,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+    }));
+  return jsonResponse({ applications: mine });
+});
+
+register('POST', '/api/staff-applications', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  if (!checkRateLimit(`staff_app:${user.id}`, 5, 60 * 60_000)) {
+    return jsonResponse({ error: 'Too many application attempts recently. Please wait before retrying.' }, 429);
+  }
+  const hasActive = (ctx.db.staffApplications || []).some(
+    (a) => a.userId === user.id && ['Pending', 'Under Review', 'Shortlisted'].includes(a.status),
+  );
+  if (hasActive) {
+    return jsonResponse(
+      { error: 'You already have an active staff application in progress. Track or withdraw it first.' },
+      409,
+    );
+  }
+  const body = await ctx.bodyJson();
+  const validation = validateStaffApplicationPayload({
+    username: String(body['username'] || user.username),
+    ageGroup: body['ageGroup'] === '16-17' ? '16-17' : '18+',
+    parentAware: Boolean(body['parentAware']),
+    preferredPosition: String(body['preferredPosition'] || '') as StaffPositionOption,
+    answers: Array.isArray(body['answers'])
+      ? (body['answers'] as Array<{ questionNumber: number; answer: string }>)
+      : [],
+    agreedToPolicies: Boolean(body['agreedToPolicies']),
+  });
+  if (!validation.ok) {
+    return jsonResponse({ error: validation.error || 'Application validation failed.' }, 400);
+  }
+
+  const ageGroup = body['ageGroup'] === '16-17' ? '16-17' : '18+';
+  const now = new Date().toISOString();
+  const refCode = `HP-STAFF-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const appRecord: StaffApplicationRecord = {
+    id: `sapp_${crypto.randomBytes(6).toString('hex')}`,
+    referenceNumber: refCode,
+    userId: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    ageGroup,
+    parentAware: ageGroup === '16-17' ? Boolean(body['parentAware']) : false,
+    requiresAdultOversight: ageGroup === '16-17',
+    preferredPosition: String(body['preferredPosition']) as StaffPositionOption,
+    answers: validation.normalizedAnswers,
+    agreedToPolicies: true,
+    status: 'Pending',
+    permissionsAssigned: false,
+    assignedRole: null,
+    assignedByUsername: null,
+    assignedAt: null,
+    decisionSummary: null,
+    internalNotes: [],
+    history: [
+      {
+        id: `sah_${crypto.randomBytes(4).toString('hex')}`,
+        actorUsername: user.username,
+        action: 'Submitted 15-question staff application',
+        fromStatus: null,
+        toStatus: 'Pending',
+        note: ageGroup === '16-17' ? 'Youth safeguarding oversight flag enabled (16–17).' : 'Standard 18+ review.',
+        createdAt: now,
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+  };
+  ctx.db.staffApplications.unshift(appRecord);
+  addAuditLog(
+    ctx.db,
+    user.id,
+    user.username,
+    'STAFF_APP_SUBMITTED',
+    'staff_application',
+    appRecord.id,
+    `Submitted 15-question application ${refCode} for ${appRecord.preferredPosition} (no permissions granted automatically).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ application: appRecord }, 201);
+});
+
+register('POST', '/api/staff-applications/:id/withdraw', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const app = (ctx.db.staffApplications || []).find(
+    (a) => a.id === ctx.params.id && a.userId === ctx.currentUser!.id,
+  );
+  if (!app) return jsonResponse({ error: 'Application not found.' }, 404);
+  if (app.status === 'Accepted' || app.status === 'Declined' || app.status === 'Withdrawn') {
+    return jsonResponse({ error: 'Completed or withdrawn applications cannot be withdrawn again.' }, 400);
+  }
+  const prev = app.status;
+  const now = new Date().toISOString();
+  app.status = 'Withdrawn';
+  app.updatedAt = now;
+  app.history.unshift({
+    id: `sah_${crypto.randomBytes(4).toString('hex')}`,
+    actorUsername: ctx.currentUser!.username,
+    action: 'Application withdrawn by applicant',
+    fromStatus: prev,
+    toStatus: 'Withdrawn',
+    note: 'Applicant withdrew application before final permission assignment.',
+    createdAt: now,
+  });
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ application: app });
+});
+
+register('POST', '/api/staff/staff-applications/:id/review', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const canReview =
+    actor.role === 'founder' || actor.role === 'executive' || actor.role === 'administrator' || actor.role === 'moderator';
+  if (!canReview) {
+    return jsonResponse({ error: 'Authorised staff reviewer access required.' }, 403);
+  }
+  const app = (ctx.db.staffApplications || []).find((a) => a.id === ctx.params.id);
+  if (!app) return jsonResponse({ error: 'Staff application not found.' }, 404);
+
+  const body = await ctx.bodyJson();
+  const nextStatus = body['status'] as StaffApplicationStatus | undefined;
+  const internalNote = String(body['internalNote'] || '').trim().slice(0, 600);
+  const decisionSummary = String(body['decisionSummary'] || '').trim().slice(0, 320);
+  const now = new Date().toISOString();
+
+  if (internalNote) {
+    app.internalNotes.unshift({
+      id: `san_${crypto.randomBytes(4).toString('hex')}`,
+      authorId: actor.id,
+      authorUsername: actor.username,
+      note: internalNote,
+      createdAt: now,
+    });
+  }
+
+  if (
+    nextStatus &&
+    ['Pending', 'Under Review', 'Shortlisted', 'Accepted', 'Declined'].includes(nextStatus)
+  ) {
+    const prev = app.status;
+    app.status = nextStatus;
+    if (decisionSummary) app.decisionSummary = decisionSummary;
+    app.history.unshift({
+      id: `sah_${crypto.randomBytes(4).toString('hex')}`,
+      actorUsername: actor.username,
+      action: `Status updated to ${nextStatus}`,
+      fromStatus: prev,
+      toStatus: nextStatus,
+      note: decisionSummary || internalNote || 'Reviewed via Staff Dashboard (permissions unchanged).',
+      createdAt: now,
+    });
+    // CRITICAL INVARIANT: Accepting an application NEVER automatically assigns role or permissions!
+    addAuditLog(
+      ctx.db,
+      actor.id,
+      actor.username,
+      'STAFF_APP_REVIEWED',
+      'staff_application',
+      app.id,
+      `Set ${app.referenceNumber} status=${nextStatus}. Permissions remain unassigned until explicit grant.`,
+    );
+  }
+
+  app.updatedAt = now;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ application: app });
+});
+
+register('POST', '/api/staff/staff-applications/:id/assign-permissions', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (actor.role !== 'founder' && actor.role !== 'executive' && actor.role !== 'administrator') {
+    return jsonResponse({ error: 'Only Founder, Executive, or Administrator can assign staff permissions.' }, 403);
+  }
+  const app = (ctx.db.staffApplications || []).find((a) => a.id === ctx.params.id);
+  if (!app) return jsonResponse({ error: 'Staff application not found.' }, 404);
+  if (app.status !== 'Accepted') {
+    return jsonResponse({ error: 'Application must be Accepted before explicit permission assignment.' }, 400);
+  }
+
+  const body = await ctx.bodyJson();
+  const role = String(body['role'] || 'triage_junior') as PlatformRole;
+  const allowedStaffRoles: PlatformRole[] = ['triage_junior', 'triage_member', 'support', 'moderator'];
+  if (!allowedStaffRoles.includes(role)) {
+    return jsonResponse({ error: 'Invalid onboarding staff role.' }, 400);
+  }
+  if (app.requiresAdultOversight && role === 'moderator' && !Boolean(body['confirmAdultOversight'])) {
+    return jsonResponse(
+      { error: 'Youth safeguarding (16–17): confirm adult supervisor oversight before granting moderation role.' },
+      400,
+    );
+  }
+
+  const applicantUser = ctx.db.users.find((u) => u.id === app.userId);
+  if (!applicantUser) return jsonResponse({ error: 'Applicant account no longer exists.' }, 404);
+
+  const now = new Date().toISOString();
+  applicantUser.role = role;
+  app.permissionsAssigned = true;
+  app.assignedRole = role;
+  app.assignedByUsername = actor.username;
+  app.assignedAt = now;
+  app.updatedAt = now;
+  app.history.unshift({
+    id: `sah_${crypto.randomBytes(4).toString('hex')}`,
+    actorUsername: actor.username,
+    action: `Explicitly assigned role ${role}`,
+    fromStatus: app.status,
+    toStatus: app.status,
+    note: app.requiresAdultOversight ? '16–17 safeguarding adult oversight confirmed.' : 'Onboarding complete.',
+    createdAt: now,
+  });
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'STAFF_PERMISSIONS_ASSIGNED',
+    'user',
+    applicantUser.id,
+    `Explicitly assigned ${role} from application ${app.referenceNumber} (separate from application acceptance).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ application: app });
+});
+
+// ============================================================================
+// SEARCH SAFETY REPORTS & CONFIGURATION
+// ============================================================================
+register('POST', '/api/search-safety/report', async (ctx) => {
+  const body = await ctx.bodyJson();
+  const category = String(body['category'] || 'unknown') as SearchSafetyCategory | 'unknown';
+  const explanation = String(body['explanation'] || '').trim().slice(0, 600);
+  const rawQuery = String(body['query'] || '').trim();
+  if (explanation.length < 10) {
+    return jsonResponse({ error: 'Please explain why you believe this restriction was incorrect (min 10 chars).' }, 400);
+  }
+  const now = new Date().toISOString();
+  // Store only sanitized masked preview, never abusive payload verbatim
+  const masked = rawQuery ? `${rawQuery.slice(0, 24)}…` : 'Masked search phrase';
+  const report: SearchRestrictionReport = {
+    id: `srp_${crypto.randomBytes(5).toString('hex')}`,
+    reporterUserId: ctx.currentUser?.id || null,
+    reporterUsername: ctx.currentUser?.username || 'guest_visitor',
+    queryCategory: category,
+    maskedQueryPreview: masked,
+    userExplanation: explanation,
+    status: 'pending',
+    reviewerNote: null,
+    reviewedBy: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  ctx.db.searchRestrictionReports.unshift(report);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ report }, 201);
+});
+
+register('POST', '/api/staff/search-safety/policy', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamEnforceModeration(actor.role, actor.teams) && actor.role !== 'founder') {
+    return jsonResponse({ error: 'Moderator or Founder required to update Search Safety policy.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const cfg = ctx.db.searchSafetyConfig;
+  if (typeof body['enabled'] === 'boolean') cfg.enabled = body['enabled'];
+  if (typeof body['allowEducationalContext'] === 'boolean') cfg.allowEducationalContext = body['allowEducationalContext'];
+  if (typeof body['strictMinorProtection'] === 'boolean') cfg.strictMinorProtection = body['strictMinorProtection'];
+  if (typeof body['blockDoxxingQueries'] === 'boolean') cfg.blockDoxxingQueries = body['blockDoxxingQueries'];
+  if (typeof body['blockAutomationAbuse'] === 'boolean') cfg.blockAutomationAbuse = body['blockAutomationAbuse'];
+  cfg.updatedAt = new Date().toISOString();
+  addAuditLog(ctx.db, actor.id, actor.username, 'SEARCH_SAFETY_POLICY_UPDATED', 'search_safety', 'config', 'Updated Search Safety policy toggles.');
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ config: cfg });
+});
+
+register('POST', '/api/staff/search-safety/reports/:id/review', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamEnforceModeration(actor.role, actor.teams) && !canTeamTriageReports(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Staff review permission required.' }, 403);
+  }
+  const report = (ctx.db.searchRestrictionReports || []).find((r) => r.id === ctx.params.id);
+  if (!report) return jsonResponse({ error: 'Report not found.' }, 404);
+  const body = await ctx.bodyJson();
+  report.status = body['status'] === 'reviewed_adjusted' ? 'reviewed_adjusted' : 'reviewed_upheld';
+  report.reviewerNote = String(body['reviewerNote'] || '').trim().slice(0, 400);
+  report.reviewedBy = actor.username;
+  report.updatedAt = new Date().toISOString();
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ report });
+});
+
+// ============================================================================
+// SUPPORT CENTRE (ZERO MODERATION VIOLATION TRACKING)
+// ============================================================================
+register('GET', '/api/support/resources', (ctx) => {
+  // CRITICAL PRIVACY SAFEGUARD: Never record Support Centre visits to user activity, moderation, or violation logs!
+  const requestedCountry = ctx.url.searchParams.get('country') || ctx.currentUser?.countryOverride;
+  const detected = detectCountryFromRequestHeaders(ctx.request.headers, requestedCountry);
+  const directory = getSupportResourcesForCountry(detected.countryCode);
+  return jsonResponse({
+    detectedCountry: {
+      countryCode: detected.countryCode,
+      countryName: detected.countryName,
+      source: detected.source,
+    },
+    directory,
+  });
+});
+
+// ============================================================================
+// REGIONAL COMPLIANCE & COUNTRY RESTRICTIONS
+// ============================================================================
+register('GET', '/api/region/status', (ctx) => {
+  const detected = detectCountryFromRequestHeaders(ctx.request.headers, ctx.currentUser?.countryOverride);
+  const evalRes = evaluateRegionRestrictions(detected.countryCode, ctx.db.regionPolicies);
+  return jsonResponse({
+    countryCode: detected.countryCode,
+    countryName: detected.countryName,
+    source: detected.source,
+    isProxyOrVpnAdvisory: detected.isProxyOrVpnAdvisory,
+    lastCheckedAt: new Date().toISOString(),
+    activeRestrictions: evalRes.activeRestrictions,
+    primaryNotice: evalRes.primaryNotice,
+    featureLabels: REGION_FEATURE_LABELS,
+    supportedCountries: Object.entries(COUNTRY_NAMES_MAP).map(([code, name]) => ({ code, name })),
+  });
+});
+
+register('POST', '/api/region/override', async (ctx) => {
+  const body = await ctx.bodyJson();
+  const countryCode = String(body['countryCode'] || '').trim().toUpperCase();
+  const reason = String(body['reason'] || '').trim().slice(0, 300);
+  if (!/^[A-Z]{2}$/.test(countryCode)) {
+    return jsonResponse({ error: 'Please choose a valid two-letter country code.' }, 400);
+  }
+  const detected = detectCountryFromRequestHeaders(ctx.request.headers, null);
+  if (ctx.currentUser) {
+    ctx.currentUser.countryOverride = countryCode;
+    ctx.currentUser.countryCode = countryCode;
+  }
+  const correction: RegionCorrectionReport = {
+    id: `rcr_${crypto.randomBytes(5).toString('hex')}`,
+    userId: ctx.currentUser?.id || null,
+    detectedCountry: detected.countryCode,
+    requestedCountry: countryCode,
+    reason: reason || 'User updated regional selection manually.',
+    createdAt: new Date().toISOString(),
+  };
+  ctx.db.regionCorrections.unshift(correction);
+  await ctx.adapter.saveDb(ctx.db);
+  const evalRes = evaluateRegionRestrictions(countryCode, ctx.db.regionPolicies);
+  return jsonResponse({
+    countryCode,
+    countryName: COUNTRY_NAMES_MAP[countryCode] || countryCode,
+    source: 'user_override',
+    activeRestrictions: evalRes.activeRestrictions,
+    primaryNotice: evalRes.primaryNotice,
+  });
+});
+
+register('POST', '/api/staff/region-compliance/policy', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (actor.role !== 'founder' && actor.role !== 'executive' && actor.role !== 'administrator') {
+    return jsonResponse({ error: 'Only Founder, Executive, or Administrator can configure country policies.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const countryCode = String(body['countryCode'] || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(countryCode)) {
+    return jsonResponse({ error: 'Valid 2-letter ISO country code required.' }, 400);
+  }
+  const restrictedFeatures = Array.isArray(body['restrictedFeatures'])
+    ? (body['restrictedFeatures'] as RegionFeatureKey[]).filter((f) => f in REGION_FEATURE_LABELS)
+    : [];
+  const enabled = Boolean(body['enabled']);
+  const legalReviewApproved = Boolean(body['legalReviewApproved']);
+  const reason = String(body['reason'] || 'Regional regulatory requirement').trim().slice(0, 320);
+  const legalReviewerNote = String(body['legalReviewerNote'] || '').trim().slice(0, 320);
+  const policyAnchor = String(body['policyAnchor'] || 'terms').trim();
+  const effectiveAt = String(body['effectiveAt'] || new Date().toISOString());
+  const now = new Date().toISOString();
+
+  let policy = ctx.db.regionPolicies.find((p) => p.countryCode === countryCode);
+  if (!policy) {
+    policy = {
+      id: `reg_${countryCode.toLowerCase()}`,
+      countryCode,
+      countryName: COUNTRY_NAMES_MAP[countryCode] || countryCode,
+      enabled,
+      legalReviewApproved,
+      legalReviewerNote,
+      effectiveAt,
+      restrictedFeatures,
+      restrictedCategories: [],
+      reason,
+      policyAnchor,
+      updatedAt: now,
+      updatedBy: actor.username,
+    };
+    ctx.db.regionPolicies.unshift(policy);
+  } else {
+    policy.enabled = enabled;
+    policy.legalReviewApproved = legalReviewApproved;
+    policy.legalReviewerNote = legalReviewerNote;
+    policy.effectiveAt = effectiveAt;
+    policy.restrictedFeatures = restrictedFeatures;
+    policy.reason = reason;
+    policy.policyAnchor = policyAnchor;
+    policy.updatedAt = now;
+    policy.updatedBy = actor.username;
+  }
+
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'REGION_POLICY_UPDATED',
+    'region_policy',
+    policy.id,
+    `Updated policy for ${countryCode} (enabled=${enabled}, legalReviewed=${legalReviewApproved}, features=${restrictedFeatures.join(',') || 'none'}).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ policy });
+});
+
+register('GET', '/api/staff/region-compliance/preview', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const code = (ctx.url.searchParams.get('country') || 'US').trim().toUpperCase();
+  const evalRes = evaluateRegionRestrictions(code, ctx.db.regionPolicies);
+  return jsonResponse({
+    countryCode: code,
+    countryName: COUNTRY_NAMES_MAP[code] || code,
+    ...evalRes,
+  });
+});
+
+// ============================================================================
+// FAIR DISCOVERY SIGNALS, EXPLANATIONS, CREATOR ANALYTICS & INDEXER
+// ============================================================================
+register('POST', '/api/videos/:id/signal', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const video = ctx.db.videos.find((v) => v.id === ctx.params.id);
+  if (!video) return jsonResponse({ error: 'Video not found.' }, 404);
+  const user = ctx.currentUser!;
+  if (!user.recState) user.recState = createDefaultRecommendationState();
+  const body = await ctx.bodyJson();
+  const signalType = String(body['type'] || '');
+  const watchSeconds = Math.max(0, Math.min(3600, Number(body['watchSeconds'] || 0)));
+  const topics = extractDiscoveryTopics(video);
+
+  if (watchSeconds > 0) {
+    user.recState.watchSecondsByVideoId[video.id] =
+      (user.recState.watchSecondsByVideoId[video.id] || 0) + watchSeconds;
+  }
+  if (signalType === 'more_like_this' || signalType === 'repeated_view' || watchSeconds >= 10) {
+    for (const t of topics) {
+      user.recState.topicWeights[t] = Math.min(10, (user.recState.topicWeights[t] || 0) + 1);
+    }
+    if (!user.recState.likedCreatorIds.includes(video.creatorId)) {
+      user.recState.likedCreatorIds.unshift(video.creatorId);
+    }
+    if (signalType === 'repeated_view' && !user.recState.repeatedVideoIds.includes(video.id)) {
+      user.recState.repeatedVideoIds.unshift(video.id);
+    }
+  } else if (signalType === 'skip' || signalType === 'show_less') {
+    for (const t of topics) {
+      user.recState.topicWeights[t] = Math.max(-5, (user.recState.topicWeights[t] || 0) - 0.8);
+    }
+    if (!user.recState.skippedVideoIds.includes(video.id)) {
+      user.recState.skippedVideoIds.unshift(video.id);
+    }
+    if (signalType === 'show_less' && !user.recState.dislikedCreatorIds.includes(video.creatorId)) {
+      user.recState.dislikedCreatorIds.unshift(video.creatorId);
+    }
+  }
+  user.recommendationHistoryCount += 1;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, recState: user.recState });
+});
+
+register('GET', '/api/videos/:id/why-seeing', (ctx) => {
+  const video = ctx.db.videos.find((v) => v.id === ctx.params.id);
+  if (!video) return jsonResponse({ error: 'Video not found.' }, 404);
+  const viewer = ctx.currentUser;
+  const recState = viewer?.recState || createDefaultRecommendationState();
+  const followingIds = viewer
+    ? new Set(ctx.db.follows.filter((f) => f.followerId === viewer.id).map((f) => f.followingId))
+    : new Set<string>();
+  const scored = scoreVideoForDiscovery(video, recState, { followingIds });
+  return jsonResponse({
+    videoId: video.id,
+    primaryReason: scored.primaryReason,
+    signals: scored.signals,
+    isDiscoverySlot: scored.isDiscoverySlot,
+    fairnessGuarantee: 'Organic ranking ignores HopPic Plus status and HopPic Promote spending.',
+  });
+});
+
+register('POST', '/api/recommendations/preferences', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  if (!user.recState) user.recState = createDefaultRecommendationState();
+  const body = await ctx.bodyJson();
+
+  if (body['reset'] === true) {
+    user.recState = createDefaultRecommendationState();
+    user.recState.resetAt = new Date().toISOString();
+    user.notInterestedVideoIds = [];
+    user.notInterestedTags = [];
+    user.recommendationHistoryCount = 0;
+  } else {
+    if (Array.isArray(body['selectedTopics'])) {
+      user.recState.selectedTopics = (body['selectedTopics'] as DiscoveryTopic[]).slice(0, 10);
+    }
+    if (body['saveProfile'] && typeof body['saveProfile'] === 'object') {
+      if (!user.isPlus) {
+        return jsonResponse({ error: 'Saved recommendation profiles are a HopPic Plus feature.' }, 403);
+      }
+      const p = body['saveProfile'] as { name?: string; topics?: DiscoveryTopic[] };
+      const profile: UserRecommendationProfile = {
+        id: `recp_${crypto.randomBytes(4).toString('hex')}`,
+        name: String(p.name || 'Custom Mix').trim().slice(0, 40),
+        topics: Array.isArray(p.topics) ? p.topics.slice(0, 6) : [],
+      };
+      user.recState.savedProfiles = [profile, ...(user.recState.savedProfiles || [])].slice(0, 5);
+      user.recState.activeProfileId = profile.id;
+      user.recState.selectedTopics = profile.topics;
+    }
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ recState: user.recState });
+});
+
+register('GET', '/api/creator/analytics', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const myVideos = ctx.db.videos.filter((v) => v.creatorId === user.id && !v.isArchived);
+  const totalViews = myVideos.reduce((acc, v) => acc + (v.viewsCount || 0), 0);
+  const totalLikes = myVideos.reduce((acc, v) => acc + (v.likesCount || 0), 0);
+  const totalComments = myVideos.reduce((acc, v) => acc + (v.commentsCount || 0), 0);
+  const totalSaves = myVideos.reduce((acc, v) => acc + (v.savesCount || 0), 0);
+  const totalShares = myVideos.reduce((acc, v) => acc + (v.repostsCount || 0), 0);
+  const interactions = totalLikes + totalComments + totalSaves + totalShares;
+  const engagementRatePct = totalViews > 0 ? Number(((interactions / totalViews) * 100).toFixed(1)) : 0;
+
+  const summary: CreatorAnalyticsSummary = {
+    totalViews,
+    totalLikes,
+    totalComments,
+    totalSaves,
+    totalShares,
+    engagementRatePct,
+    recommendationSharePct: totalViews > 0 ? 64 : 0,
+    searchSharePct: totalViews > 0 ? 22 : 0,
+    followersSharePct: totalViews > 0 ? 14 : 0,
+    reachByDay: [0, 1, 2, 3, 4, 5, 6].map((offset) => {
+      const d = new Date(Date.now() - (6 - offset) * 86_400_000).toISOString().slice(0, 10);
+      const bucketWeight = [0.1, 0.12, 0.14, 0.13, 0.16, 0.17, 0.18][offset];
+      return {
+        date: d,
+        views: Math.round(totalViews * bucketWeight),
+        engagement: Math.round(interactions * bucketWeight),
+      };
+    }),
+    topVideos: [...myVideos]
+      .sort((a, b) => b.viewsCount - a.viewsCount)
+      .slice(0, 6)
+      .map((v) => ({
+        id: v.id,
+        title: v.title,
+        views: v.viewsCount,
+        likes: v.likesCount,
+        saves: v.savesCount,
+        topics: extractDiscoveryTopics(v),
+      })),
+    antiManipulationNotice:
+      'Analytics report aggregate creator performance only; viewer identities and raw personal browsing data are never exposed.',
+  };
+  return jsonResponse({ summary });
+});
+
+register('POST', '/api/staff/indexer/run', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams) && !canTeamEnforceModeration(actor.role, actor.teams) && actor.role !== 'founder') {
+    return jsonResponse({ error: 'Authorised staff role required to run catalog indexer.' }, 403);
+  }
+  const now = new Date().toISOString();
+  const seenKeys = new Set<string>();
+  let updatedMetadataCount = 0;
+  let duplicatesFlaggedCount = 0;
+  let brokenEmbedsFlaggedCount = 0;
+  let deletedFlaggedCount = 0;
+
+  for (const v of ctx.db.videos) {
+    const topics = extractDiscoveryTopics(v);
+    if (!v.topics || v.topics.length === 0) {
+      v.topics = topics;
+      updatedMetadataCount += 1;
+    }
+    if (!v.language) {
+      v.language = 'en';
+      updatedMetadataCount += 1;
+    }
+    const key = (v.externalSourceUrl || v.contentHash || `${v.creatorId}:${v.title.toLowerCase()}`).trim();
+    if (seenKeys.has(key)) {
+      duplicatesFlaggedCount += 1;
+    } else {
+      seenKeys.add(key);
+    }
+    if (v.externalPlatform && !v.videoUrl && !v.externalEmbedUrl) {
+      v.availabilityStatus = 'broken_embed';
+      brokenEmbedsFlaggedCount += 1;
+    } else if (v.availabilityStatus === 'deleted') {
+      deletedFlaggedCount += 1;
+    } else {
+      v.availabilityStatus = 'available';
+    }
+    v.lastMetadataRefreshAt = now;
+  }
+
+  const runRecord: IndexerRunRecord = {
+    id: `idx_${crypto.randomBytes(5).toString('hex')}`,
+    actorUsername: actor.username,
+    checkedCount: ctx.db.videos.length,
+    updatedMetadataCount,
+    duplicatesFlaggedCount,
+    brokenEmbedsFlaggedCount,
+    deletedFlaggedCount,
+    createdAt: now,
+  };
+  ctx.db.indexerRuns.unshift(runRecord);
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'DISCOVERY_INDEXER_RUN',
+    'indexer',
+    runRecord.id,
+    `Checked ${runRecord.checkedCount} entries, refreshed ${updatedMetadataCount} metadata records.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ run: runRecord });
+});
+
+// ============================================================================
+// APPEARANCE STUDIO & HOPPIC PLUS ENTITLEMENTS
+// ============================================================================
+register('PATCH', '/api/appearance', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const isPlus = Boolean(user.isPlus);
+  const current = user.appearance || createDefaultAppearanceSettings();
+  const nextAppearance = sanitizeAppearanceForTier(body as Record<string, unknown>, isPlus, current);
+  user.appearance = nextAppearance;
+  if (typeof body['profileTheme'] === 'string' && ['charcoal', 'white', 'forest'].includes(body['profileTheme'])) {
+    user.profileTheme = body['profileTheme'] as 'charcoal' | 'white' | 'forest';
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ user: toPrivateAccount(ctx.db, user), appearance: nextAppearance });
+});
+
+function computeBillingHmac(payload: string, env: RuntimeEnv): string {
+  const secret =
+    getEnvVar('HOPPIC_BILLING_WEBHOOK_SECRET', env) ||
+    getEnvVar('HOPPIC_SESSION_SECRET', env) ||
+    'hoppic-preview-billing-key';
+  return crypto.createHmac('sha256', secret).update(payload).digest('hex');
+}
+
+register('GET', '/api/plus/status', (ctx) => {
+  const user = ctx.currentUser;
+  return jsonResponse({
+    isPlus: Boolean(user?.isPlus),
+    plan: user?.plusPlan || 'free',
+    expiresAt: user?.plusExpiresAt || null,
+    comparison: HOPPIC_PLUS_COMPARISON,
+    pricing: PLUS_PLAN_PRICING,
+  });
+});
+
+register('POST', '/api/plus/checkout', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const planId = body['planId'] === 'plus_annual' ? 'plus_annual' : 'plus_monthly';
+  const plan = PLUS_PLAN_PRICING[planId];
+  const sessionId = `chk_plus_${crypto.randomBytes(8).toString('hex')}`;
+  const idempotencyKey = `idem_${crypto.randomBytes(8).toString('hex')}`;
+  const tx: PromotionTransactionRecord = {
+    id: `tx_${crypto.randomBytes(6).toString('hex')}`,
+    kind: 'plus',
+    userId: user.id,
+    targetId: planId,
+    providerSessionId: sessionId,
+    idempotencyKey,
+    amountUsdCents: plan.usdCents,
+    currency: 'USD',
+    status: 'pending_checkout',
+    createdAt: new Date().toISOString(),
+    verifiedAt: null,
+  };
+  ctx.db.promotionTransactions.unshift(tx);
+  await ctx.adapter.saveDb(ctx.db);
+
+  const externalBase = getEnvVar('HOPPIC_CHECKOUT_PROVIDER_URL', ctx.adapter.env);
+  const webhookSecretConfigured = Boolean(getEnvVar('HOPPIC_BILLING_WEBHOOK_SECRET', ctx.adapter.env));
+  // Never expose signature to client when production billing secret is configured; external provider posts webhook directly.
+  const previewSignature = !webhookSecretConfigured
+    ? computeBillingHmac(`${sessionId}:${idempotencyKey}`, ctx.adapter.env)
+    : undefined;
+
+  return jsonResponse({
+    sessionId,
+    idempotencyKey,
+    planId,
+    amountUsdCents: plan.usdCents,
+    checkoutUrl: externalBase ? `${externalBase}?session_id=${encodeURIComponent(sessionId)}` : null,
+    requiresServerWebhook: true,
+    previewSignature,
+  });
+});
+
+register('POST', '/api/plus/webhook', async (ctx) => {
+  const body = await ctx.bodyJson();
+  const sessionId = String(body['sessionId'] || '').trim();
+  const idempotencyKey = String(body['idempotencyKey'] || '').trim();
+  const signature = String(ctx.request.headers.get('x-hoppic-signature') || body['signature'] || '').trim();
+  if (!sessionId || !idempotencyKey || !signature) {
+    return jsonResponse({ error: 'Missing sessionId, idempotencyKey, or cryptographic signature.' }, 400);
+  }
+  const expected = computeBillingHmac(`${sessionId}:${idempotencyKey}`, ctx.adapter.env);
+  if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+    return jsonResponse({ error: 'Invalid payment webhook signature.' }, 403);
+  }
+
+  const tx = ctx.db.promotionTransactions.find(
+    (t) => t.kind === 'plus' && t.providerSessionId === sessionId && t.idempotencyKey === idempotencyKey,
+  );
+  if (!tx) return jsonResponse({ error: 'Checkout transaction not found.' }, 404);
+  if (tx.status === 'verified_paid') {
+    const owner = ctx.db.users.find((u) => u.id === tx.userId);
+    return jsonResponse({ ok: true, idempotentReplay: true, user: owner ? toPrivateAccount(ctx.db, owner) : null });
+  }
+
+  const owner = ctx.db.users.find((u) => u.id === tx.userId);
+  if (!owner) return jsonResponse({ error: 'Subscriber account not found.' }, 404);
+
+  const planId = (tx.targetId === 'plus_annual' ? 'plus_annual' : 'plus_monthly') as PlusPlanId;
+  const days = planId === 'plus_annual' ? 365 : 30;
+  tx.status = 'verified_paid';
+  tx.verifiedAt = new Date().toISOString();
+  owner.isPlus = true;
+  owner.plusPlan = planId;
+  owner.plusExpiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
+  addAuditLog(ctx.db, owner.id, owner.username, 'HOPPIC_PLUS_ACTIVATED', 'user', owner.id, `Verified HopPic Plus activation (${planId}).`);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, user: toPrivateAccount(ctx.db, owner) });
+});
+
+// ============================================================================
+// HOPPIC PROMOTE — CREATOR ADVERTISING & STAFF AD MODERATION
+// ============================================================================
+register('GET', '/api/promote/campaigns/mine', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const campaigns = (ctx.db.promotions || []).filter((p) => p.creatorId === ctx.currentUser!.id);
+  const myVideos = ctx.db.videos.filter((v) => v.creatorId === ctx.currentUser!.id && !v.isArchived);
+  return jsonResponse({
+    campaigns,
+    eligibleVideos: myVideos.map((v) => ({
+      id: v.id,
+      title: v.title,
+      eligibility: canVideoBePromoted(v),
+    })),
+  });
+});
+
+register('POST', '/api/promote/quote', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const budgetUsdCents = Number(body['budgetUsdCents'] || 1000);
+  const durationDays = Number(body['durationDays'] || 7);
+  const targetRegions = Array.isArray(body['targetRegions']) ? body['targetRegions'] : ['US'];
+  return jsonResponse({ quote: calculatePromotionQuote(budgetUsdCents, durationDays, targetRegions.length) });
+});
+
+register('POST', '/api/promote/campaigns', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const detected = detectCountryFromRequestHeaders(ctx.request.headers, user.countryOverride);
+  const regionEval = evaluateRegionRestrictions(detected.countryCode, ctx.db.regionPolicies);
+  if (regionEval.activeRestrictions.includes('promote_ads')) {
+    return jsonResponse(
+      { error: 'HopPic Promote campaigns are not currently available in your region due to local requirements.' },
+      403,
+    );
+  }
+  const body = await ctx.bodyJson();
+  const videoId = String(body['videoId'] || '').trim();
+  const promotionTitle = String(body['promotionTitle'] || '').trim().slice(0, 90);
+  const targetRegions = Array.isArray(body['targetRegions']) && body['targetRegions'].length > 0
+    ? (body['targetRegions'] as string[]).map((r) => String(r).trim().toUpperCase()).slice(0, 10)
+    : ['US'];
+  const contentCategory = (String(body['contentCategory'] || 'Entertainment') as DiscoveryTopic);
+  const audienceSetting =
+    body['audienceSetting'] === 'adult_18_plus_compliant' ? 'adult_18_plus_compliant' : 'general_non_sensitive';
+  const durationDays = Math.min(30, Math.max(1, Number(body['durationDays'] || 7)));
+  const budgetUsdCents = Math.min(250_000, Math.max(500, Math.round(Number(body['budgetUsdCents'] || 1000))));
+
+  const video = ctx.db.videos.find((v) => v.id === videoId && v.creatorId === user.id);
+  if (!video) return jsonResponse({ error: 'Selected video not found on your account.' }, 404);
+  const eligibility = canVideoBePromoted(video);
+  if (!eligibility.ok) return jsonResponse({ error: eligibility.reason || 'Video cannot be promoted.' }, 400);
+  if (promotionTitle.length < 4) {
+    return jsonResponse({ error: 'Promotion headline must be at least 4 characters.' }, 400);
+  }
+
+  const quote = calculatePromotionQuote(budgetUsdCents, durationDays, targetRegions.length);
+  const now = new Date().toISOString();
+  const sessionId = `chk_promo_${crypto.randomBytes(8).toString('hex')}`;
+  const idempotencyKey = `idem_${crypto.randomBytes(8).toString('hex')}`;
+  const campaign: PromotionCampaignRecord = {
+    id: `prm_ad_${crypto.randomBytes(5).toString('hex')}`,
+    creatorId: user.id,
+    creatorUsername: user.username,
+    videoId: video.id,
+    videoTitle: video.title,
+    promotionTitle,
+    targetRegions,
+    contentCategory,
+    audienceSetting,
+    durationDays: quote.durationDays,
+    budgetUsdCents: quote.budgetUsdCents,
+    spentUsdCents: 0,
+    estimatedImpressions: quote.estimatedImpressions,
+    impressionsCount: 0,
+    qualifiedViewsCount: 0,
+    engagementCount: 0,
+    status: 'Pending Review',
+    paymentVerified: false,
+    paymentSessionId: sessionId,
+    reviewerId: null,
+    reviewerNote: null,
+    refundNote: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const tx: PromotionTransactionRecord = {
+    id: `tx_${crypto.randomBytes(6).toString('hex')}`,
+    kind: 'promote',
+    userId: user.id,
+    targetId: campaign.id,
+    providerSessionId: sessionId,
+    idempotencyKey,
+    amountUsdCents: quote.budgetUsdCents,
+    currency: 'USD',
+    status: 'pending_checkout',
+    createdAt: now,
+    verifiedAt: null,
+  };
+
+  ctx.db.promotions.unshift(campaign);
+  ctx.db.promotionTransactions.unshift(tx);
+  await ctx.adapter.saveDb(ctx.db);
+
+  const externalBase = getEnvVar('HOPPIC_CHECKOUT_PROVIDER_URL', ctx.adapter.env);
+  const webhookSecretConfigured = Boolean(getEnvVar('HOPPIC_BILLING_WEBHOOK_SECRET', ctx.adapter.env));
+  const previewSignature = !webhookSecretConfigured
+    ? computeBillingHmac(`${sessionId}:${idempotencyKey}`, ctx.adapter.env)
+    : undefined;
+
+  return jsonResponse(
+    {
+      campaign,
+      quote,
+      sessionId,
+      idempotencyKey,
+      checkoutUrl: externalBase ? `${externalBase}?session_id=${encodeURIComponent(sessionId)}` : null,
+      previewSignature,
+    },
+    201,
+  );
+});
+
+register('POST', '/api/promote/webhook', async (ctx) => {
+  const body = await ctx.bodyJson();
+  const sessionId = String(body['sessionId'] || '').trim();
+  const idempotencyKey = String(body['idempotencyKey'] || '').trim();
+  const signature = String(ctx.request.headers.get('x-hoppic-signature') || body['signature'] || '').trim();
+  if (!sessionId || !idempotencyKey || !signature) {
+    return jsonResponse({ error: 'Missing sessionId, idempotencyKey, or cryptographic signature.' }, 400);
+  }
+  const expected = computeBillingHmac(`${sessionId}:${idempotencyKey}`, ctx.adapter.env);
+  if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+    return jsonResponse({ error: 'Invalid payment webhook signature.' }, 403);
+  }
+
+  const tx = ctx.db.promotionTransactions.find(
+    (t) => t.kind === 'promote' && t.providerSessionId === sessionId && t.idempotencyKey === idempotencyKey,
+  );
+  if (!tx) return jsonResponse({ error: 'Promotion checkout transaction not found.' }, 404);
+  const campaign = ctx.db.promotions.find((p) => p.id === tx.targetId);
+  if (!campaign) return jsonResponse({ error: 'Campaign not found.' }, 404);
+  if (tx.status === 'verified_paid') {
+    return jsonResponse({ ok: true, idempotentReplay: true, campaign });
+  }
+
+  tx.status = 'verified_paid';
+  tx.verifiedAt = new Date().toISOString();
+  campaign.paymentVerified = true;
+  campaign.status = 'Pending Review';
+  campaign.updatedAt = new Date().toISOString();
+  addAuditLog(
+    ctx.db,
+    campaign.creatorId,
+    campaign.creatorUsername,
+    'PROMOTE_PAYMENT_VERIFIED',
+    'promotion',
+    campaign.id,
+    `Payment verified ($${(tx.amountUsdCents / 100).toFixed(2)}); campaign awaiting staff review.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, campaign });
+});
+
+register('POST', '/api/promote/campaigns/:id/action', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const campaign = (ctx.db.promotions || []).find(
+    (p) => p.id === ctx.params.id && p.creatorId === ctx.currentUser!.id,
+  );
+  if (!campaign) return jsonResponse({ error: 'Campaign not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const action = String(body['action'] || '');
+  const now = new Date().toISOString();
+  if (action === 'pause' && campaign.status === 'Active') {
+    campaign.status = 'Paused';
+  } else if (action === 'resume' && campaign.status === 'Paused') {
+    campaign.status = 'Active';
+  } else if (action === 'cancel' && ['Pending Review', 'Active', 'Paused'].includes(campaign.status)) {
+    campaign.status = 'Cancelled';
+    const remaining = Math.max(0, campaign.budgetUsdCents - campaign.spentUsdCents);
+    campaign.refundNote = campaign.paymentVerified
+      ? `Unused budget ($${(remaining / 100).toFixed(2)}) queued for provider refund.`
+      : 'Unpaid campaign cancelled prior to checkout completion.';
+  } else {
+    return jsonResponse({ error: 'Invalid campaign state transition.' }, 400);
+  }
+  campaign.updatedAt = now;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ campaign });
+});
+
+register('POST', '/api/promote/ads/:id/report', async (ctx) => {
+  const campaign = (ctx.db.promotions || []).find((p) => p.id === ctx.params.id);
+  if (!campaign) return jsonResponse({ error: 'Sponsored campaign not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const reason = String(body['reason'] || '').trim().slice(0, 120);
+  const details = String(body['details'] || '').trim().slice(0, 500);
+  if (!reason) return jsonResponse({ error: 'Please select a reason for reporting this promotion.' }, 400);
+  const report: AdReportRecord = {
+    id: `adr_${crypto.randomBytes(5).toString('hex')}`,
+    promotionId: campaign.id,
+    reporterId: ctx.currentUser?.id || null,
+    reporterUsername: ctx.currentUser?.username || 'guest',
+    reason,
+    details,
+    status: 'open',
+    createdAt: new Date().toISOString(),
+  };
+  ctx.db.adReports.unshift(report);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ report }, 201);
+});
+
+register('POST', '/api/staff/promote/:id/review', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamEnforceModeration(actor.role, actor.teams) && actor.role !== 'founder' && actor.role !== 'administrator') {
+    return jsonResponse({ error: 'Authorised staff role required to review promotions.' }, 403);
+  }
+  const campaign = (ctx.db.promotions || []).find((p) => p.id === ctx.params.id);
+  if (!campaign) return jsonResponse({ error: 'Campaign not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const nextStatus = String(body['status'] || '') as PromotionStatus;
+  if (!['Active', 'Paused', 'Rejected', 'Completed'].includes(nextStatus)) {
+    return jsonResponse({ error: 'Invalid review decision.' }, 400);
+  }
+  if (nextStatus === 'Active' && !campaign.paymentVerified) {
+    return jsonResponse({ error: 'Cannot activate campaign before payment verification succeeds.' }, 400);
+  }
+  campaign.status = nextStatus;
+  campaign.reviewerId = actor.id;
+  campaign.reviewerNote = String(body['note'] || '').trim().slice(0, 400);
+  campaign.updatedAt = new Date().toISOString();
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'PROMOTE_CAMPAIGN_REVIEWED',
+    'promotion',
+    campaign.id,
+    `Set campaign "${campaign.promotionTitle}" -> ${nextStatus}.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ campaign });
 });
 
 // ============================================================================

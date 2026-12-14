@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --hp-bg: #202124;
@@ -19,6 +20,9 @@
   --hp-warn-text: #fdd663;
   --hp-font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --hp-font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --hp-panel-bg: #303134;
+  --hp-panel-blur: 0px;
+  --hp-custom-bg: none;
 }
 
 html,
@@ -26,8 +30,29 @@ body,
 #root {
   height: 100%;
   background-color: var(--hp-bg);
+  background-image: var(--hp-custom-bg);
   color: var(--hp-text);
   font-family: var(--hp-font-body);
+}
+
+.hp-panel-surface {
+  background-color: var(--hp-surface);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  [data-transparency="balanced"] .hp-panel-surface,
+  [data-transparency="glass"] .hp-panel-surface {
+    background-color: var(--hp-panel-bg);
+    backdrop-filter: blur(var(--hp-panel-blur));
+    -webkit-backdrop-filter: blur(var(--hp-panel-blur));
+  }
+}
+
+[data-transparency="solid"] .hp-panel-surface,
+.reduced-motion .hp-panel-surface {
+  background-color: var(--hp-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .font-display {

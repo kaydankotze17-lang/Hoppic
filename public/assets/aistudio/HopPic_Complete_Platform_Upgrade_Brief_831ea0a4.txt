@@ -1,0 +1,635 @@
+HopPic — Complete Platform Upgrade & Development Brief
+
+1. Legal and Policy Pages
+
+Create separate pages for: - Terms of Service. - Privacy Policy. -
+Community Guidelines. - Platform Enforcement Policy.
+
+Requirements: - Clear navigation. - Mobile-friendly formatting. -
+Last-updated dates. - Explain reporting, moderation, appeals and account
+restrictions. - Explain data collection, usage and retention. - Explain
+account termination and content removal.
+
+2. Account Standing and Enforcement
+
+Create an Account Standing page showing: - Active warnings. - Current
+restrictions. - Previous enforcement decisions. - Pending appeals. -
+Appeal outcomes. - Relevant policy explanations.
+
+Staff dashboard: - Moderation history. - Evidence records. - Internal
+case notes. - Permission-based access. - Audit logs.
+
+Enforcement must be proportionate, consistent and documented.
+
+3. Appearance Studio
+
+Provide free and premium customization.
+
+Free
+
+-   Basic dark and light themes.
+-   Basic accent customization.
+-   Basic profile customization.
+-   Basic transparency settings.
+
+Plus
+
+-   Full custom theme creator.
+-   Custom gradients and colors.
+-   Custom backgrounds.
+-   Advanced glass and transparency controls.
+-   Multiple saved themes.
+-   Advanced profile layouts.
+-   Exclusive profile decorations.
+-   Additional customization slots.
+
+Include live previews and reset-to-default controls.
+
+4. Interface Transparency
+
+Three modes: - Solid. - Balanced. - Glass.
+
+Apply to supported elements: - Video comments. - Floating panels. -
+Navigation. - Overlays.
+
+Maintain readability, contrast and performance. Provide solid fallbacks
+and respect reduced-motion settings.
+
+5. Video Comments Experience
+
+Create a floating translucent comments panel.
+
+Features: - Independent scrolling. - Likes and replies. - Expand and
+collapse. - Adjustable panel height. - Readable comment input. - Smooth
+transitions. - Solid fallback.
+
+Comments should not unnecessarily obstruct video playback.
+
+6. Staff Recruitment
+
+Create an occasional recruitment popup.
+
+Title: Help shape HopPic.
+
+Message: We’re looking for trustworthy, responsible people aged 16 or
+older who want to help build a welcoming online community.
+
+Highlight: - Responsible decision-making. - Respectful communication. -
+Reliability. - Fair moderation. - Teamwork.
+
+Buttons: - Apply for Staff. - Maybe Later.
+
+Requirements: - Do not display on every visit. - Remember dismissal
+appropriately. - Permanent Staff Applications footer link. - No
+automatic permission assignment.
+
+7. Staff Application Page
+
+Create a separate application page with exactly 15 questions.
+
+Applicant information
+
+1.  What is your HopPic username?
+2.  Which age group are you in? (16–17 / 18 or older)
+3.  If you are 16–17, is your parent or guardian aware that you are
+    applying?
+
+Motivation and experience
+
+4.  Which staff position interests you?
+5.  Why do you want to join the HopPic staff team?
+6.  What qualities make you suitable?
+7.  Have you previously moderated an online community?
+8.  How much time can you realistically dedicate each week?
+
+Situational judgement
+
+9.  How would you handle repeated harassment between users?
+10. How would you fairly investigate two users reporting each other?
+11. Would you enforce rules against a popular member? Explain.
+12. What would you do if another staff member abused their permissions?
+13. How would you handle someone sharing another user’s private
+    information?
+
+Reliability and agreement
+
+14. How would you handle disagreements with staff members or criticism
+    of your decisions?
+15. Do you agree to follow the Community Guidelines, Staff Handbook,
+    Privacy Policy and Enforcement Policy?
+
+Form experience
+
+-   Multi-step form.
+-   Progress indicator.
+-   Required-field validation.
+-   Back and Continue controls.
+-   Final review before submission.
+-   Mobile-friendly inputs.
+
+8. Staff Application Dashboard Integration
+
+Applications must be saved directly to the HopPic database and displayed
+in the Staff Dashboard.
+
+On submission: - Validate answers. - Save all 15 responses. - Generate a
+unique reference number. - Set status to Pending. - Prevent accidental
+duplicate submissions. - Show confirmation.
+
+Dashboard
+
+Display: - Total applications. - Pending. - Under Review. -
+Shortlisted. - Accepted. - Declined. - Withdrawn.
+
+Authorized reviewers can: - Open applications. - Read all answers. - Add
+internal notes. - Change statuses. - Record decisions. - View
+application history.
+
+Applicants can see their own application status but not internal notes
+or other applications.
+
+Acceptance and moderation permission assignment must be separate
+actions.
+
+Security
+
+-   Server-side and database permissions.
+-   Restricted reviewer access.
+-   Audit logs.
+-   Retention and deletion rules.
+-   No passwords, home addresses, phone numbers, identity documents or
+    exact birth dates.
+-   Appropriate adult oversight and safeguarding for applicants aged
+    16–17.
+-   Sensitive reports must be escalated to appropriately supervised
+    personnel.
+
+9. Search Safety and Restrictions
+
+Build a centralized Search Safety system.
+
+Restrict searches intended to find: - Illegal exploitation or abuse. -
+Sexual content involving minors. - Instructions for serious harm. -
+Dangerous substances and harmful challenges. - Private information about
+others. - Stalking and targeted harassment. - Malicious automated search
+abuse.
+
+Use context-aware classification rather than relying exclusively on
+banned keywords.
+
+User experience
+
+When a search is restricted, show:
+
+“This search has been restricted.”
+
+Explain the safety reason without shaming or accusing the user.
+
+Buttons: - Why was this blocked? - Find Support. - Return to HopPic. -
+Report an incorrect restriction.
+
+Do not show prohibited results or previews.
+
+Allow false-positive reports and appeals. Preserve legitimate
+educational research and news access.
+
+Search Safety dashboard
+
+Display: - Aggregate blocked-search counts. - Restriction categories. -
+False-positive reports. - Policy configuration. - Aggregate trends.
+
+Collect only the minimum information needed for safety and enforcement.
+
+10. Support Centre — You’re Not Alone
+
+Create a dedicated Support Centre accessible from navigation, footer,
+Help and search restriction messages.
+
+Main message
+
+“You’re not alone.
+
+If something is happening to you, or you’re worried about yourself or
+someone else, you don’t have to handle it alone. Support is available.”
+
+Categories
+
+-   Emotional support.
+-   Bullying and harassment.
+-   Online safety.
+-   Exploitation and abuse reporting.
+-   Helping a friend.
+-   Emergency assistance.
+
+Safeguards
+
+-   Do not shame users.
+-   Do not assume why someone searched for something.
+-   Visiting Support must not count as a moderation violation.
+-   Do not publicly identify users visiting Support.
+-   Do not promise absolute confidentiality.
+-   Explain what happens when a report is submitted.
+-   Do not present ordinary moderators as professional counsellors.
+
+Show relevant regional resources and allow users to correct incorrect
+country detection.
+
+11. Country-Based Restrictions and Regional Compliance
+
+Build a centralized Regional Compliance system.
+
+Country detection
+
+-   IP-based country detection by default.
+-   No GPS requirement.
+-   Allow correction of incorrect detection.
+-   Recheck periodically.
+-   Treat VPN and proxy signals as potentially unreliable.
+
+Configurable restrictions
+
+-   Content availability.
+-   Age-restricted features.
+-   Video and media categories.
+-   Search restrictions.
+-   User-generated content.
+-   Subscription and storage services, if introduced.
+-   Features legally unavailable in particular regions.
+
+Restrict only affected features, not unrelated parts of HopPic.
+
+User message
+
+“This feature isn’t available in your region.
+
+Some HopPic features are restricted in your country because of local
+requirements. Other parts of HopPic remain available.”
+
+Show the reason, affected feature, relevant policy and a way to report
+incorrect detection.
+
+Regional Compliance dashboard
+
+Authorized administrators can: - View supported countries. - Configure
+country-specific policies. - Enable or disable features by region. - Set
+effective dates. - Preview regional experiences. - Review aggregate
+statistics. - View configuration history.
+
+Privacy
+
+-   Avoid retaining raw IP addresses longer than necessary.
+-   Explain detection in the Privacy Policy.
+-   Do not infer sensitive characteristics from location.
+-   Provide correction and appeal options.
+-   Do not impose country-wide bans without genuine legal or safety
+    grounds.
+
+Regional policies require appropriate legal review before activation.
+
+12. HopPic Discovery Engine — External Video Indexing
+
+Build a centralized catalogue for thousands of externally hosted videos.
+
+Video metadata
+
+Each indexed video should have: - Unique internal ID. - Original
+platform. - Original video URL. - Title and description. - Creator or
+original source. - Topics and categories. - Language, where available. -
+Publication date, where available. - Duration, where available. -
+Content-safety classification. - Availability status. - Last metadata
+refresh.
+
+Use permitted metadata and platform APIs.
+
+Respect platform API terms, embedding rules, attribution requirements
+and rate limits. Do not assume external videos can be downloaded or
+rehosted.
+
+Indexing features
+
+-   Metadata refresh.
+-   Duplicate detection.
+-   Broken-embed detection.
+-   Deleted-video handling.
+-   Search indexing.
+-   Category classification.
+-   Availability checks.
+
+Do not repeatedly query every external platform when users open their
+feeds.
+
+13. Personalized Recommendation Algorithm
+
+Create a personalized recommendation engine using: - Watch time. -
+Likes. - Shares. - Saves. - Follows. - Skips. - Not Interested
+feedback. - Repeated views. - Topic preferences.
+
+No single engagement signal should determine recommendations.
+
+Discovery categories
+
+Support categories including: - Gaming. - Anime. - Technology. -
+Entertainment. - Music. - Education. - Sports. - Lifestyle. - Science. -
+Other relevant topics.
+
+Initial experimental ranking weights
+
+-   User interest relevance: 25%.
+-   Content quality and relevance: 20%.
+-   Freshness: 15%.
+-   Engagement quality: 15%.
+-   Creator diversity: 15%.
+-   Discovery opportunities: 10%.
+
+These are initial experimental weights, not permanent guarantees.
+
+Safety eligibility must be a separate requirement and cannot be offset
+by popularity.
+
+Recommendation controls
+
+-   Why am I seeing this?
+-   Not interested.
+-   Show me less.
+-   More like this.
+-   Reset recommendations.
+-   Choose topics.
+
+Feed quality
+
+-   Duplicate suppression.
+-   Creator exposure limits.
+-   New-video discovery.
+-   Freshness decay.
+-   Topic diversity.
+-   Avoid repetitive recommendations.
+
+Do not optimize solely for watch time.
+
+14. Fair Discovery Policy
+
+HopPic must provide fair discovery opportunities.
+
+Creator fairness
+
+-   New creators receive discovery opportunities.
+-   Small creators are not automatically buried.
+-   Large creators do not dominate every feed.
+-   Follower count is not the deciding factor.
+-   Poor performance alone must not trigger punishment.
+
+Plus fairness
+
+Plus must never provide: - Artificially higher organic rankings. -
+Guaranteed viral placement. - Hidden search priority. - Extra organic
+reach over free creators.
+
+Customization and subscription status must not influence organic
+recommendation rankings.
+
+Recommendation diversity
+
+-   Mix established and emerging creators.
+-   Avoid repeatedly showing the same creators.
+-   Introduce users to different topics.
+-   Give eligible new videos reasonable discovery opportunities.
+
+Creator analytics
+
+Provide: - Views. - Engagement. - Recommendation traffic. - Reach over
+time. - Content performance.
+
+Do not expose individual viewers’ private information.
+
+Anti-manipulation
+
+Detect and reduce: - Artificial engagement. - Bot-generated views. -
+Coordinated spam. - Deceptive interactions. - Recommendation
+manipulation.
+
+Use proportionate enforcement and provide appropriate review processes.
+
+15. HopPic Plus — Premium Subscription
+
+Plus should provide valuable customization and convenience features
+without making the free experience unfair.
+
+Plus benefits
+
+Advanced Customisation Studio: - Full custom theme creator. - Custom
+gradients and accent colors. - Custom backgrounds. - Advanced
+transparency controls. - Multiple saved themes. - Exclusive interface
+presets.
+
+Profile Personalisation: - Exclusive decorations. - Advanced profile
+layouts. - Custom profile accents. - Additional customization slots.
+
+Enhanced Viewing: - Advanced comments layouts. - Additional player
+customization. - Saved viewing presets.
+
+Personal Media Library: - Expanded saved collections. - Custom
+collection covers. - Advanced organization. - More library
+customization.
+
+Creator Tools: - Advanced personal analytics. - More detailed content
+insights. - Custom creator page layouts. - Expanded content
+organization.
+
+Advanced Discovery Controls: - More granular topic preferences. - Saved
+recommendation profiles. - Advanced feed filters. - Additional discovery
+settings.
+
+Free vs Plus
+
+-   Basic themes: Free and Plus.
+-   Custom themes: Limited on Free; full studio on Plus.
+-   Profile customization: Basic on Free; advanced on Plus.
+-   Glass interface: Basic on Free; advanced on Plus.
+-   Saved collections: Available on Free; expanded on Plus.
+-   Creator analytics: Basic on Free; advanced on Plus.
+-   Profile decorations: Basic on Free; exclusive options on Plus.
+-   Core safety features: Full access for everyone.
+-   Organic discovery: Fair for everyone.
+
+Safety, privacy, reporting, appeals and essential accessibility must
+remain available to everyone.
+
+Plus must not purchase moderation immunity or organic ranking
+advantages.
+
+16. HopPic Promote — Creator Advertising
+
+Create a separate advertising system that lets creators pay to promote
+eligible videos.
+
+Every paid placement must be clearly labelled “Sponsored” or “Promoted”.
+
+Create a promotion
+
+Creators can select an eligible video and configure: - Promotion
+title. - Target country or region. - Relevant content category. -
+Appropriate audience settings. - Campaign duration. - Campaign budget. -
+Campaign preview.
+
+Avoid targeting based on sensitive personal characteristics.
+
+Payment flow
+
+1.  Creator creates a promotion.
+2.  HopPic calculates the campaign price.
+3.  Creator is redirected to an approved external payment provider.
+4.  Provider processes payment.
+5.  Provider sends a verified server-side webhook.
+6.  HopPic verifies the transaction.
+7.  Campaign enters review.
+8.  Approved campaigns become active.
+
+Do not trust browser redirects alone as payment confirmation.
+
+Payment processing and storage provision must remain separate systems.
+Do not assume the storage provider supports advertising payments.
+
+Use a legitimate provider that explicitly supports this transaction
+type. Provider contracts and financial accounts require appropriate
+adult authorization.
+
+Advertising fairness
+
+-   Paid promotions operate in a separate sponsored-placement channel.
+-   Paying does not improve organic rankings.
+-   Plus does not provide automatic advertising priority.
+-   Advertisements cannot bypass moderation.
+-   Advertisements must follow regional restrictions.
+-   No deceptive promotions.
+-   No unsafe or age-inappropriate advertising.
+-   Users can report advertisements.
+
+Creator campaign dashboard
+
+Display: - Impressions. - Qualified views. - Engagement. - Spend. -
+Remaining budget. - Campaign status.
+
+Campaign statuses: - Pending Review. - Active. - Paused. - Rejected. -
+Completed. - Cancelled.
+
+Staff advertising dashboard
+
+Authorized staff can: - Review submitted advertisements. - Approve or
+reject campaigns. - Pause problematic campaigns. - Investigate
+reports. - Review campaign history. - Monitor suspicious activity.
+
+Financial safeguards
+
+-   Verify payment notifications server-side.
+-   Prevent duplicate charges and activations.
+-   Keep transaction records.
+-   Explain refunds and cancellations.
+-   Do not store payment card details.
+-   Provide transparent pricing and campaign terms.
+
+17. Centralized Technical Architecture
+
+Build shared services rather than independent implementations.
+
+Required systems: - External Video Indexer. - Discovery and
+Recommendation Engine. - Fair Discovery Controls. - Search Safety Policy
+Engine. - Regional Compliance Policy Engine. - Enforcement and Account
+Standing. - Application Management. - Support Resource Management. -
+Plus Entitlement Management. - Advertising Campaign Management. -
+Payment Verification. - Permission and Audit Logging.
+
+Enforce permissions and restrictions on the server and database, not
+only in the frontend.
+
+Keep organic recommendations separate from sponsored placements.
+
+18. Performance and Accessibility
+
+HopPic must work on lower-end Android devices.
+
+Requirements: - Precompute recommendation candidates where practical. -
+Paginate feed results. - Cache permitted metadata. - Avoid repeatedly
+querying external platforms. - Load thumbnails lazily. - Keep ranking
+computation on the server. - Avoid unnecessary background processing. -
+Avoid excessive blur and transparency effects. - Respect reduced-motion
+settings. - Avoid flashing effects. - Maintain readable contrast. - Use
+responsive layouts. - Keep forms lightweight. - Provide accessible
+labels and keyboard navigation.
+
+19. Implementation Rules
+
+Before modifying anything:
+
+1.  Inspect the existing repository.
+2.  Identify the framework, routing, database and authentication.
+3.  Inspect current dashboard permissions.
+4.  Inspect existing video, search, profile and moderation features.
+5.  Identify current integrations.
+6.  Check the current agent’s unfinished work before changing
+    overlapping files.
+
+Do not rebuild HopPic from scratch.
+
+Preserve existing working functionality and integrations.
+
+Implement in stages:
+
+Stage 1: Legal pages, enforcement and Account Standing.
+
+Stage 2: Recruitment popup, application page and dashboard integration.
+
+Stage 3: Search Safety and Support Centre.
+
+Stage 4: Regional Compliance.
+
+Stage 5: External video indexing.
+
+Stage 6: Discovery Engine and Fair Discovery.
+
+Stage 7: HopPic Plus and entitlement management.
+
+Stage 8: HopPic Promote and payment verification.
+
+Stage 9: Appearance Studio and transparent video comments.
+
+Stage 10: Performance, accessibility, security and regression testing.
+
+Do not deploy unfinished or untested changes.
+
+20. Completion Checklist
+
+-   ☐ Separate legal pages.
+-   ☐ Account Standing.
+-   ☐ Enforcement visibility.
+-   ☐ Appearance Studio.
+-   ☐ Free and Plus customization tiers.
+-   ☐ Transparency settings.
+-   ☐ Floating video comments.
+-   ☐ Recruitment popup.
+-   ☐ Exactly 15 application questions.
+-   ☐ Application database integration.
+-   ☐ Staff Applications dashboard.
+-   ☐ Application status tracking.
+-   ☐ Search Safety.
+-   ☐ False-positive reporting.
+-   ☐ Support Centre.
+-   ☐ Regional support resources.
+-   ☐ Country detection.
+-   ☐ Regional restriction rules.
+-   ☐ Regional Compliance dashboard.
+-   ☐ External Video Indexer.
+-   ☐ Recommendation Engine.
+-   ☐ Personalized feed.
+-   ☐ Fair Discovery Policy.
+-   ☐ Creator analytics.
+-   ☐ Anti-manipulation protections.
+-   ☐ Plus entitlements.
+-   ☐ HopPic Promote.
+-   ☐ Sponsored placement labels.
+-   ☐ Payment verification.
+-   ☐ Advertising review dashboard.
+-   ☐ Server-side authorization.
+-   ☐ Audit logs.
+-   ☐ Mobile performance testing.
+-   ☐ Privacy and security testing.
+-   ☐ Existing features preserved.

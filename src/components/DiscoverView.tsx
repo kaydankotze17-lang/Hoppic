@@ -12,11 +12,16 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { DISCOVERY_TOPICS } from '../shared/platformEngines';
 import { getVideoFilterCss } from '../shared/videoRules';
-import type { PublicUserSummary, SoundSummary, VideoRecord } from '../shared/types';
+import type { DiscoveryTopic, PublicUserSummary, SoundSummary, VideoRecord } from '../shared/types';
+import { SearchRestrictedCard } from './SearchRestrictedCard';
 
 interface DiscoverResponse {
   query: string;
+  restricted?: boolean;
+  restrictionCategory?: string | null;
+  restrictionReason?: string;
   trendingVideos: VideoRecord[];
   trendingSounds: SoundSummary[];
   trendingCreators: PublicUserSummary[];
@@ -32,6 +37,8 @@ interface DiscoverViewProps {
   onOpenVideoInFeed: (videoId: string) => void;
   onOpenSoundLibrary: (soundTitle: string) => void;
   onOpenCreatorProfile: (creatorId: string) => void;
+  onOpenSupportCentre?: () => void;
+  onReturnHome?: () => void;
 }
 
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
@@ -39,9 +46,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onOpenVideoInFeed,
   onOpenSoundLibrary,
   onOpenCreatorProfile,
+  onOpenSupportCentre,
+  onReturnHome,
 }) => {
   const [queryInput, setQueryInput] = useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
+  const [selectedTopic, setSelectedTopic] = useState<'All' | DiscoveryTopic>('All');
   const [sectionTab, setSectionTab] = useState<'all' | 'videos' | 'sounds' | 'creators' | 'hashtags'>('all');
   const [data, setData] = useState<DiscoverResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,7 +64,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    apiRequest<DiscoverResponse>(`/api/discover?q=${encodeURIComponent(submittedQuery)}`)
+    const params = new URLSearchParams({
+      q: submittedQuery,
+      topic: selectedTopic,
+    });
+    apiRequest<DiscoverResponse>(`/api/discover?${params.toString()}`)
       .then((res) => {
         if (active) setData(res);
       })
@@ -67,7 +81,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     return () => {
       active = false;
     };
-  }, [submittedQuery]);
+  }, [submittedQuery, selectedTopic]);
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -80,11 +94,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }
 
   const showingSearchResults = submittedQuery.trim().length > 0;
+  const isRestricted = Boolean(data?.restricted);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8 space-y-6">
       {/* Header + Live Search Form */}
-      <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+      <div className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-xl font-bold">
@@ -92,7 +107,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <span>Search &amp; What&apos;s Trending</span>
             </h1>
             <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
-              Explore breakout videos, viral sounds, creators, and hashtags across HopPic.
+              Explore breakout videos, viral sounds, creators, and topic channels across HopPic.
             </p>
           </div>
           {showingSearchResults && (
@@ -130,31 +145,51 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           </button>
         </form>
 
-        {/* Result Category Filter Tabs */}
+        {/* Discovery Topic Filter Row */}
         <div className="mt-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'all', label: showingSearchResults ? 'Top Results' : 'Trending Now' },
-              { id: 'videos', label: `Videos (${data?.videos.length ?? 0})` },
-              { id: 'sounds', label: `Sounds (${data?.sounds.length ?? 0})` },
-              { id: 'creators', label: `Creators (${data?.creators.length ?? 0})` },
-              { id: 'hashtags', label: `Hashtags (${data?.hashtags.length ?? 0})` },
-            ] as const
-          ).map((t) => (
+          {(['All', ...DISCOVERY_TOPICS] as Array<'All' | DiscoveryTopic>).map((topic) => (
             <button
-              key={t.id}
+              key={topic}
               type="button"
-              onClick={() => setSectionTab(t.id)}
-              className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                sectionTab === t.id
-                  ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+              onClick={() => setSelectedTopic(topic)}
+              className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+                selectedTopic === topic
+                  ? 'bg-[var(--hp-brand)] text-white'
                   : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
-              {t.label}
+              {topic}
             </button>
           ))}
         </div>
+
+        {/* Result Category Filter Tabs */}
+        {!isRestricted && (
+          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'all', label: showingSearchResults ? 'Top Results' : 'Trending Now' },
+                { id: 'videos', label: `Videos (${data?.videos.length ?? 0})` },
+                { id: 'sounds', label: `Sounds (${data?.sounds.length ?? 0})` },
+                { id: 'creators', label: `Creators (${data?.creators.length ?? 0})` },
+                { id: 'hashtags', label: `Hashtags (${data?.hashtags.length ?? 0})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSectionTab(t.id)}
+                className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                  sectionTab === t.id
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {loading && (
@@ -164,11 +199,27 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       )}
 
-      {!loading && data && (
+      {!loading && data && isRestricted && (
+        <SearchRestrictedCard
+          query={data.query || submittedQuery}
+          category={data.restrictionCategory || null}
+          reason={data.restrictionReason || ''}
+          onFindSupport={() => {
+            if (onOpenSupportCentre) onOpenSupportCentre();
+          }}
+          onReturnHome={() => {
+            setQueryInput('');
+            setSubmittedQuery('');
+            if (onReturnHome) onReturnHome();
+          }}
+        />
+      )}
+
+      {!loading && data && !isRestricted && (
         <>
           {/* Trending Hashtags Row */}
           {(sectionTab === 'all' || sectionTab === 'hashtags') && (
-            <section className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+            <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <Hash className="h-4 w-4 text-[var(--hp-brand)]" />
                 <span>{showingSearchResults ? 'Matching Hashtags' : "What's Trending Hashtags"}</span>
@@ -194,7 +245,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
           {/* Trending / Matched Sounds */}
           {(sectionTab === 'all' || sectionTab === 'sounds') && (
-            <section className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+            <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
                   <Music2 className="h-4 w-4 text-[var(--hp-brand)]" />
@@ -228,7 +279,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
           {/* Creators Row */}
           {(sectionTab === 'all' || sectionTab === 'creators') && (
-            <section className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+            <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <UserCheck className="h-4 w-4 text-[var(--hp-brand)]" />
                 <span>{showingSearchResults ? 'Matching Creators' : 'Rising Creators'}</span>
@@ -270,13 +321,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
           {/* Videos Grid */}
           {(sectionTab === 'all' || sectionTab === 'videos') && (
-            <section className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+            <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
                   <Flame className="h-4 w-4 text-[var(--hp-brand)]" />
                   <span>
                     {showingSearchResults
                       ? `Videos matching "${submittedQuery}"`
+                      : selectedTopic !== 'All'
+                      ? `${selectedTopic} Videos`
                       : "What's Trending Videos"}
                   </span>
                 </h2>
@@ -345,7 +398,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 ))}
                 {(showingSearchResults ? data.videos : data.trendingVideos).length === 0 && (
                   <div className="col-span-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-8 text-center text-sm text-[var(--hp-muted)]">
-                    No matching videos found. Try another keyword, sound, or creator handle.
+                    No matching videos found. Try another keyword, topic, or creator handle.
                   </div>
                 )}
               </div>

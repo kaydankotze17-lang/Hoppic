@@ -1,7 +1,8 @@
 /**
  * @file src/server/runtimeEnv.ts
  * @description Runtime-agnostic environment lookup for both Node.js (`process.env`)
- * and Cloudflare Workers (`env` bindings). Never hardcodes secrets or exposes private keys.
+ * and Cloudflare Workers (`env` bindings). Normalizes quotes/whitespace, rejects
+ * placeholder templates, and resolves standard variable aliases safely.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -14,19 +15,39 @@ export interface RuntimeEnv {
   HOPPIC_ENVIRONMENT?: string;
   HOPPIC_FOUNDER_EMAIL?: string;
   HOPPIC_SESSION_SECRET?: string;
+  SESSION_SECRET?: string;
   HOPPIC_STORAGE_QUOTA_BYTES?: string;
   HOPPIC_ANDROID_APK_URL?: string;
   HOPPIC_IOS_APP_URL?: string;
   HOPPIC_WINDOWS_APP_URL?: string;
   HOPPIC_MAC_APP_URL?: string;
   HOPPIC_LINUX_APP_URL?: string;
+  HOPPIC_BILLING_WEBHOOK_SECRET?: string;
+  HOPPIC_CHECKOUT_PROVIDER_URL?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  OAUTH_GOOGLE_CLIENT_ID?: string;
+  OAUTH_GOOGLE_CLIENT_SECRET?: string;
+  VITE_GOOGLE_CLIENT_ID?: string;
   EMAIL_PROVIDER_API_KEY?: string;
+  EMAIL_API_KEY?: string;
+  RESEND_API_KEY?: string;
+  SENDGRID_API_KEY?: string;
+  BREVO_API_KEY?: string;
+  POSTMARK_API_KEY?: string;
   EMAIL_FROM_ADDRESS?: string;
+  RESEND_FROM_ADDRESS?: string;
+  EMAIL_FROM?: string;
+  FROM_EMAIL?: string;
+  MAIL_FROM?: string;
   VITE_SUPABASE_URL?: string;
+  SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
+  SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_SERVICE_KEY?: string;
   CLOUDINARY_CLOUD_NAME?: string;
   CLOUDINARY_API_KEY?: string;
   CLOUDINARY_API_SECRET?: string;
@@ -43,22 +64,97 @@ export function getActiveRuntimeEnv(): RuntimeEnv {
   return runtimeEnvStorage.getStore() || {};
 }
 
-export function getEnvVar(key: keyof RuntimeEnv, explicitEnv?: RuntimeEnv): string {
-  const fromExplicit = explicitEnv?.[key];
-  if (typeof fromExplicit === 'string' && fromExplicit.length > 0) {
-    return fromExplicit;
+export function cleanEnvValue(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let val = raw.trim();
+  if (
+    val.length >= 2 &&
+    ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))
+  ) {
+    val = val.slice(1, -1).trim();
   }
-  const fromStore = runtimeEnvStorage.getStore()?.[key];
-  if (typeof fromStore === 'string' && fromStore.length > 0) {
-    return fromStore;
+  if (!val) return '';
+  const upper = val.toUpperCase();
+  if (
+    upper.startsWith('SET_') ||
+    upper.startsWith('REPLACE_') ||
+    upper.startsWith('YOUR_') ||
+    upper === 'MY_APP_URL' ||
+    upper === 'UNDEFINED' ||
+    upper === 'NULL'
+  ) {
+    return '';
   }
+  const lower = val.toLowerCase();
+  if (lower.includes('your-domain.com') || lower.includes('your-verified-domain.com')) {
+    return '';
+  }
+  return val;
+}
+
+export function getEnvVarByName(name: string, explicitEnv?: RuntimeEnv): string {
+  const fromExplicit = cleanEnvValue((explicitEnv as Record<string, unknown> | undefined)?.[name]);
+  if (fromExplicit) return fromExplicit;
+
+  const fromStore = cleanEnvValue(
+    (runtimeEnvStorage.getStore() as Record<string, unknown> | undefined)?.[name],
+  );
+  if (fromStore) return fromStore;
+
   if (typeof process !== 'undefined' && process.env) {
-    const fromProcess = process.env[key as string];
-    if (typeof fromProcess === 'string' && fromProcess.length > 0) {
-      return fromProcess;
-    }
+    const fromProcess = cleanEnvValue(process.env[name]);
+    if (fromProcess) return fromProcess;
   }
   return '';
+}
+
+export function getEnvVarAny(names: string[], explicitEnv?: RuntimeEnv): string {
+  for (const name of names) {
+    const value = getEnvVarByName(name, explicitEnv);
+    if (value) return value;
+  }
+  return '';
+}
+
+const KEY_ALIASES: Partial<Record<keyof RuntimeEnv, string[]>> = {
+  GOOGLE_CLIENT_ID: [
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_OAUTH_CLIENT_ID',
+    'OAUTH_GOOGLE_CLIENT_ID',
+    'VITE_GOOGLE_CLIENT_ID',
+  ],
+  GOOGLE_CLIENT_SECRET: [
+    'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_OAUTH_CLIENT_SECRET',
+    'OAUTH_GOOGLE_CLIENT_SECRET',
+  ],
+  EMAIL_PROVIDER_API_KEY: [
+    'EMAIL_PROVIDER_API_KEY',
+    'RESEND_API_KEY',
+    'SENDGRID_API_KEY',
+    'BREVO_API_KEY',
+    'POSTMARK_API_KEY',
+    'EMAIL_API_KEY',
+  ],
+  EMAIL_FROM_ADDRESS: [
+    'EMAIL_FROM_ADDRESS',
+    'RESEND_FROM_ADDRESS',
+    'EMAIL_FROM',
+    'FROM_EMAIL',
+    'MAIL_FROM',
+  ],
+  HOPPIC_SESSION_SECRET: ['HOPPIC_SESSION_SECRET', 'SESSION_SECRET'],
+  VITE_SUPABASE_URL: ['VITE_SUPABASE_URL', 'SUPABASE_URL'],
+  VITE_SUPABASE_ANON_KEY: ['VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY'],
+  SUPABASE_SERVICE_ROLE_KEY: ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY'],
+};
+
+export function getEnvVar(key: keyof RuntimeEnv, explicitEnv?: RuntimeEnv): string {
+  const aliases = KEY_ALIASES[key];
+  if (aliases) {
+    return getEnvVarAny(aliases, explicitEnv);
+  }
+  return getEnvVarByName(key as string, explicitEnv);
 }
 
 export function isNodeRuntime(): boolean {

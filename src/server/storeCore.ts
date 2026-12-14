@@ -8,8 +8,10 @@
 import crypto from 'node:crypto';
 import type {
   AccountState,
+  AdReportRecord,
   AgeCategory,
   AgeVerificationSubmission,
+  AppearanceSettings,
   AuditLogRecord,
   CleanupJobRecord,
   CommentRecord,
@@ -19,22 +21,34 @@ import type {
   DeletionJobRecord,
   DirectMessageRecord,
   DirectThreadRecord,
+  EnforcementDecisionRecord,
   ExternalScrapeStatus,
   FontChoice,
   GroupEventRecord,
   HypePromoCodeRecord,
+  IndexerRunRecord,
   MediaAssetRecord,
   PlatformBadgeRecord,
   PlatformConfigState,
   PlatformRole,
+  PlusPlanId,
   PrivateAccountDetails,
+  PromotionCampaignRecord,
+  PromotionTransactionRecord,
   PublicUserSummary,
+  RegionCorrectionReport,
+  RegionPolicyRecord,
   SafetyReportRecord,
+  SearchRestrictionReport,
+  SearchSafetyPolicyConfig,
+  SearchSafetyStats,
+  StaffApplicationRecord,
   TeamApplicationRecord,
   TeamId,
   TextSizeId,
   ThemeId,
   UserActivityItem,
+  UserRecommendationState,
   UserStatusStory,
   VideoRecord,
 } from '../shared/types';
@@ -45,6 +59,13 @@ import {
   SCRAPE_TOTAL_TARGET,
   createEmptyScrapeCounts,
 } from '../shared/feedScrollRules';
+import {
+  DEFAULT_SEARCH_SAFETY_CONFIG,
+  createDefaultAppearanceSettings,
+  createDefaultRecommendationState,
+  createDefaultRegionPolicies,
+  extractDiscoveryTopics,
+} from '../shared/platformEngines';
 import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
 export interface StoredUser {
@@ -76,6 +97,13 @@ export interface StoredUser {
   profileTheme: ThemeId;
   profileFont: FontChoice;
   profileTextSize?: TextSizeId;
+  isPlus?: boolean;
+  plusPlan?: PlusPlanId;
+  plusExpiresAt?: string | null;
+  appearance?: AppearanceSettings;
+  countryCode?: string | null;
+  countryOverride?: string | null;
+  recState?: UserRecommendationState;
   twoFactorEnabled: boolean;
   totpSecret: string | null;
   dataSaverMode: boolean;
@@ -136,6 +164,17 @@ export interface StoredDatabase {
   messages: DirectMessageRecord[];
   reports: SafetyReportRecord[];
   teamApplications: TeamApplicationRecord[];
+  staffApplications: StaffApplicationRecord[];
+  enforcementRecords: EnforcementDecisionRecord[];
+  searchSafetyConfig: SearchSafetyPolicyConfig;
+  searchSafetyStats: SearchSafetyStats;
+  searchRestrictionReports: SearchRestrictionReport[];
+  regionPolicies: RegionPolicyRecord[];
+  regionCorrections: RegionCorrectionReport[];
+  indexerRuns: IndexerRunRecord[];
+  promotions: PromotionCampaignRecord[];
+  promotionTransactions: PromotionTransactionRecord[];
+  adReports: AdReportRecord[];
   ageVerifications: AgeVerificationSubmission[];
   activities: UserActivityItem[];
   statuses: UserStatusStory[];
@@ -241,6 +280,27 @@ export function createCleanInitialDatabase(
     messages,
     reports: [],
     teamApplications: [],
+    staffApplications: [],
+    enforcementRecords: [],
+    searchSafetyConfig: { ...DEFAULT_SEARCH_SAFETY_CONFIG },
+    searchSafetyStats: {
+      totalBlocked: 0,
+      byCategory: {
+        child_safety: 0,
+        exploitation_abuse: 0,
+        self_harm_danger: 0,
+        doxxing_harassment: 0,
+        automated_abuse: 0,
+      },
+      lastBlockedAt: null,
+    },
+    searchRestrictionReports: [],
+    regionPolicies: createDefaultRegionPolicies(),
+    regionCorrections: [],
+    indexerRuns: [],
+    promotions: [],
+    promotionTransactions: [],
+    adReports: [],
     ageVerifications: [],
     activities: [],
     statuses: [],
@@ -292,6 +352,31 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   if (!parsed.messages) parsed.messages = [];
   if (!parsed.reports) parsed.reports = [];
   if (!parsed.teamApplications) parsed.teamApplications = [];
+  if (!Array.isArray(parsed.staffApplications)) parsed.staffApplications = [];
+  if (!Array.isArray(parsed.enforcementRecords)) parsed.enforcementRecords = [];
+  if (!parsed.searchSafetyConfig) parsed.searchSafetyConfig = { ...DEFAULT_SEARCH_SAFETY_CONFIG };
+  if (!parsed.searchSafetyStats) {
+    parsed.searchSafetyStats = {
+      totalBlocked: 0,
+      byCategory: {
+        child_safety: 0,
+        exploitation_abuse: 0,
+        self_harm_danger: 0,
+        doxxing_harassment: 0,
+        automated_abuse: 0,
+      },
+      lastBlockedAt: null,
+    };
+  }
+  if (!Array.isArray(parsed.searchRestrictionReports)) parsed.searchRestrictionReports = [];
+  if (!Array.isArray(parsed.regionPolicies) || parsed.regionPolicies.length === 0) {
+    parsed.regionPolicies = createDefaultRegionPolicies();
+  }
+  if (!Array.isArray(parsed.regionCorrections)) parsed.regionCorrections = [];
+  if (!Array.isArray(parsed.indexerRuns)) parsed.indexerRuns = [];
+  if (!Array.isArray(parsed.promotions)) parsed.promotions = [];
+  if (!Array.isArray(parsed.promotionTransactions)) parsed.promotionTransactions = [];
+  if (!Array.isArray(parsed.adReports)) parsed.adReports = [];
   if (!parsed.ageVerifications) parsed.ageVerifications = [];
   if (!parsed.activities) parsed.activities = [];
   if (!parsed.statuses) parsed.statuses = [];
@@ -337,6 +422,10 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
     if (!['small', 'default', 'large', 'xlarge'].includes(String(u.profileTextSize))) {
       u.profileTextSize = 'default';
     }
+    if (typeof u.isPlus !== 'boolean') u.isPlus = false;
+    if (!u.plusPlan) u.plusPlan = u.isPlus ? 'plus_monthly' : 'free';
+    if (!u.appearance) u.appearance = createDefaultAppearanceSettings();
+    if (!u.recState) u.recState = createDefaultRecommendationState();
   }
   for (const v of parsed.videos) {
     if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
@@ -352,6 +441,13 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
     if (!v.playbackMode) {
       v.playbackMode = v.videoUrl ? 'native_video' : v.externalEmbedUrl ? 'upgraded_embed' : 'poster_link';
     }
+    if (!Array.isArray(v.topics) || v.topics.length === 0) {
+      v.topics = extractDiscoveryTopics(v);
+    }
+    if (!v.language) v.language = 'en';
+    if (!v.publishedAt) v.publishedAt = v.createdAt;
+    if (!v.safetyClass) v.safetyClass = 'safe';
+    if (!v.availabilityStatus) v.availabilityStatus = 'available';
   }
   for (const r of parsed.reports) {
     if (!r.category) r.category = 'other';
@@ -485,6 +581,7 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
   const theme: ThemeId =
     user.profileTheme === 'white' ? 'white' : user.profileTheme === 'forest' ? 'forest' : 'charcoal';
 
+  const appearance = user.appearance || createDefaultAppearanceSettings();
   return {
     id: user.id,
     username: user.username,
@@ -507,6 +604,13 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     profileTextSize: ['small', 'default', 'large', 'xlarge'].includes(String(user.profileTextSize))
       ? (user.profileTextSize as TextSizeId)
       : 'default',
+    isPlus: Boolean(user.isPlus),
+    appearanceSummary: {
+      transparencyMode: appearance.transparencyMode,
+      accentHex: appearance.accentHex,
+      profileLayout: user.isPlus ? appearance.profileLayout : 'classic',
+      profileDecoration: user.isPlus ? appearance.profileDecoration : 'none',
+    },
     isVerifiedEmail: user.isVerifiedEmail,
     twoFactorEnabled: user.twoFactorEnabled,
     isPendingDeletion: Boolean(user.deletionScheduledAt),
@@ -520,6 +624,13 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
     email: user.email,
     authProvider: user.authProvider || 'email',
     ageCategory: user.ageCategory,
+    isPlus: Boolean(user.isPlus),
+    plusPlan: user.plusPlan || (user.isPlus ? 'plus_monthly' : 'free'),
+    plusExpiresAt: user.plusExpiresAt || null,
+    appearance: user.appearance || createDefaultAppearanceSettings(),
+    countryCode: user.countryCode || null,
+    countryOverride: user.countryOverride || null,
+    recState: user.recState || createDefaultRecommendationState(),
     dataSaverMode: user.dataSaverMode,
     reducedMotion: user.reducedMotion,
     showInboxActivitySummary: user.showInboxActivitySummary,
