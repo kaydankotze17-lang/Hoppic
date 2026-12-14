@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import type {
   AccountState,
   AgeCategory,
+  AgeVerificationSubmission,
   AuditLogRecord,
   CleanupJobRecord,
   CommentRecord,
@@ -29,9 +30,12 @@ import type {
   PrivateAccountDetails,
   PublicUserSummary,
   SafetyReportRecord,
+  TeamApplicationRecord,
   TeamId,
   TextSizeId,
   ThemeId,
+  UserActivityItem,
+  UserStatusStory,
   VideoRecord,
 } from '../shared/types';
 import {
@@ -131,6 +135,10 @@ export interface StoredDatabase {
   threads: DirectThreadRecord[];
   messages: DirectMessageRecord[];
   reports: SafetyReportRecord[];
+  teamApplications: TeamApplicationRecord[];
+  ageVerifications: AgeVerificationSubmission[];
+  activities: UserActivityItem[];
+  statuses: UserStatusStory[];
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }
@@ -232,6 +240,10 @@ export function createCleanInitialDatabase(
     threads,
     messages,
     reports: [],
+    teamApplications: [],
+    ageVerifications: [],
+    activities: [],
+    statuses: [],
     auditLogs: [
       {
         id: 'aud_init_1',
@@ -279,6 +291,12 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   if (!parsed.threads) parsed.threads = [];
   if (!parsed.messages) parsed.messages = [];
   if (!parsed.reports) parsed.reports = [];
+  if (!parsed.teamApplications) parsed.teamApplications = [];
+  if (!parsed.ageVerifications) parsed.ageVerifications = [];
+  if (!parsed.activities) parsed.activities = [];
+  if (!parsed.statuses) parsed.statuses = [];
+  const nowMs = Date.now();
+  parsed.statuses = parsed.statuses.filter((s) => Date.parse(s.expiresAt || '') > nowMs);
   if (!parsed.auditLogs) parsed.auditLogs = [];
   if (!parsed.creatorApplications) parsed.creatorApplications = [];
 
@@ -323,6 +341,10 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   for (const v of parsed.videos) {
     if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
     if (typeof v.watermarkIncludeCreator !== 'boolean') v.watermarkIncludeCreator = true;
+    if (!v.videoFilter) v.videoFilter = 'none';
+    if (typeof v.isForKids !== 'boolean') v.isForKids = false;
+    if (typeof v.viralBoostActive !== 'boolean') v.viralBoostActive = false;
+    if (!Array.isArray(v.viralSeenViewerIds)) v.viralSeenViewerIds = [];
     if (v.externalSourceUrl === undefined) v.externalSourceUrl = null;
     if (v.externalPlatform === undefined) v.externalPlatform = null;
     if (v.externalEmbedUrl === undefined) v.externalEmbedUrl = null;

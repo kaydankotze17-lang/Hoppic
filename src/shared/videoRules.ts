@@ -372,3 +372,124 @@ export function parseExternalSocialVideo(rawUrl: string | null | undefined): Par
   };
 }
 
+// ============================================================================
+// VIDEO EDITOR FILTERS, SOUND LIBRARY & VIRAL MOMENTUM ENGINE
+// ============================================================================
+export interface VideoFilterPreset {
+  id: string;
+  label: string;
+  cssFilter: string;
+}
+
+export const VIDEO_FILTERS: VideoFilterPreset[] = [
+  { id: 'none', label: 'Original', cssFilter: 'none' },
+  { id: 'vivid_hd', label: 'Vivid HD', cssFilter: 'contrast(1.12) saturate(1.26) brightness(1.04)' },
+  { id: 'warm_2000s', label: '2000s DV', cssFilter: 'sepia(0.18) saturate(1.22) contrast(1.08) brightness(1.03)' },
+  { id: 'neon_night', label: 'Neon Night', cssFilter: 'contrast(1.22) saturate(1.38) hue-rotate(-8deg)' },
+  { id: 'crisp_bw', label: 'Mono Noir', cssFilter: 'grayscale(1) contrast(1.28)' },
+  { id: 'golden_hour', label: 'Golden Hour', cssFilter: 'sepia(0.28) saturate(1.32) brightness(1.06)' },
+  { id: 'cool_cinema', label: 'Cool Cinema', cssFilter: 'contrast(1.14) saturate(0.9) hue-rotate(8deg)' },
+];
+
+export function getVideoFilterCss(filterId: string | null | undefined): string {
+  const found = VIDEO_FILTERS.find((f) => f.id === filterId);
+  return found ? found.cssFilter : 'none';
+}
+
+export interface CuratedSoundPreset {
+  slug: string;
+  title: string;
+  artistLabel: string;
+  audioUrl: string;
+  category: string;
+}
+
+export const CURATED_SOUNDS: CuratedSoundPreset[] = [
+  {
+    slug: 'midnight-phonk-drift-hoppic-mix',
+    title: 'Midnight Phonk Drift · HopPic Mix',
+    artistLabel: 'HopPic Sound Vault',
+    audioUrl: 'https://cdn.pixabay.com/download/audio/2022/10/25/audio_946bc53160.mp3?filename=phonk-124455.mp3',
+    category: 'Trending',
+  },
+  {
+    slug: 'retro-2000s-breakbeat-edit',
+    title: 'Retro 2000s Breakbeat Edit',
+    artistLabel: 'HopPic Sound Vault',
+    audioUrl: 'https://cdn.pixabay.com/download/audio/2023/04/20/audio_5cf7d2f336.mp3?filename=upbeat-breakbeat-146782.mp3',
+    category: 'Edits',
+  },
+  {
+    slug: 'chill-lofi-study-loop',
+    title: 'Chill Lo-Fi Study Loop',
+    artistLabel: 'HopPic Sound Vault',
+    audioUrl: 'https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3?filename=lofi-study-112191.mp3',
+    category: 'Educational',
+  },
+  {
+    slug: 'arcade-comedy-boing-sfx',
+    title: 'Arcade Comedy Stinger',
+    artistLabel: 'HopPic Sound Vault',
+    audioUrl: 'https://cdn.pixabay.com/download/audio/2021/08/04/audio_bb630cc098.mp3?filename=cartoon-jump-6462.mp3',
+    category: 'Meme',
+  },
+  {
+    slug: 'anime-climax-synth-drop',
+    title: 'Anime Climax Synth Drop',
+    artistLabel: 'HopPic Sound Vault',
+    audioUrl: 'https://cdn.pixabay.com/download/audio/2023/02/28/audio_550d815fa5.mp3?filename=cyberpunk-action-140452.mp3',
+    category: 'Edits',
+  },
+];
+
+export function slugifySoundTitle(title: string): string {
+  const base = (title || 'original-sound')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return base || 'original-sound';
+}
+
+export function computeViralScore(
+  video: Pick<
+    VideoRecord,
+    'likesCount' | 'commentsCount' | 'repostsCount' | 'savesCount' | 'viewsCount' | 'isFeatured' | 'viralBoostActive' | 'createdAt'
+  >,
+  soundUsageCount = 1,
+  nowMs = Date.now(),
+): number {
+  const ageHours = Math.max(0.25, (nowMs - Date.parse(video.createdAt || '')) / (60 * 60 * 1000) || 1);
+  const engagement =
+    video.likesCount * 3.5 +
+    video.commentsCount * 5 +
+    video.repostsCount * 6 +
+    video.savesCount * 4.5 +
+    video.viewsCount * 0.25;
+  const soundMomentum = Math.min(8, Math.max(1, soundUsageCount)) * 4;
+  const featuredLift = video.isFeatured ? 40 : 0;
+  const spotlightLift = video.viralBoostActive ? 150 : 0;
+  const freshnessDecay = Math.pow(ageHours + 2, 0.75);
+  return Math.round(((engagement + soundMomentum + featuredLift + spotlightLift) / freshnessDecay) * 100) / 100;
+}
+
+export function shouldDeliverOneTimeViral(
+  video: Pick<VideoRecord, 'viralBoostActive' | 'viralSeenViewerIds'>,
+  viewerKey: string | null | undefined,
+): boolean {
+  if (!video.viralBoostActive) return false;
+  if (!viewerKey) return true;
+  const seen = video.viralSeenViewerIds || [];
+  return !seen.includes(viewerKey);
+}
+
+export function injectOneTimeViralVideos<
+  T extends Pick<VideoRecord, 'id' | 'viralBoostActive' | 'viralSeenViewerIds'>,
+>(feedVideos: T[], allEligiblePool: T[], viewerKey: string | null | undefined): T[] {
+  const oneTimeBoosted = allEligiblePool.filter((v) => shouldDeliverOneTimeViral(v, viewerKey));
+  if (oneTimeBoosted.length === 0) return feedVideos;
+  const boostedIds = new Set(oneTimeBoosted.map((v) => v.id));
+  const rest = feedVideos.filter((v) => !boostedIds.has(v.id));
+  return [...oneTimeBoosted, ...rest];
+}
+

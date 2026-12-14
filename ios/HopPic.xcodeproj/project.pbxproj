@@ -1,0 +1,127 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		A0010001 /* HopPicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HopPicApp.swift; sourceTree = "<group>"; };
+		A0010002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A0010003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A0020001 /* HopPic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HopPic.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0010001 /* HopPicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0010001 /* HopPicApp.swift */; };
+		B0010002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0010002 /* ContentView.swift */; };
+		G0010001 /* HopPic */ = {
+			isa = PBXGroup;
+			children = (
+				A0010001 /* HopPicApp.swift */,
+				A0010002 /* ContentView.swift */,
+				A0010003 /* Info.plist */,
+			);
+			path = HopPic;
+			sourceTree = "<group>";
+		};
+		G0010002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A0020001 /* HopPic.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		G0010000 = {
+			isa = PBXGroup;
+			children = (
+				G0010001 /* HopPic */,
+				G0010002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		P0010001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B0010001 /* HopPicApp.swift in Sources */,
+				B0010002 /* ContentView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		T0010001 /* HopPic */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0020001 /* Build configuration list for PBXNativeTarget "HopPic" */;
+			buildPhases = (
+				P0010001 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HopPic;
+			productName = HopPic;
+			productReference = A0020001 /* HopPic.app */;
+			productType = "com.apple.product-type.application";
+		};
+		R0010001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+			};
+			buildConfigurationList = C0010001 /* Build configuration list for PBXProject "HopPic" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+			);
+			mainGroup = G0010000;
+			productRefGroup = G0010002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				T0010001 /* HopPic */,
+			);
+		};
+		C0010002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C0020002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				INFOPLIST_FILE = HopPic/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hoppic.ios;
+				PRODUCT_NAME = HopPic;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C0010001 /* Build configuration list for PBXProject "HopPic" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0010002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0020001 /* Build configuration list for PBXNativeTarget "HopPic" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0020002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = R0010001 /* Project object */;
+}

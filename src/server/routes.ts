@@ -68,6 +68,10 @@ function createNodeWebAdapter(): WebApiPlatformAdapter {
       const zipPath = path.resolve(process.cwd(), 'public', 'downloads', 'hoppic-android-app.zip');
       return fs.existsSync(zipPath) ? fs.statSync(zipPath).size : null;
     },
+    getIosPackageSizeBytes: () => {
+      const zipPath = path.resolve(process.cwd(), 'public', 'downloads', 'hoppic-ios-app.zip');
+      return fs.existsSync(zipPath) ? fs.statSync(zipPath).size : null;
+    },
     getScrapeStatus: async () => externalScraper.getStatus(),
     runScrapeBatch: async (_db, maxNewVideos) => externalScraper.runBatch(maxNewVideos || 150),
   };

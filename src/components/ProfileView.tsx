@@ -1,20 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BookOpen,
+  Camera,
+  CheckCircle2,
+  Clock,
   Download,
   Flag,
+  Image as ImageIcon,
   KeyRound,
   LogOut,
   Moon,
   Palette,
   Play,
+  PlusCircle,
   Shield,
   ShieldAlert,
   Smartphone,
   Sun,
+  Trash2,
   Trees,
   Type as TypeIcon,
+  Upload,
   UserCheck,
+  Users,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import {
@@ -25,22 +35,29 @@ import {
   normalizeTextSizeId,
   normalizeThemeId,
 } from '../lib/themes';
-import { isStaffOrFounder } from '../shared/security';
+import { hasStaffConsoleAccess, TEAM_CATALOG } from '../shared/security';
 import type {
+  AgeVerificationSubmission,
   FontChoice,
   PrivateAccountDetails,
   PublicUserSummary,
   ReportTargetType,
   SessionRecord,
+  TeamApplicationRecord,
+  TeamId,
   TextSizeId,
   ThemeId,
+  UserActivityItem,
+  UserStatusStory,
   VideoRecord,
 } from '../shared/types';
+import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface ProfileViewProps {
   currentUser: PrivateAccountDetails | null;
   viewingUserId: string | null;
+  statuses?: UserStatusStory[];
   activeTheme: ThemeId;
   activeTextSize: TextSizeId;
   onToggleTheme: () => void;
@@ -48,6 +65,7 @@ interface ProfileViewProps {
   onResetToSelf: () => void;
   onRequireAuth: () => void;
   onUserUpdated: (user: PrivateAccountDetails | null) => void;
+  onStatusesChanged?: () => void;
   onOpenSafetyCentre: () => void;
   onOpenReportModal: (target: {
     targetType: ReportTargetType;
@@ -60,9 +78,51 @@ interface ProfileViewProps {
   onSelectVideo: (videoId: string) => void;
 }
 
+const STATUS_TONES = [
+  { id: '#18191c', label: 'Charcoal' },
+  { id: '#1d4ed8', label: 'Cobalt' },
+  { id: '#065f46', label: 'Forest' },
+  { id: '#7c2d12', label: 'Amber' },
+  { id: '#581c87', label: 'Plum' },
+];
+
+async function compressImageFileToDataUrl(file: File, maxDim = 960): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      if (file.size <= 1_400_000 && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(raw)) {
+        resolve(raw);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format. Use JPEG, PNG, or WebP.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(raw);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.84));
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   viewingUserId,
+  statuses = [],
   activeTheme,
   activeTextSize,
   onToggleTheme,
@@ -70,6 +130,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onResetToSelf,
   onRequireAuth,
   onUserUpdated,
+  onStatusesChanged,
   onOpenSafetyCentre,
   onOpenReportModal,
   onOpenAdminConsole,
@@ -84,7 +145,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [savedVideos, setSavedVideos] = useState<VideoRecord[]>([]);
   const [viewerFollows, setViewerFollows] = useState(false);
-  const [tab, setTab] = useState<'videos' | 'saved' | 'appearance' | 'security'>('videos');
+  const [tab, setTab] = useState<'videos' | 'saved' | 'activity' | 'appearance' | 'security'>('videos');
 
   // Appearance & Profile Form
   const [editDisplayName, setEditDisplayName] = useState('');
@@ -92,11 +153,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editBannerText, setEditBannerText] = useState('');
   const [editAvatarUrl, setEditAvatarUrl] = useState('');
   const [editBannerUrl, setEditBannerUrl] = useState('');
+  const [uploadingSlot, setUploadingSlot] = useState<'avatar' | 'banner' | null>(null);
   const [editTheme, setEditTheme] = useState<ThemeId>('charcoal');
   const [editFont, setEditFont] = useState<FontChoice>('system');
   const [editTextSize, setEditTextSize] = useState<TextSizeId>(activeTextSize);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [assetError, setAssetError] = useState<string | null>(null);
+
+  // Recent Activity
+  const [activities, setActivities] = useState<UserActivityItem[]>([]);
+  const [loadingActivity, setLoadingActivity] = useState(false);
+
+  // 24h Status Upload & Viewer
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [statusText, setStatusText] = useState('');
+  const [statusTone, setStatusTone] = useState(STATUS_TONES[0].id);
+  const [statusFile, setStatusFile] = useState<File | null>(null);
+  const [statusUploading, setStatusUploading] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [viewingStatusIdx, setViewingStatusIdx] = useState<number | null>(null);
 
   // Security, 2FA & Safety Lists
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
@@ -106,6 +181,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [totpCodeInput, setTotpCodeInput] = useState('');
   const [securityMsg, setSecurityMsg] = useState<string | null>(null);
   const [securityErr, setSecurityErr] = useState<string | null>(null);
+
+  // 18+ Human-Only Verification (Selfie + ID)
+  const [ageSub, setAgeSub] = useState<AgeVerificationSubmission | null>(null);
+  const [selfieDataUrl, setSelfieDataUrl] = useState('');
+  const [idDocDataUrl, setIdDocDataUrl] = useState('');
+  const [confirmedHumanOnly, setConfirmedHumanOnly] = useState(false);
+  const [ageSubmitting, setAgeSubmitting] = useState(false);
+  const [selfieCamOpen, setSelfieCamOpen] = useState(false);
+  const selfieVideoRef = useRef<HTMLVideoElement | null>(null);
+  const selfieStreamRef = useRef<MediaStream | null>(null);
+
+  // 10-Question Team Applications
+  const [selectedTeamId, setSelectedTeamId] = useState<TeamId>('moderation');
+  const [teamAnswers, setTeamAnswers] = useState<string[]>(Array(10).fill(''));
+  const [myTeamApps, setMyTeamApps] = useState<TeamApplicationRecord[]>([]);
+  const [teamSubmitting, setTeamSubmitting] = useState(false);
 
   async function loadProfile() {
     if (!targetId) return;
@@ -143,8 +234,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   }
 
+  async function loadActivity() {
+    if (!isOwnProfile) return;
+    setLoadingActivity(true);
+    try {
+      const r = await apiRequest<{ activities: UserActivityItem[] }>('/api/activity/mine');
+      setActivities(Array.isArray(r.activities) ? r.activities : []);
+    } catch {
+      setActivities([]);
+    } finally {
+      setLoadingActivity(false);
+    }
+  }
+
+  async function loadVerificationAndTeamApps() {
+    if (!isOwnProfile) return;
+    try {
+      const [ageRes, teamRes] = await Promise.all([
+        apiRequest<{ submission: AgeVerificationSubmission | null }>('/api/age-verification/mine'),
+        apiRequest<{ applications: TeamApplicationRecord[] }>('/api/teams/applications/mine'),
+      ]);
+      setAgeSub(ageRes.submission);
+      setMyTeamApps(Array.isArray(teamRes.applications) ? teamRes.applications : []);
+    } catch {
+      // ignore
+    }
+  }
+
+  function stopSelfieCam() {
+    if (selfieStreamRef.current) {
+      selfieStreamRef.current.getTracks().forEach((t) => t.stop());
+      selfieStreamRef.current = null;
+    }
+    setSelfieCamOpen(false);
+  }
+
   useEffect(() => {
-    loadProfile();
+    void loadProfile();
   }, [targetId, currentUser?.id]);
 
   useEffect(() => {
@@ -153,8 +279,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         .then((r) => setSessions(r.sessions))
         .catch(() => {});
       void loadSafetyLists();
+      void loadVerificationAndTeamApps();
+    } else if (isOwnProfile && tab === 'activity') {
+      void loadActivity();
+    }
+    if (tab !== 'security') {
+      stopSelfieCam();
     }
   }, [isOwnProfile, tab]);
+
+  useEffect(() => {
+    return () => stopSelfieCam();
+  }, []);
+
+  const profileStatuses = useMemo(
+    () => (profile ? statuses.filter((s) => s.userId === profile.id) : []),
+    [statuses, profile?.id],
+  );
 
   if (!targetId) {
     return (
@@ -197,7 +338,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--hp-text)] hover:underline"
             >
               <Smartphone className="h-3.5 w-3.5" />
-              Get Android App
+              Get Android &amp; iOS App
             </button>
             <button
               type="button"
@@ -218,7 +359,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
 
-        {/* Custom Text Size Picker for all visitors */}
         <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <TypeIcon className="h-4 w-4 text-[var(--hp-muted)]" />
@@ -259,6 +399,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     });
     setViewerFollows(res.following);
     await loadProfile();
+  }
+
+  async function handleUploadProfileAsset(slot: 'avatar' | 'banner', file: File | null) {
+    if (!file) return;
+    setUploadingSlot(slot);
+    setAssetError(null);
+    setSavedMsg(null);
+    try {
+      const form = new FormData();
+      form.append('slot', slot);
+      form.append('assetFile', file);
+      const res = await apiRequest<{ url: string; animated: boolean; user: PrivateAccountDetails }>(
+        '/api/profile/assets/upload',
+        { method: 'POST', body: form },
+      );
+      if (slot === 'avatar') setEditAvatarUrl(res.url);
+      else setEditBannerUrl(res.url);
+      onUserUpdated(res.user);
+      setSavedMsg(`${slot === 'avatar' ? 'Profile photo' : 'Banner'}${res.animated ? ' (Animated)' : ''} updated.`);
+      await loadProfile();
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : 'Unable to upload asset.');
+    } finally {
+      setUploadingSlot(null);
+    }
   }
 
   async function handleSaveAppearance(e: React.FormEvent) {
@@ -312,6 +477,150 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditTextSize('default');
     setEditBannerText('');
     setSavedMsg('Restored Charcoal default theme and standard text size.');
+  }
+
+  async function handlePostStatus(e: React.FormEvent) {
+    e.preventDefault();
+    setStatusError(null);
+    if (!statusText.trim() && !statusFile) {
+      setStatusError('Add status text or choose an image, GIF, or short video.');
+      return;
+    }
+    setStatusUploading(true);
+    try {
+      if (statusFile) {
+        const form = new FormData();
+        form.append('statusFile', statusFile);
+        form.append('text', statusText.trim());
+        form.append('backgroundTone', statusTone);
+        await apiRequest('/api/statuses', { method: 'POST', body: form });
+      } else {
+        await apiRequest('/api/statuses', {
+          method: 'POST',
+          body: JSON.stringify({ text: statusText.trim(), backgroundTone: statusTone }),
+        });
+      }
+      setStatusText('');
+      setStatusFile(null);
+      setStatusModalOpen(false);
+      onStatusesChanged?.();
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not publish status.');
+    } finally {
+      setStatusUploading(false);
+    }
+  }
+
+  async function handleDeleteStatus(statusId: string) {
+    await apiRequest(`/api/statuses/${statusId}`, { method: 'DELETE' });
+    setViewingStatusIdx(null);
+    onStatusesChanged?.();
+  }
+
+  async function startSelfieCamera() {
+    setSecurityErr(null);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setSecurityErr('Camera not available in this browser — use the Upload Selfie button instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      selfieStreamRef.current = stream;
+      setSelfieCamOpen(true);
+      window.setTimeout(() => {
+        if (selfieVideoRef.current) {
+          selfieVideoRef.current.srcObject = stream;
+          selfieVideoRef.current.play().catch(() => {});
+        }
+      }, 30);
+    } catch (err) {
+      setSecurityErr(err instanceof Error ? err.message : 'Unable to open camera.');
+    }
+  }
+
+  function captureSelfieSnapshot() {
+    if (!selfieVideoRef.current) return;
+    const vid = selfieVideoRef.current;
+    const w = vid.videoWidth || 640;
+    const h = vid.videoHeight || 480;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(vid, 0, 0, w, h);
+      setSelfieDataUrl(canvas.toDataURL('image/jpeg', 0.85));
+    }
+    stopSelfieCam();
+  }
+
+  async function handleAgeVerificationSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSecurityErr(null);
+    setSecurityMsg(null);
+    if (!selfieDataUrl || !idDocDataUrl) {
+      setSecurityErr('Both a live/uploaded selfie and a photo of your ID are required.');
+      return;
+    }
+    if (!confirmedHumanOnly) {
+      setSecurityErr('Please confirm the human-only privacy acknowledgement checkbox.');
+      return;
+    }
+    setAgeSubmitting(true);
+    try {
+      const res = await apiRequest<{ submission: AgeVerificationSubmission; message: string }>(
+        '/api/age-verification',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            selfieDataUrl,
+            idDocumentDataUrl: idDocDataUrl,
+            confirmedHumanOnly: true,
+          }),
+        },
+      );
+      setAgeSub(res.submission);
+      setSelfieDataUrl('');
+      setIdDocDataUrl('');
+      setSecurityMsg(res.message);
+    } catch (err) {
+      setSecurityErr(err instanceof Error ? err.message : 'Could not submit verification.');
+    } finally {
+      setAgeSubmitting(false);
+    }
+  }
+
+  async function handleTeamApplySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSecurityErr(null);
+    setSecurityMsg(null);
+    const def = TEAM_CATALOG[selectedTeamId];
+    for (let i = 0; i < 10; i += 1) {
+      if ((teamAnswers[i] || '').trim().length < 4) {
+        setSecurityErr(`Please complete Question ${i + 1} (at least 4 characters).`);
+        return;
+      }
+    }
+    setTeamSubmitting(true);
+    try {
+      const res = await apiRequest<{ application: TeamApplicationRecord; message: string }>(
+        '/api/teams/apply',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            teamId: selectedTeamId,
+            answers: def.questions.map((q, idx) => ({ question: q, answer: teamAnswers[idx].trim() })),
+          }),
+        },
+      );
+      setMyTeamApps((prev) => [res.application, ...prev]);
+      setTeamAnswers(Array(10).fill(''));
+      setSecurityMsg(res.message);
+    } catch (err) {
+      setSecurityErr(err instanceof Error ? err.message : 'Unable to submit team application.');
+    } finally {
+      setTeamSubmitting(false);
+    }
   }
 
   async function handleTogglePref(
@@ -381,6 +690,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const initials = profile
     ? (profile.displayName || profile.username).trim().slice(0, 2).toUpperCase()
     : 'HP';
+  const activeTeamMeta = TEAM_CATALOG[selectedTeamId];
+  const activeViewedStatus = viewingStatusIdx !== null ? profileStatuses[viewingStatusIdx] || null : null;
 
   return (
     <div className="mx-auto max-w-4xl px-4 pt-4 pb-24 lg:px-8 lg:py-8">
@@ -396,7 +707,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {profile && (
         <>
-          {/* Clean Profile Card (no broken image paths) */}
           <div className="overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
             <div className="relative h-28 sm:h-36 w-full bg-[var(--hp-surface-2)] border-b border-[var(--hp-border)]">
               {profile.bannerUrl ? (
@@ -408,7 +718,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
               ) : null}
               {profile.bannerText && (
-                <div className="absolute inset-x-5 bottom-4 text-base sm:text-xl font-bold tracking-tight text-[var(--hp-text)]">
+                <div className="absolute inset-x-5 bottom-4 text-base sm:text-xl font-bold tracking-tight text-[var(--hp-text)] drop-shadow">
                   {profile.bannerText}
                 </div>
               )}
@@ -417,18 +727,37 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="px-5 pb-6">
               <div className="-mt-9 relative flex flex-wrap items-end justify-between gap-4">
                 <div className="flex items-end gap-3.5">
-                  {profile.avatarUrl ? (
-                    <img
-                      src={profile.avatarUrl}
-                      alt={profile.displayName}
-                      referrerPolicy="no-referrer"
-                      className="h-18 w-18 rounded-full border-2 border-[var(--hp-surface)] object-cover bg-[var(--hp-bg)]"
-                    />
-                  ) : (
-                    <div className="flex h-18 w-18 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-bg)] text-lg font-bold text-[var(--hp-text)]">
-                      {initials}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    disabled={profileStatuses.length === 0}
+                    onClick={() => {
+                      if (profileStatuses.length > 0) setViewingStatusIdx(0);
+                    }}
+                    title={profileStatuses.length > 0 ? 'View 24h Status' : undefined}
+                    className={`relative rounded-full ${
+                      profileStatuses.length > 0
+                        ? 'cursor-pointer ring-2 ring-[var(--hp-brand)] ring-offset-2 ring-offset-[var(--hp-surface)]'
+                        : 'cursor-default'
+                    }`}
+                  >
+                    {profile.avatarUrl ? (
+                      <img
+                        src={profile.avatarUrl}
+                        alt={profile.displayName}
+                        referrerPolicy="no-referrer"
+                        className="h-18 w-18 rounded-full border-2 border-[var(--hp-surface)] object-cover bg-[var(--hp-bg)]"
+                      />
+                    ) : (
+                      <div className="flex h-18 w-18 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-bg)] text-lg font-bold text-[var(--hp-text)]">
+                        {initials}
+                      </div>
+                    )}
+                    {profileStatuses.length > 0 && (
+                      <span className="absolute -bottom-1 right-0 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                        {profileStatuses.length}
+                      </span>
+                    )}
+                  </button>
                   <div className="pt-9 sm:pt-0">
                     <h1 className="text-lg font-bold">{profile.displayName}</h1>
                     <p className="text-xs text-[var(--hp-muted)]">
@@ -459,13 +788,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                 </div>
 
-                {/* Action buttons — includes explicit Report Profile on viewed profiles + Safety Centre on own profile */}
                 <div className="flex flex-wrap items-center gap-2">
                   {!isOwnProfile ? (
                     <>
                       <button
                         type="button"
-                        onClick={handleFollowToggle}
+                        onClick={() => void handleFollowToggle()}
                         className={`min-h-[40px] rounded-lg px-4 text-sm font-semibold ${
                           viewerFollows
                             ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
@@ -496,6 +824,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <>
                       <button
                         type="button"
+                        onClick={() => {
+                          setStatusError(null);
+                          setStatusModalOpen(true);
+                        }}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <PlusCircle className="h-3.5 w-3.5" />
+                        Post 24h Status
+                      </button>
+                      <button
+                        type="button"
                         onClick={onToggleTheme}
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
                       >
@@ -518,14 +857,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <ShieldAlert className="h-3.5 w-3.5" />
                         Safety &amp; Report
                       </button>
-                      {currentUser && isStaffOrFounder(currentUser.role) && (
+                      {currentUser && hasStaffConsoleAccess(currentUser.role, currentUser.teams) && (
                         <button
                           type="button"
                           onClick={onOpenAdminConsole}
                           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)]"
                         >
                           <Shield className="h-3.5 w-3.5" />
-                          Console
+                          Staff Dashboard
                         </button>
                       )}
                       <button
@@ -534,7 +873,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
                       >
                         <Smartphone className="h-3.5 w-3.5" />
-                        Get HopPic App
+                        App
                       </button>
                       <button
                         type="button"
@@ -568,8 +907,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
                 {isOwnProfile && currentUser && (
                   <div className="text-xs text-[var(--hp-muted)] self-center">
-                    Role: <span className="text-[var(--hp-text)] font-medium">{formatRoleLabel(currentUser.role)}</span> · Creator:{' '}
-                    <span className="text-[var(--hp-text)] font-medium capitalize">{currentUser.creatorStatus}</span>
+                    Role: <span className="text-[var(--hp-text)] font-medium">{formatRoleLabel(currentUser.role)}</span> · Tier:{' '}
+                    <span className="text-[var(--hp-text)] font-medium">
+                      {currentUser.ageCategory === 'adult' ? '18+ Verified' : 'Teen Safety'}
+                    </span>
                   </div>
                 )}
               </div>
@@ -600,6 +941,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab('activity')}
+                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
+                    tab === 'activity' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
+                  }`}
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  Activity
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTab('appearance')}
                   className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3.5 text-xs font-semibold ${
                     tab === 'appearance' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
@@ -614,7 +965,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     tab === 'security' ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'
                   }`}
                 >
-                  Security &amp; Privacy
+                  Security, 18+ &amp; Teams
                 </button>
               </>
             )}
@@ -675,7 +1026,50 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           )}
 
-          {/* EDIT PROFILE & APPEARANCE */}
+          {/* RECENT ACTIVITY TAB */}
+          {tab === 'activity' && isOwnProfile && (
+            <div className="mt-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <Clock className="h-4 w-4 text-[var(--hp-muted)]" />
+                  Recent Account Activity
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void loadActivity()}
+                  className="text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                >
+                  Refresh
+                </button>
+              </div>
+              {loadingActivity ? (
+                <div className="py-8 text-center text-xs text-[var(--hp-muted)]">Loading your recent activity...</div>
+              ) : activities.length === 0 ? (
+                <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-6 text-center text-sm text-[var(--hp-muted)]">
+                  No recent activity recorded yet. Comments, likes, uploads, statuses, and reports appear here.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {activities.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--hp-text)]">{item.title}</div>
+                        <div className="mt-0.5 text-[var(--hp-muted)]">{item.detail}</div>
+                      </div>
+                      <span className="shrink-0 font-mono-nums text-[11px] text-[var(--hp-muted)]">
+                        {new Date(item.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* EDIT PROFILE & ANIMATED PFP / BANNER APPEARANCE */}
           {tab === 'appearance' && isOwnProfile && (
             <form
               onSubmit={handleSaveAppearance}
@@ -685,15 +1079,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div>
                   <h2 className="flex items-center gap-2 text-base font-semibold">
                     <Palette className="h-4 w-4" />
-                    Profile &amp; Theme Settings
+                    Profile, Animated Assets &amp; Theme Settings
                   </h2>
                   <p className="text-xs text-[var(--hp-muted)]">
-                    Switch between Charcoal, White, and optional Forest themes, or update replaceable profile assets.
+                    Upload static or animated GIF/WebP avatars &amp; banners, or adjust theme and text size.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={handleRestoreDefaults}
+                  onClick={() => void handleRestoreDefaults()}
                   className="min-h-[36px] rounded-lg border border-[var(--hp-border)] px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                 >
                   Reset Default
@@ -748,30 +1142,63 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="profile-avatar-url" className="block text-xs font-medium text-[var(--hp-muted)]">
-                    Avatar Image URL
-                  </label>
+                <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="profile-avatar-url" className="text-xs font-medium text-[var(--hp-muted)]">
+                      Avatar (Static or Animated GIF/WebP)
+                    </label>
+                    <label
+                      htmlFor="avatar-file-upload"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--hp-surface-2)]"
+                    >
+                      <Upload className="h-3 w-3" />
+                      {uploadingSlot === 'avatar' ? 'Uploading...' : 'Upload File'}
+                    </label>
+                    <input
+                      id="avatar-file-upload"
+                      type="file"
+                      accept="image/gif,image/webp,image/png,image/jpeg,.gif,.webp,.png,.jpg,.jpeg"
+                      onChange={(e) => void handleUploadProfileAsset('avatar', e.target.files?.[0] || null)}
+                      className="sr-only"
+                    />
+                  </div>
                   <input
                     id="profile-avatar-url"
                     type="url"
                     value={editAvatarUrl}
                     onChange={(e) => setEditAvatarUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+                    placeholder="https://... or upload GIF/WebP/PNG"
+                    className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
                   />
                 </div>
-                <div>
-                  <label htmlFor="profile-banner-url" className="block text-xs font-medium text-[var(--hp-muted)]">
-                    Banner Image URL
-                  </label>
+
+                <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="profile-banner-url" className="text-xs font-medium text-[var(--hp-muted)]">
+                      Banner (Static or Animated GIF/WebP)
+                    </label>
+                    <label
+                      htmlFor="banner-file-upload"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--hp-surface-2)]"
+                    >
+                      <Upload className="h-3 w-3" />
+                      {uploadingSlot === 'banner' ? 'Uploading...' : 'Upload File'}
+                    </label>
+                    <input
+                      id="banner-file-upload"
+                      type="file"
+                      accept="image/gif,image/webp,image/png,image/jpeg,.gif,.webp,.png,.jpg,.jpeg"
+                      onChange={(e) => void handleUploadProfileAsset('banner', e.target.files?.[0] || null)}
+                      className="sr-only"
+                    />
+                  </div>
                   <input
                     id="profile-banner-url"
                     type="url"
                     value={editBannerUrl}
                     onChange={(e) => setEditBannerUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+                    placeholder="https://... or upload animated GIF/WebP banner"
+                    className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
                   />
                 </div>
               </div>
@@ -873,10 +1300,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </form>
           )}
 
-          {/* SECURITY, 2FA, SESSIONS & ACCOUNT LIFECYCLE */}
+          {/* SECURITY, 18+ HUMAN VERIFICATION, 10-QUESTION TEAM APPLICATIONS & ACCOUNT LIFECYCLE */}
           {tab === 'security' && isOwnProfile && currentUser && (
             <div className="mt-5 space-y-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6">
-              <h2 className="text-base font-semibold">Security, Accessibility &amp; Privacy</h2>
+              <h2 className="text-base font-semibold">Security, 18+ Verification &amp; Staff Team Applications</h2>
 
               {securityMsg && (
                 <div className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] p-3 text-sm">
@@ -896,6 +1323,246 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               )}
 
+              {/* HUMAN-ONLY 18+ AGE VERIFICATION (SELFIE + ID) */}
+              <div className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-bold">
+                      <Shield className="h-4 w-4 text-[var(--hp-brand)]" />
+                      18+ Adult Verification (Human-Only Review)
+                    </div>
+                    <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                      Current tier:{' '}
+                      <strong className="text-[var(--hp-text)]">
+                        {currentUser.ageCategory === 'adult' ? 'Verified 18+ Adult' : 'Standard / Teen Safety Tier'}
+                      </strong>
+                    </p>
+                  </div>
+                  {ageSub && (
+                    <span className="rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 py-1 text-xs font-semibold uppercase">
+                      {ageSub.status}
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-xs text-[var(--hp-muted)] leading-relaxed">
+                  <strong className="text-[var(--hp-text)]">Zero AI · Zero Data Selling:</strong> Your selfie and ID photo are reviewed strictly by a real human on HopPic Trust &amp; Safety. No AI model touches your face, we never sell or share your identity images, and both files are permanently purged as soon as a decision is recorded.
+                </div>
+
+                {currentUser.ageCategory === 'adult' ? (
+                  <div className="flex items-center gap-2 text-xs text-[var(--hp-text)]">
+                    <CheckCircle2 className="h-4 w-4 text-[var(--hp-brand)]" />
+                    <span>Your 18+ adult status is verified and your verification images have been purged.</span>
+                  </div>
+                ) : ageSub?.status === 'pending' ? (
+                  <div className="text-xs text-[var(--hp-muted)]">
+                    Your Selfie + ID submission from{' '}
+                    <strong className="text-[var(--hp-text)]">{new Date(ageSub.createdAt).toLocaleString()}</strong> is awaiting human Trust &amp; Safety review.
+                  </div>
+                ) : (
+                  <form onSubmit={handleAgeVerificationSubmit} className="space-y-3">
+                    {ageSub?.status === 'declined' && ageSub.reviewNote && (
+                      <div className="text-xs text-[var(--hp-warn-text)]">
+                        Previous note: {ageSub.reviewNote}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3">
+                        <div className="text-xs font-semibold">1. Live or Uploaded Selfie</div>
+                        {selfieCamOpen ? (
+                          <div className="space-y-2">
+                            <video
+                              ref={selfieVideoRef}
+                              muted
+                              playsInline
+                              autoPlay
+                              className="h-36 w-full rounded bg-black object-cover"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={captureSelfieSnapshot}
+                                className="flex-1 min-h-[36px] rounded bg-[var(--hp-accent)] px-3 text-xs font-semibold text-[var(--hp-accent-text)]"
+                              >
+                                Capture Selfie
+                              </button>
+                              <button
+                                type="button"
+                                onClick={stopSelfieCam}
+                                className="min-h-[36px] rounded border border-[var(--hp-border)] px-3 text-xs"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void startSelfieCamera()}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-semibold"
+                            >
+                              <Camera className="h-3.5 w-3.5" />
+                              Take Selfie
+                            </button>
+                            <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs">
+                              <ImageIcon className="h-3.5 w-3.5" />
+                              Upload Selfie
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="sr-only"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) setSelfieDataUrl(await compressImageFileToDataUrl(f));
+                                }}
+                              />
+                            </label>
+                          </div>
+                        )}
+                        {selfieDataUrl && (
+                          <div className="text-[11px] font-medium text-[var(--hp-brand)]">✓ Selfie attached</div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3">
+                        <div className="text-xs font-semibold">2. Government Photo ID</div>
+                        <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-semibold">
+                          <Upload className="h-3.5 w-3.5" />
+                          Choose ID Photo
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              if (f) setIdDocDataUrl(await compressImageFileToDataUrl(f));
+                            }}
+                          />
+                        </label>
+                        {idDocDataUrl && (
+                          <div className="text-[11px] font-medium text-[var(--hp-brand)]">✓ ID image attached</div>
+                        )}
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 text-xs text-[var(--hp-muted)]">
+                      <input
+                        type="checkbox"
+                        checked={confirmedHumanOnly}
+                        onChange={(e) => setConfirmedHumanOnly(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-[var(--hp-accent)]"
+                      />
+                      <span>
+                        I confirm this is my real face selfie and photo ID for private human-only Trust &amp; Safety review (no AI, never sold, deleted after decision).
+                      </span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={ageSubmitting}
+                      className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
+                    >
+                      {ageSubmitting ? 'Submitting Securely...' : 'Submit for Human 18+ Review'}
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* 10-QUESTION TEAM APPLICATIONS */}
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-4">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    <Users className="h-4 w-4 text-[var(--hp-brand)]" />
+                    Apply for a HopPic Staff Team (10 Questions)
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Each team unlocks real enforced permissions inside the dedicated Staff Dashboard once approved.
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="team-select" className="block text-xs font-medium text-[var(--hp-muted)]">
+                    Select Team
+                  </label>
+                  <div className="mt-1">
+                    <CustomSelect
+                      id="team-select"
+                      ariaLabel="Select HopPic Team"
+                      value={selectedTeamId}
+                      onChange={(val) => {
+                        setSelectedTeamId(val as TeamId);
+                        setTeamAnswers(Array(10).fill(''));
+                      }}
+                      options={Object.values(TEAM_CATALOG).map((t) => ({
+                        value: t.id,
+                        label: t.name,
+                      }))}
+                    />
+                  </div>
+                  <div className="mt-2 rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs text-[var(--hp-muted)]">
+                    <strong className="text-[var(--hp-text)]">Permissions granted:</strong>{' '}
+                    {activeTeamMeta.permissionsSummary}
+                  </div>
+                </div>
+
+                <form onSubmit={handleTeamApplySubmit} className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {activeTeamMeta.questions.map((question, idx) => (
+                      <div key={`${selectedTeamId}-q-${idx}`}>
+                        <label
+                          htmlFor={`team-q-${idx}`}
+                          className="block text-[11px] font-medium text-[var(--hp-muted)] leading-snug"
+                        >
+                          <span className="font-mono-nums font-bold text-[var(--hp-text)]">{idx + 1}.</span> {question}
+                        </label>
+                        <textarea
+                          id={`team-q-${idx}`}
+                          required
+                          rows={2}
+                          value={teamAnswers[idx] || ''}
+                          onChange={(e) => {
+                            const next = [...teamAnswers];
+                            next[idx] = e.target.value;
+                            setTeamAnswers(next);
+                          }}
+                          placeholder="Your answer..."
+                          className="mt-1 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-2.5 text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={teamSubmitting}
+                    className="min-h-[42px] rounded-lg bg-[var(--hp-accent)] px-5 text-xs font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
+                  >
+                    {teamSubmitting ? 'Submitting Application...' : `Submit 10-Question Application for ${activeTeamMeta.name}`}
+                  </button>
+                </form>
+
+                {myTeamApps.length > 0 && (
+                  <div className="border-t border-[var(--hp-border)] pt-3 space-y-2">
+                    <div className="text-xs font-semibold">Your Team Applications</div>
+                    {myTeamApps.map((app) => (
+                      <div
+                        key={app.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <strong>{TEAM_CATALOG[app.teamId]?.name || app.teamId}</strong> ·{' '}
+                          <span className="text-[var(--hp-muted)]">{new Date(app.createdAt).toLocaleDateString()}</span>
+                          {app.reviewNote && <div className="text-[11px] text-[var(--hp-muted)]">{app.reviewNote}</div>}
+                        </div>
+                        <span className="rounded border border-[var(--hp-border)] px-2 py-0.5 text-[11px] font-semibold uppercase">
+                          {app.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -913,7 +1580,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {!currentUser.twoFactorEnabled && !totpSecret && (
                     <button
                       type="button"
-                      onClick={handleSetup2fa}
+                      onClick={() => void handleSetup2fa()}
                       className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
                     >
                       Enable 2FA
@@ -951,25 +1618,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <ToggleSwitch
                   checked={currentUser.dataSaverMode}
-                  onChange={(val) => handleTogglePref('dataSaverMode', val)}
+                  onChange={(val) => void handleTogglePref('dataSaverMode', val)}
                   label="Data-Saver Mode"
                   description="Reduces background video preloading"
                 />
                 <ToggleSwitch
                   checked={currentUser.reducedMotion}
-                  onChange={(val) => handleTogglePref('reducedMotion', val)}
+                  onChange={(val) => void handleTogglePref('reducedMotion', val)}
                   label="Reduced Motion"
                   description="Minimizes transitions and animations"
                 />
                 <ToggleSwitch
                   checked={currentUser.showInboxActivitySummary}
-                  onChange={(val) => handleTogglePref('showInboxActivitySummary', val)}
+                  onChange={(val) => void handleTogglePref('showInboxActivitySummary', val)}
                   label="Inbox Activity Summary"
                   description="Shows active thread summary in Inbox"
                 />
                 <ToggleSwitch
                   checked={currentUser.readReceiptsEnabled}
-                  onChange={(val) => handleTogglePref('readReceiptsEnabled', val)}
+                  onChange={(val) => void handleTogglePref('readReceiptsEnabled', val)}
                   label="Message Read Receipts"
                   description="Let contacts see when messages are read"
                 />
@@ -992,38 +1659,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </span>
               </button>
 
-              {/* Text Size Quick Control in Settings */}
-              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                <div className="text-sm font-semibold">Text Size</div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {Object.values(HOPPIC_TEXT_SIZES).map((ts) => (
-                    <button
-                      key={ts.id}
-                      type="button"
-                      onClick={() => {
-                        setEditTextSize(ts.id);
-                        onTextSizeChange(ts.id);
-                      }}
-                      className={`rounded-lg border px-3 py-2 text-left text-xs font-medium ${
-                        activeTextSize === ts.id
-                          ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)] font-semibold'
-                          : 'border-[var(--hp-border)] bg-[var(--hp-surface)]'
-                      }`}
-                    >
-                      {ts.name} ({ts.rootPx}px)
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Blocked & Muted Accounts Manager */}
               <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-3">
                 <div className="text-sm font-semibold">
                   Blocked &amp; Muted Accounts ({blockedUsers.length + mutedUsers.length})
                 </div>
                 {blockedUsers.length === 0 && mutedUsers.length === 0 ? (
                   <p className="text-xs text-[var(--hp-muted)]">
-                    No blocked or muted accounts. You can mute or block someone anytime when reporting.
+                    No blocked or muted accounts.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1071,7 +1713,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={handleLogout}
+                      onClick={() => void handleLogout()}
                       className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                     >
                       <LogOut className="h-3.5 w-3.5" />
@@ -1079,7 +1721,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={handleLogoutAll}
+                      onClick={() => void handleLogoutAll()}
                       style={{ borderColor: 'var(--hp-danger-border)', color: 'var(--hp-danger-text)' }}
                       className="min-h-[36px] rounded-lg border px-3 text-xs"
                     >
@@ -1102,7 +1744,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hp-border)] pt-4">
                 <button
                   type="button"
-                  onClick={handleExportData}
+                  onClick={() => void handleExportData()}
                   className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[var(--hp-border)] px-4 text-xs font-semibold"
                 >
                   <Download className="h-4 w-4" />
@@ -1157,14 +1799,175 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
               </div>
-              <p className="text-[11px] text-[var(--hp-muted)] leading-relaxed">
-                Scheduling deletion immediately hides your profile and videos publicly, signs out active devices, queues
-                all uploaded videos and profile media for permanent removal, and displays past conversation
-                messages as &ldquo;Deleted account&rdquo;. You can sign back in within 14 days to recover.
-              </p>
             </div>
           )}
         </>
+      )}
+
+      {/* POST 24H STATUS MODAL */}
+      {statusModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Post 24h status"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
+          <form
+            onSubmit={handlePostStatus}
+            className="w-full max-w-md space-y-4 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold">Post 24-Hour Status</h2>
+              <button
+                type="button"
+                onClick={() => setStatusModalOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--hp-border)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {statusError && (
+              <div
+                style={{
+                  backgroundColor: 'var(--hp-danger-bg)',
+                  borderColor: 'var(--hp-danger-border)',
+                  color: 'var(--hp-danger-text)',
+                }}
+                className="rounded-lg border px-3 py-2 text-xs"
+              >
+                {statusError}
+              </div>
+            )}
+            <textarea
+              rows={3}
+              maxLength={220}
+              value={statusText}
+              onChange={(e) => setStatusText(e.target.value)}
+              placeholder="Share what you're filming or thinking today..."
+              className="w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-sm"
+            />
+            <div>
+              <div className="text-xs font-medium text-[var(--hp-muted)]">Backdrop Tone</div>
+              <div className="mt-1.5 flex gap-2">
+                {STATUS_TONES.map((tone) => (
+                  <button
+                    key={tone.id}
+                    type="button"
+                    onClick={() => setStatusTone(tone.id)}
+                    aria-label={tone.label}
+                    style={{ backgroundColor: tone.id }}
+                    className={`h-8 w-8 rounded-full border-2 ${
+                      statusTone === tone.id ? 'border-white scale-110' : 'border-transparent'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-medium">
+                <Upload className="h-3.5 w-3.5" />
+                {statusFile ? statusFile.name : 'Optional Photo, GIF, or Short MP4/WebM'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm"
+                  onChange={(e) => setStatusFile(e.target.files?.[0] || null)}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={statusUploading}
+              className="w-full min-h-[44px] rounded-lg bg-[var(--hp-accent)] text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
+            >
+              {statusUploading ? 'Publishing Status...' : 'Publish 24h Status'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* VIEW STATUS LIGHTBOX MODAL */}
+      {activeViewedStatus && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Status story"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+        >
+          <div className="relative flex w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-white/15 bg-black">
+            <div className="flex items-center justify-between bg-black/70 px-4 py-3 text-white">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold">{activeViewedStatus.displayName}</div>
+                <div className="text-[11px] text-white/70">@{activeViewedStatus.username} · 24h Status</div>
+              </div>
+              <div className="flex items-center gap-2">
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteStatus(activeViewedStatus.id)}
+                    aria-label="Delete status"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-red-300 hover:bg-white/20"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingStatusIdx(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{ backgroundColor: activeViewedStatus.backgroundTone || '#18191c' }}
+              className="relative flex aspect-[9/16] w-full items-center justify-center"
+            >
+              {activeViewedStatus.mediaKind === 'video' && activeViewedStatus.mediaUrl ? (
+                <video src={activeViewedStatus.mediaUrl} controls autoPlay playsInline className="h-full w-full object-cover" />
+              ) : activeViewedStatus.mediaKind === 'image' && activeViewedStatus.mediaUrl ? (
+                <img
+                  src={activeViewedStatus.mediaUrl}
+                  alt={activeViewedStatus.text || 'Status'}
+                  className="h-full w-full object-cover"
+                />
+              ) : null}
+              {activeViewedStatus.text && (
+                <div className="absolute inset-x-5 bottom-10 rounded-xl bg-black/60 px-4 py-3 text-center text-sm font-semibold text-white">
+                  {activeViewedStatus.text}
+                </div>
+              )}
+            </div>
+
+            {profileStatuses.length > 1 && (
+              <div className="flex items-center justify-between bg-black/80 px-4 py-2 text-xs text-white/80">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setViewingStatusIdx((idx) =>
+                      idx === null ? 0 : (idx - 1 + profileStatuses.length) % profileStatuses.length,
+                    )
+                  }
+                >
+                  Prev
+                </button>
+                <span className="font-mono-nums">
+                  {(viewingStatusIdx || 0) + 1} / {profileStatuses.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setViewingStatusIdx((idx) => (idx === null ? 0 : (idx + 1) % profileStatuses.length))
+                  }
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

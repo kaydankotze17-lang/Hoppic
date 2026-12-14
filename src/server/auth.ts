@@ -12,14 +12,17 @@ import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
 export const SESSION_COOKIE_NAME = 'hoppic_sid';
 
-const RUNTIME_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+let runtimeEphemeralSecret: string | null = null;
 
 export function getSessionSecret(env?: RuntimeEnv): string {
   const configured = getEnvVar('HOPPIC_SESSION_SECRET', env).trim();
   if (configured && !configured.startsWith('REPLACE_WITH_')) {
     return configured;
   }
-  return RUNTIME_EPHEMERAL_SECRET;
+  if (!runtimeEphemeralSecret) {
+    runtimeEphemeralSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return runtimeEphemeralSecret;
 }
 
 export function hashPassword(password: string): string {

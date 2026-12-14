@@ -14,6 +14,11 @@ import {
   validateCommentAttachmentMime,
   calculateGroupLevel,
   getGroupUploadCapBytes,
+  TEAM_CATALOG,
+  validateTeamApplicationAnswers,
+  hasStaffConsoleAccess,
+  canTeamPushViralVideo,
+  canTeamReviewAgeVerification,
 } from './security';
 import {
   buildInactiveMediaRecommendations,
@@ -31,8 +36,12 @@ import {
   formatDownloadWatermarkLabel,
   parseExternalSocialVideo,
   sanitizeExternalHttpUrl,
+  computeViralScore,
+  injectOneTimeViralVideos,
+  shouldDeliverOneTimeViral,
 } from './videoRules';
 import type { MediaAssetRecord, VideoRecord } from './types';
+import { getSessionSecret } from '../server/auth';
 
 test('Secret Send Warning detects API tokens and redacts them', () => {
   const result = scanForSecrets('Here is my key sk_live_99887766554433221100 please check');
@@ -889,4 +898,368 @@ test('interleaveScrapedBatches round-robins modern providers and preserves Coub 
   assert.equal(record.externalAudioUrl, 'https://coub-anubis-a.akamaized.net/audio1.mp3');
   assert.equal(record.creatorDisplayName, 'External Source Videos');
 });
+
+test('Upload Guard allows animated GIF/WebP strictly for profile avatars & banners while keeping comment GIFs blocked', () => {
+  const gifBytes = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x10, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00]);
+  const blockedInComments = validateUploadSignature(gifBytes, 'image/gif', 'image', 5 * 1024 * 1024);
+  assert.equal(blockedInComments.ok, false);
+
+  const allowedOnProfile = validateUploadSignature(
+    gifBytes,
+    'image/gif',
+    'animated_profile_media',
+    5 * 1024 * 1024,
+  );
+  assert.equal(allowedOnProfile.ok, true);
+  assert.equal(allowedOnProfile.detectedType, 'gif');
+
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56]);
+  const allowedWebp = validateUploadSignature(
+    webpBytes,
+    'image/webp',
+    'animated_profile_media',
+    5 * 1024 * 1024,
+  );
+  assert.equal(allowedWebp.ok, true);
+  assert.equal(allowedWebp.detectedType, 'webp');
+});
+
+test('Worker-safe lazy getSessionSecret works without top-level startup I/O and prefers configured secret', () => {
+  const fallbackSecret = getSessionSecret({ HOPPIC_ENVIRONMENT: 'production' });
+  assert.ok(fallbackSecret.length >= 32);
+  assert.equal(getSessionSecret({ HOPPIC_ENVIRONMENT: 'production' }), fallbackSecret);
+  assert.equal(
+    getSessionSecret({ HOPPIC_ENVIRONMENT: 'production', HOPPIC_SESSION_SECRET: 'prod_secret_123456' }),
+    'prod_secret_123456',
+  );
+});
+
+test('10-question Team Catalog & RBAC validate all 10 answers and enforce team permissions', () => {
+  for (const team of Object.values(TEAM_CATALOG)) {
+    assert.equal(team.questions.length, 10);
+  }
+  const tooShort = validateTeamApplicationAnswers('moderation', [
+    { answer: 'a'.repeat(10) },
+  ]);
+  assert.equal(tooShort.ok, false);
+
+  const valid = validateTeamApplicationAnswers(
+    'creator_relations',
+    Array.from({ length: 10 }, (_, idx) => ({ answer: `Detailed thoughtful answer number ${idx + 1}` })),
+  );
+  assert.equal(valid.ok, true);
+  assert.equal(valid.normalized.length, 10);
+
+  assert.equal(hasStaffConsoleAccess('standard', []), false);
+  assert.equal(hasStaffConsoleAccess('standard', ['creator_relations']), true);
+  assert.equal(canTeamPushViralVideo('standard', ['creator_relations']), true);
+  assert.equal(canTeamPushViralVideo('standard', ['support']), false);
+  assert.equal(canTeamReviewAgeVerification('standard', ['trust_safety'], 'teen'), false);
+  assert.equal(canTeamReviewAgeVerification('standard', ['trust_safety'], 'adult'), true);
+});
+
+test('Viral momentum score and one-time viral push deliver exactly once per viewer', () => {
+  const viralVid = {
+    id: 'v_viral',
+    likesCount: 50,
+    commentsCount: 12,
+    repostsCount: 8,
+    savesCount: 20,
+    viewsCount: 900,
+    isFeatured: false,
+    viralBoostActive: true,
+    viralSeenViewerIds: ['viewer_seen'],
+    createdAt: new Date().toISOString(),
+  };
+  assert.ok(computeViralScore(viralVid, 3) > 100);
+  assert.equal(shouldDeliverOneTimeViral(viralVid, 'viewer_new'), true);
+  assert.equal(shouldDeliverOneTimeViral(viralVid, 'viewer_seen'), false);
+
+  const normalVid = { id: 'v_norm', viralBoostActive: false, viralSeenViewerIds: [] as string[] };
+  assert.deepEqual(
+    injectOneTimeViralVideos([normalVid], [viralVid], 'viewer_new').map((v) => v.id),
+    ['v_viral', 'v_norm'],
+  );
+  assert.deepEqual(
+    injectOneTimeViralVideos([normalVid], [viralVid], 'viewer_seen').map((v) => v.id),
+    ['v_norm'],
+  );
+});
+
+test('API enforces one-time viral push, Discover & Sound Library, 18+ Selfie+ID immediate purge, and live Staff KPIs', async () => {
+  const env = {
+    HOPPIC_ENVIRONMENT: 'production',
+    APP_URL: 'https://hoppic.example.workers.dev',
+    HOPPIC_SESSION_SECRET: 'worker_test_session_secret_value_0123456789',
+  };
+  const db = createCleanInitialDatabase(0, env);
+  db.users.push(
+    {
+      id: 'usr_founder',
+      email: 'kaydankotze17@gmail.com',
+      username: 'founder',
+      displayName: 'Founder',
+      passwordHash: '',
+      authProvider: 'google',
+      isVerifiedEmail: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'founder',
+      triageBadge: null,
+      teams: ['trust_safety', 'creator_relations'],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'approved',
+      ageCategory: 'adult',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'charcoal',
+      profileFont: 'system',
+      profileTextSize: 'default',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'usr_member',
+      email: 'member@example.com',
+      username: 'memberone',
+      displayName: 'Member One',
+      passwordHash: '',
+      authProvider: 'email',
+      isVerifiedEmail: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'standard',
+      triageBadge: null,
+      teams: [],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'none',
+      ageCategory: 'teen',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'charcoal',
+      profileFont: 'system',
+      profileTextSize: 'default',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: new Date().toISOString(),
+    },
+  );
+  db.sessions.push(
+    {
+      id: 'sid_founder',
+      userId: 'usr_founder',
+      userAgent: 'FounderBrowser',
+      createdAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+    },
+    {
+      id: 'sid_member',
+      userId: 'usr_member',
+      userAgent: 'MemberBrowser',
+      createdAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+    },
+  );
+  db.videos.push({
+    id: 'vid_push_1',
+    creatorId: 'usr_founder',
+    creatorUsername: 'founder',
+    creatorDisplayName: 'Founder',
+    creatorAvatarUrl: '',
+    title: 'Skate Trick Edit',
+    caption: 'Backside flip',
+    hashtags: ['skate', 'tricks'],
+    soundTitle: 'Midnight Phonk Drift · HopPic Mix',
+    soundPermittedReuse: true,
+    videoUrl: '/uploads/clip.mp4',
+    posterUrl: '',
+    mimeType: 'video/mp4',
+    fileSizeBytes: 2048,
+    durationSec: 12,
+    trimStartSec: 0,
+    trimEndSec: 12,
+    textOverlay: '',
+    videoFilter: 'vivid_hd',
+    isForKids: false,
+    visibility: 'public',
+    processingStatus: 'ready',
+    rightsBasis: 'original_creator',
+    sourceAttribution: 'Original',
+    playbackMode: 'native_video',
+    allowComments: 'everyone',
+    allowDownloads: true,
+    watermarkIncludeCreator: true,
+    isFeatured: false,
+    viralBoostActive: false,
+    isArchived: false,
+    archivedAt: null,
+    likesCount: 5,
+    commentsCount: 0,
+    repostsCount: 1,
+    savesCount: 2,
+    downloadsCount: 0,
+    viewsCount: 20,
+    createdAt: new Date().toISOString(),
+  });
+
+  const adapter: WebApiPlatformAdapter = {
+    runtime: 'worker',
+    env,
+    loadDb: async () => db,
+    saveDb: async () => undefined,
+    getScrapeStatus: async () => db.scrapeState,
+    runScrapeBatch: async () => db.scrapeState,
+  };
+  const founderCookie = `hoppic_sid=${encodeURIComponent(signSessionId('sid_founder', env))}`;
+  const memberCookie = `hoppic_sid=${encodeURIComponent(signSessionId('sid_member', env))}`;
+
+  // Member cannot push a video globally
+  const forbiddenPush = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/videos/vid_push_1/make-viral', {
+      method: 'POST',
+      headers: { Origin: 'https://hoppic.example.workers.dev', Cookie: memberCookie },
+    }),
+    adapter,
+  );
+  assert.equal(forbiddenPush.status, 403);
+
+  // Founder pushes video globally (everyone sees once)
+  const okPush = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/videos/vid_push_1/make-viral', {
+      method: 'POST',
+      headers: { Origin: 'https://hoppic.example.workers.dev', Cookie: founderCookie },
+    }),
+    adapter,
+  );
+  assert.equal(okPush.status, 200);
+  assert.equal(db.videos[0].viralBoostActive, true);
+
+  // Member marks video viewed -> subsequent feed drops one-time boost priority for them
+  const viewResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/videos/vid_push_1/view', {
+      method: 'POST',
+      headers: { Origin: 'https://hoppic.example.workers.dev', Cookie: memberCookie },
+    }),
+    adapter,
+  );
+  assert.equal(viewResp.status, 200);
+  assert.ok(db.videos[0].viralSeenViewerIds?.includes('usr_member'));
+
+  // Discover & Sound Library return matching results
+  const discoverResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/discover?q=skate'),
+    adapter,
+  );
+  assert.equal(discoverResp.status, 200);
+  const discoverJson = (await discoverResp.json()) as { videos: VideoRecord[] };
+  assert.equal(discoverJson.videos.length, 1);
+
+  const soundResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/sounds/midnight-phonk-drift-hoppic-mix'),
+    adapter,
+  );
+  assert.equal(soundResp.status, 200);
+  const soundJson = (await soundResp.json()) as { videos: VideoRecord[] };
+  assert.equal(soundJson.videos.length, 1);
+
+  // Member submits 18+ Selfie + ID verification, then Founder approves -> immediate image purge
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const ageSubmitResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/age-verification', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Cookie: memberCookie,
+      },
+      body: JSON.stringify({
+        selfieDataUrl: tinyPng,
+        idDocumentDataUrl: tinyPng,
+        confirmedHumanOnly: true,
+      }),
+    }),
+    adapter,
+  );
+  assert.equal(ageSubmitResp.status, 201);
+  const ageJson = (await ageSubmitResp.json()) as { submission: { id: string } };
+
+  const reviewResp = await handleWebApiRequest(
+    new Request(`https://hoppic.example.workers.dev/api/staff/age-verifications/${ageJson.submission.id}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Cookie: founderCookie,
+      },
+      body: JSON.stringify({ decision: 'approved', note: 'Verified' }),
+    }),
+    adapter,
+  );
+  assert.equal(reviewResp.status, 200);
+  assert.equal(db.users.find((u) => u.id === 'usr_member')?.ageCategory, 'adult');
+  assert.equal(db.ageVerifications[0].selfieDataUrl, '');
+  assert.equal(db.ageVerifications[0].idDocumentDataUrl, '');
+  assert.ok(db.ageVerifications[0].purgedAt);
+
+  // Staff Dashboard overview reports live KPIs
+  const staffResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/overview', {
+      headers: { Cookie: founderCookie },
+    }),
+    adapter,
+  );
+  assert.equal(staffResp.status, 200);
+  const staffJson = (await staffResp.json()) as {
+    stats: { onlineUsersCount: number; totalUsersCount: number; totalVideosUploadedCount: number };
+  };
+  assert.equal(staffJson.stats.onlineUsersCount, 2);
+  assert.equal(staffJson.stats.totalUsersCount, 2);
+  assert.equal(staffJson.stats.totalVideosUploadedCount, 1);
+});
+
 

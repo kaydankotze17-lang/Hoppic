@@ -7,9 +7,9 @@ import {
   ChevronUp,
   Download,
   Edit3,
-  ExternalLink,
   EyeOff,
   Flag,
+  Flame,
   Globe,
   Heart,
   Image as ImageIcon,
@@ -18,27 +18,38 @@ import {
   MoreVertical,
   Music2,
   Pin,
-  Play,
   PlusSquare,
   Repeat2,
   RotateCcw,
   Search,
   Share2,
   SkipForward,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
-import { scanForSecrets, validateCommentAttachmentMime, type SecretFinding } from '../shared/security';
+import {
+  canTeamPushViralVideo,
+  scanForSecrets,
+  validateCommentAttachmentMime,
+  type SecretFinding,
+} from '../shared/security';
 import {
   canDownloadHopPicVideo,
   formatDownloadWatermarkLabel,
   formatFileSizeLabel,
-  sanitizeExternalHttpUrl,
+  getVideoFilterCss,
 } from '../shared/videoRules';
 import { shouldCommitReleasedSlide } from '../shared/feedScrollRules';
-import type { CommentRecord, PrivateAccountDetails, VideoRecord, VideoVisibility } from '../shared/types';
+import type {
+  CommentRecord,
+  PrivateAccountDetails,
+  UserStatusStory,
+  VideoRecord,
+  VideoVisibility,
+} from '../shared/types';
 import { HopPicLogo } from './HopPicLogo';
 import { SecretWarningDialog } from './SecretWarningDialog';
 import { CustomSelect } from './ui/CustomSelect';
@@ -46,14 +57,19 @@ import { ToggleSwitch } from './ui/ToggleSwitch';
 
 interface VideoFeedViewProps {
   videos: VideoRecord[];
+  initialVideoId?: string | null;
+  onClearInitialVideoId?: () => void;
   totalVideosCount?: number;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
-  activeTab: 'for_you' | 'following';
-  onTabChange: (tab: 'for_you' | 'following') => void;
+  activeTab: 'for_you' | 'following' | 'trending';
+  onTabChange: (tab: 'for_you' | 'following' | 'trending') => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  onOpenDiscover?: (q?: string) => void;
+  onOpenSoundLibrary?: (soundTitle: string) => void;
+  statuses?: UserStatusStory[];
   currentUser: PrivateAccountDetails | null;
   onRequireAuth: () => void;
   onOpenUploadTab: () => void;
@@ -71,6 +87,8 @@ interface VideoFeedViewProps {
 
 export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   videos,
+  initialVideoId = null,
+  onClearInitialVideoId,
   totalVideosCount,
   hasMore = false,
   loadingMore = false,
@@ -79,6 +97,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onTabChange,
   searchQuery,
   onSearchChange,
+  onOpenDiscover,
+  onOpenSoundLibrary,
+  statuses = [],
   currentUser,
   onRequireAuth,
   onOpenUploadTab,
@@ -96,6 +117,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [embedBlockedById, setEmbedBlockedById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, string | null>>({});
   const [searchOpen, setSearchOpen] = useState(false);
+  const [activeStatusStory, setActiveStatusStory] = useState<UserStatusStory | null>(null);
+  const [viralSubmittingId, setViralSubmittingId] = useState<string | null>(null);
 
   // Conversation (Comments) state
   const [commentsOpenMobile, setCommentsOpenMobile] = useState(false);
@@ -164,10 +187,22 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }
   }, [clampedIndex, videos.length, hasMore, loadingMore, onLoadMore]);
 
-  // Support shared ?video= deep links on initial feed load
+  // Support shared ?video= deep links and programmatic video jumps from Discover/Sounds/Profile
   const deepLinkedHandledRef = useRef<string | null>(null);
   useEffect(() => {
     if (videos.length === 0) return;
+    if (initialVideoId) {
+      const idx = videos.findIndex((v) => v.id === initialVideoId);
+      if (idx >= 0) {
+        setActiveIndex(idx);
+        const slide = slideRefs.current[idx];
+        if (slide) {
+          slide.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+        onClearInitialVideoId?.();
+        return;
+      }
+    }
     try {
       const targetVideoId = new URLSearchParams(window.location.search).get('video');
       if (!targetVideoId || deepLinkedHandledRef.current === targetVideoId) return;
@@ -183,7 +218,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     } catch {
       // ignore invalid URL params
     }
-  }, [videos]);
+  }, [videos, initialVideoId, onClearInitialVideoId]);
 
   function clearScrollSettleTimer() {
     if (scrollSettleTimerRef.current) {
@@ -522,6 +557,40 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     } catch {
       // ignore
     }
+  }
+
+  async function handleToggleMakeViral(video: VideoRecord) {
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    if (!canTeamPushViralVideo(currentUser.role, currentUser.teams)) {
+      return;
+    }
+    setViralSubmittingId(video.id);
+    try {
+      const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${video.id}/make-viral`, {
+        method: 'POST',
+        body: JSON.stringify({ deactivate: Boolean(video.viralBoostActive) }),
+      });
+      onVideoUpdated(res.video);
+      setShareNotice(
+        res.video.viralBoostActive
+          ? 'Viral spotlight active (delivered once per viewer)'
+          : 'Viral spotlight cleared',
+      );
+      setTimeout(() => setShareNotice(null), 2800);
+    } catch (err) {
+      setShareNotice(err instanceof Error ? err.message : 'Unable to update viral spotlight.');
+      setTimeout(() => setShareNotice(null), 2800);
+    } finally {
+      setViralSubmittingId(null);
+    }
+  }
+
+  function handleOpenStatusStory(story: UserStatusStory) {
+    setActiveStatusStory(story);
+    apiRequest(`/api/statuses/${story.id}/view`, { method: 'POST' }).catch(() => {});
   }
 
   async function handleShare(video: VideoRecord) {
@@ -1011,7 +1080,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 variant="badge"
               />
               <div
-                className={`flex items-center gap-1 rounded-lg p-1 ${
+                className={`flex items-center gap-0.5 rounded-lg p-1 ${
                   videos.length > 0
                     ? 'bg-black/45 backdrop-blur-md'
                     : 'border border-[var(--hp-border)] bg-[var(--hp-bg)]'
@@ -1020,7 +1089,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('for_you')}
-                  className={`min-h-[34px] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'for_you'
                         ? 'bg-white text-[#202124]'
@@ -1035,7 +1104,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('following')}
-                  className={`min-h-[34px] rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'following'
                         ? 'bg-white text-[#202124]'
@@ -1047,12 +1116,28 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 >
                   Following
                 </button>
+                <button
+                  type="button"
+                  onClick={() => onTabChange('trending')}
+                  className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                    videos.length > 0
+                      ? activeTab === 'trending'
+                        ? 'bg-white text-[#202124]'
+                        : 'text-white/80 hover:text-white'
+                      : activeTab === 'trending'
+                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                      : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  <Flame className="h-3 w-3" />
+                  <span>Trending</span>
+                </button>
               </div>
               <button
                 type="button"
                 onClick={() => setSearchOpen((v) => !v)}
                 aria-label="Search videos"
-                className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
                   videos.length > 0
                     ? 'bg-black/45 text-white backdrop-blur-md hover:bg-black/65'
                     : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
@@ -1063,7 +1148,14 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             </div>
 
             {searchOpen && (
-              <div
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (onOpenDiscover) {
+                    onOpenDiscover(searchQuery);
+                    setSearchOpen(false);
+                  }
+                }}
                 className={`pointer-events-auto mt-2 flex items-center gap-2 rounded-lg border px-3 py-1.5 backdrop-blur-md ${
                   videos.length > 0
                     ? 'border-white/15 bg-[#202124]/95'
@@ -1071,15 +1163,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 }`}
               >
                 <Search
-                  className={`h-4 w-4 ${videos.length > 0 ? 'text-[#BDC1C6]' : 'text-[var(--hp-muted)]'}`}
+                  className={`h-4 w-4 shrink-0 ${videos.length > 0 ? 'text-[#BDC1C6]' : 'text-[var(--hp-muted)]'}`}
                 />
                 <input
                   type="search"
                   aria-label="Search videos by keyword or hashtag"
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder="Search creators, titles, #hashtags..."
-                  className={`w-full bg-transparent py-1 text-sm focus:outline-none ${
+                  placeholder="Search creators, titles, sounds, #tags..."
+                  className={`w-full min-w-0 bg-transparent py-1 text-sm focus:outline-none ${
                     videos.length > 0
                       ? 'text-[#E8EAED] placeholder:text-[#BDC1C6]/70'
                       : 'text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70'
@@ -1091,12 +1183,50 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     onClick={() => onSearchChange('')}
                     aria-label="Clear search"
                     className={`text-xs font-medium ${
-                      videos.length > 0 ? 'text-white' : 'text-[var(--hp-text)]'
+                      videos.length > 0 ? 'text-white/80 hover:text-white' : 'text-[var(--hp-muted)]'
                     }`}
                   >
                     Clear
                   </button>
                 )}
+                {onOpenDiscover && (
+                  <button
+                    type="submit"
+                    className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold ${
+                      videos.length > 0
+                        ? 'bg-white text-[#202124]'
+                        : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    }`}
+                  >
+                    Search
+                  </button>
+                )}
+              </form>
+            )}
+
+            {statuses.length > 0 && !searchOpen && (
+              <div className="pointer-events-auto mt-2 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {statuses.slice(0, 14).map((story) => (
+                  <button
+                    key={story.id}
+                    type="button"
+                    onClick={() => handleOpenStatusStory(story)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 bg-black/50 px-2 py-1 text-left text-[11px] font-medium text-white backdrop-blur-md hover:bg-black/70"
+                  >
+                    {story.avatarUrl ? (
+                      <img
+                        src={story.avatarUrl}
+                        alt={story.displayName}
+                        className="h-5 w-5 rounded-full object-cover ring-1 ring-[var(--hp-brand)]"
+                      />
+                    ) : (
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[10px] font-bold">
+                        {story.displayName.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="max-w-[76px] truncate">@{story.username}</span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -1144,7 +1274,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     ? 'poster_link'
                     : 'native_video';
                 const isNearActive = Math.abs(idx - clampedIndex) <= 1;
-                const safeExternalLink = sanitizeExternalHttpUrl(video.externalSourceUrl);
+                const videoFilterCss = getVideoFilterCss(video.videoFilter);
 
                 return (
                   <div
@@ -1157,7 +1287,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   >
                     {/* CENTRE OF SCREEN: NATIVE VIDEO OR UPGRADED CHROMELESS EXTERNAL PLAYER */}
                     {resolvedMode === 'upgraded_embed' && video.externalEmbedUrl ? (
-                      <div className="relative h-full w-full overflow-hidden bg-black">
+                      <div
+                        className="relative h-full w-full overflow-hidden bg-black"
+                        style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
+                      >
                         {idx === clampedIndex && (
                           <iframe
                             ref={(el) => {
@@ -1201,22 +1334,29 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           onClick={() => togglePlayPause(video)}
                           className="absolute inset-0 z-10 cursor-pointer bg-transparent"
                         />
-                        {embedBlockedById[video.id] && safeExternalLink && (
+                        {embedBlockedById[video.id] && (
                           <div className="pointer-events-none absolute inset-0 z-[12] flex items-center justify-center px-6">
-                            <a
-                              href={safeExternalLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-white/25 bg-black/75 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md hover:bg-black/90"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmbedBlockedById((prev) => ({ ...prev, [video.id]: false }));
+                                setEmbedPlayingById((prev) => ({ ...prev, [video.id]: false }));
+                                sendEmbedCommand(video, 'handshake');
+                                sendEmbedCommand(video, 'play');
+                              }}
+                              className="pointer-events-auto inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-white/25 bg-black/75 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md hover:bg-black/90"
                             >
-                              <Play className="h-3.5 w-3.5 fill-white" />
-                              <span>Watch on {video.externalPlatform || 'Original App'}</span>
-                            </a>
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Tap to reload player</span>
+                            </button>
                           </div>
                         )}
                       </div>
                     ) : resolvedMode === 'poster_link' ? (
-                      <div className="relative flex h-full w-full items-center justify-center bg-[#18191c]">
+                      <div
+                        className="relative flex h-full w-full items-center justify-center bg-[#18191c]"
+                        style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
+                      >
                         {video.posterUrl && (
                           <img
                             src={video.posterUrl}
@@ -1233,17 +1373,6 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             External · {video.externalPlatform || 'External'}
                           </div>
                           <div className="mt-1 text-sm font-semibold leading-snug">{video.title}</div>
-                          {safeExternalLink && (
-                            <a
-                              href={safeExternalLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-white px-4 text-xs font-semibold text-[#202124]"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              Watch on {video.externalPlatform || 'Original App'}
-                            </a>
-                          )}
                         </div>
                       </div>
                     ) : (
@@ -1257,8 +1386,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           playsInline
                           loop
                           muted={isMuted}
+                          style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
                           preload={
-                            idx === clampedIndex
+                            idx === clampedIndex || idx === clampedIndex + 1
                               ? currentUser?.dataSaverMode
                                 ? 'metadata'
                                 : 'auto'
@@ -1416,6 +1546,23 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         </button>
                       )}
 
+                      {currentUser && canTeamPushViralVideo(currentUser.role, currentUser.teams) && (
+                        <button
+                          type="button"
+                          disabled={viralSubmittingId === video.id}
+                          onClick={() => void handleToggleMakeViral(video)}
+                          aria-label={video.viralBoostActive ? 'Remove viral push' : 'Make video viral'}
+                          className={`flex min-h-[40px] min-w-[44px] flex-col items-center justify-center rounded-lg px-1.5 py-1 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] hover:bg-black/30 ${
+                            video.viralBoostActive ? 'text-amber-300' : 'text-white'
+                          }`}
+                        >
+                          <Sparkles className="h-5 w-5" />
+                          <span className="text-[10px] font-semibold">
+                            {video.viralBoostActive ? 'Viral' : 'Boost'}
+                          </span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -1447,18 +1594,31 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
                     {/* BOTTOM-LEFT METADATA — lowered right above transparent mobile 56px bottom nav */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pt-12 pb-[62px] lg:pb-4 pr-16">
-                      {video.rightsBasis === 'authorised_embed' && (
-                        <div className="mb-1.5 inline-flex items-center gap-1.5 rounded bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-                          <Globe className="h-3 w-3 shrink-0" />
-                          <span>External</span>
-                          {video.externalPlatform && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{video.externalPlatform}</span>
-                            </>
-                          )}
-                        </div>
-                      )}
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                        {video.rightsBasis === 'authorised_embed' && (
+                          <div className="inline-flex items-center gap-1.5 rounded bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                            <Globe className="h-3 w-3 shrink-0" />
+                            <span>External</span>
+                            {video.externalPlatform && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{video.externalPlatform}</span>
+                              </>
+                            )}
+                          </div>
+                        )}
+                        {video.viralBoostActive && (
+                          <div className="inline-flex items-center gap-1 rounded bg-amber-400/90 px-2 py-0.5 text-[11px] font-bold text-[#202124]">
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            <span>Spotlight</span>
+                          </div>
+                        )}
+                        {video.isForKids && (
+                          <div className="inline-flex items-center rounded bg-emerald-500/85 px-2 py-0.5 text-[11px] font-bold text-white">
+                            Kids
+                          </div>
+                        )}
+                      </div>
 
                       {video.textOverlay && (
                         <div className="mb-1.5 block max-w-full rounded-md bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
@@ -1508,11 +1668,18 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         </p>
                       )}
 
-                      <div className="mt-1 flex items-center gap-2 text-xs text-white/80">
-                        <Music2 className="h-3.5 w-3.5 shrink-0 text-white" />
-                        <span className="truncate">{video.soundTitle}</span>
+                      <div className="mt-1.5 flex items-center gap-2 text-xs text-white/85">
+                        <button
+                          type="button"
+                          onClick={() => onOpenSoundLibrary?.(video.soundTitle || 'Original Audio')}
+                          aria-label={`Open sound library for ${video.soundTitle || 'Original Audio'}`}
+                          className="pointer-events-auto inline-flex min-w-0 items-center gap-1.5 rounded bg-black/50 px-2 py-0.5 text-xs font-medium text-white hover:bg-black/75"
+                        >
+                          <Music2 className="h-3.5 w-3.5 shrink-0 text-white" />
+                          <span className="truncate">{video.soundTitle || 'Original Audio'}</span>
+                        </button>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono-nums shrink-0">
+                        <span className="font-mono-nums shrink-0 text-white/75">
                           {video.viewsCount} {video.viewsCount === 1 ? 'view' : 'views'}
                         </span>
                       </div>
@@ -1697,8 +1864,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               <div className="mt-4 space-y-2">
                 {(() => {
                   const dlPolicy = canDownloadHopPicVideo(menuVideo, currentUser?.id || null);
-                  const safeExternal = sanitizeExternalHttpUrl(menuVideo.externalSourceUrl);
                   const isOwner = Boolean(currentUser && currentUser.id === menuVideo.creatorId);
+                  const canViral = Boolean(currentUser && canTeamPushViralVideo(currentUser.role, currentUser.teams));
                   return (
                     <>
                       <button
@@ -1711,6 +1878,41 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                       >
                         <Share2 className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
                         <span>Share with friends</span>
+                      </button>
+
+                      {canViral && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await handleToggleMakeViral(menuVideo);
+                            setMenuVideoId(null);
+                          }}
+                          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                        >
+                          <span className="flex items-center gap-3">
+                            <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+                            <span>
+                              {menuVideo.viralBoostActive
+                                ? 'Clear Viral Spotlight'
+                                : 'Make Viral (One-Time Push)'}
+                            </span>
+                          </span>
+                          <span className="text-[11px] text-[var(--hp-muted)]">
+                            {menuVideo.viralBoostActive ? 'Active' : '1x / viewer'}
+                          </span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuVideoId(null);
+                          onOpenSoundLibrary?.(menuVideo.soundTitle || 'Original Audio');
+                        }}
+                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <Music2 className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                        <span>View Sound &amp; Clips</span>
                       </button>
 
                       <button
@@ -1749,21 +1951,6 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             </span>
                           )}
                         </button>
-                      )}
-
-                      {safeExternal && (
-                        <a
-                          href={safeExternal}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
-                        >
-                          <span className="flex items-center gap-3">
-                            <ExternalLink className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
-                            <span>Visit original platform</span>
-                          </span>
-                          <span className="text-[11px] text-[var(--hp-muted)]">External</span>
-                        </a>
                       )}
 
                       <button
@@ -2041,6 +2228,88 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {activeStatusStory && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Status update by @${activeStatusStory.username}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveStatusStory(null);
+          }}
+        >
+          <div className="relative w-full max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-[#141518] text-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const cid = activeStatusStory.userId;
+                  setActiveStatusStory(null);
+                  onOpenCreatorProfile(cid);
+                }}
+                className="flex items-center gap-2.5 text-left"
+              >
+                {activeStatusStory.avatarUrl ? (
+                  <img
+                    src={activeStatusStory.avatarUrl}
+                    alt={activeStatusStory.displayName}
+                    className="h-8 w-8 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-xs font-bold">
+                    {activeStatusStory.displayName.slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div>
+                  <div className="text-xs font-semibold">{activeStatusStory.displayName}</div>
+                  <div className="text-[11px] text-white/65">
+                    @{activeStatusStory.username} · 24h status
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveStatusStory(null)}
+                aria-label="Close status viewer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div
+              className="flex min-h-[280px] flex-col items-center justify-center p-6 text-center"
+              style={
+                activeStatusStory.mediaKind === 'text' && activeStatusStory.backgroundTone
+                  ? { backgroundColor: activeStatusStory.backgroundTone }
+                  : undefined
+              }
+            >
+              {activeStatusStory.mediaKind === 'image' && activeStatusStory.mediaUrl && (
+                <img
+                  src={activeStatusStory.mediaUrl}
+                  alt="Status media"
+                  className="max-h-72 w-full rounded-xl object-contain"
+                />
+              )}
+              {activeStatusStory.mediaKind === 'video' && activeStatusStory.mediaUrl && (
+                <video
+                  src={activeStatusStory.mediaUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-h-72 w-full rounded-xl bg-black object-contain"
+                />
+              )}
+              {activeStatusStory.text && (
+                <p className="mt-3 text-base font-medium leading-relaxed text-white">
+                  {activeStatusStory.text}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}

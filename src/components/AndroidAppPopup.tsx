@@ -98,24 +98,24 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
     const matchedNative = appInfo?.apps.find(
       (a) => a.platform === visitorPlatform && a.available && a.downloadUrl,
     );
-    if (visitorPlatform === 'android' || matchedNative) {
+    if (visitorPlatform === 'android') {
       return {
         title: matchedNative ? `Get ${matchedNative.name}` : 'Get the HopPic Android App',
         description:
-          'Swipe smoothly in full screen, upload clips faster, and launch HopPic straight from your home screen.',
+          'Download the native HopPic Android package. It syncs automatically whenever HopPic web updates.',
       };
     }
     if (visitorPlatform === 'ios') {
       return {
-        title: 'Add HopPic to Your Home Screen',
+        title: matchedNative ? `Get ${matchedNative.name}` : 'Get HopPic for iOS',
         description:
-          'Install the official HopPic web app on your iPhone or iPad for full-screen vertical video.',
+          'Download the native iOS app package or add HopPic to your Home Screen — always synced automatically with web updates.',
       };
     }
     return {
-      title: 'Get the HopPic App',
+      title: 'Get HopPic for Android & iOS',
       description:
-        'Install HopPic as a dedicated desktop app or grab the official Android package from HopPic.',
+        'Download the official Android or iOS app packages that auto-sync whenever HopPic updates.',
     };
   }, [appInfo, visitorPlatform]);
 
@@ -193,7 +193,7 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
                   <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--hp-muted)]">
                     <ShieldCheck className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
                     <span>
-                      {appInfo?.officialSource || 'HopPic Official Distribution'} · v{appInfo?.version || '1.0.0-beta'}
+                      {appInfo?.officialSource || 'HopPic Official Distribution'} · v{appInfo?.version || '1.1.0'} · Auto-OTA Sync
                     </span>
                   </p>
                 </div>

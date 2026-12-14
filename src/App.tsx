@@ -12,6 +12,8 @@ import {
   Moon,
   PlusSquare,
   RefreshCw,
+  Search,
+  Shield,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -25,6 +27,15 @@ import { HopPicLogo } from './components/HopPicLogo';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest } from './lib/api';
 
+const DiscoverView = lazy(() =>
+  import('./components/DiscoverView').then((m) => ({ default: m.DiscoverView })),
+);
+const SoundLibraryView = lazy(() =>
+  import('./components/SoundLibraryView').then((m) => ({ default: m.SoundLibraryView })),
+);
+const StaffDashboardView = lazy(() =>
+  import('./components/StaffDashboardView').then((m) => ({ default: m.StaffDashboardView })),
+);
 const FriendsGroupsView = lazy(() =>
   import('./components/FriendsGroupsView').then((m) => ({ default: m.FriendsGroupsView })),
 );
@@ -46,16 +57,18 @@ import {
   normalizeTextSizeId,
   normalizeThemeId,
 } from './lib/themes';
+import { hasStaffConsoleAccess } from './shared/security';
 import type {
   PlatformConfigState,
   PrivateAccountDetails,
   ReportTargetType,
   TextSizeId,
   ThemeId,
+  UserStatusStory,
   VideoRecord,
 } from './shared/types';
 
-type PrimaryTab = 'home' | 'friends' | 'upload' | 'inbox' | 'profile';
+type PrimaryTab = 'home' | 'discover' | 'friends' | 'upload' | 'inbox' | 'profile' | 'staff';
 
 const THEME_PREF_KEY = 'hoppic_guest_theme';
 const TEXT_SIZE_PREF_KEY = 'hoppic_guest_text_size';
@@ -75,8 +88,16 @@ function readStoredList(key: string): string[] {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
-  const [feedTab, setFeedTab] = useState<'for_you' | 'following'>('for_you');
+  const [feedTab, setFeedTab] = useState<'for_you' | 'following' | 'trending'>('for_you');
   const [searchQuery, setSearchQuery] = useState('');
+  const [discoverInitialQuery, setDiscoverInitialQuery] = useState('');
+  const [soundLibraryOpen, setSoundLibraryOpen] = useState(false);
+  const [soundLibraryTargetTitle, setSoundLibraryTargetTitle] = useState<string | null>(null);
+  const [preselectedSoundForUpload, setPreselectedSoundForUpload] = useState<{
+    slug: string;
+    title: string;
+  } | null>(null);
+  const [selectedFeedVideoId, setSelectedFeedVideoId] = useState<string | null>(null);
 
   const [guestTheme, setGuestTheme] = useState<ThemeId>(() => {
     try {
@@ -97,6 +118,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<PrivateAccountDetails | null>(null);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfigState | null>(null);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
+  const [statuses, setStatuses] = useState<UserStatusStory[]>([]);
   const [feedTotalCount, setFeedTotalCount] = useState(0);
   const [feedHasMore, setFeedHasMore] = useState(false);
   const [loadingMoreFeed, setLoadingMoreFeed] = useState(false);
@@ -132,7 +154,21 @@ export default function App() {
     }
   }, []);
 
-  function buildFeedParams(tab: 'for_you' | 'following', q: string, limit: number, offset: number): URLSearchParams {
+  const refreshStatuses = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ statuses: UserStatusStory[] }>('/api/statuses');
+      setStatuses(Array.isArray(res.statuses) ? res.statuses : []);
+    } catch {
+      // ignore transient status fetch error
+    }
+  }, []);
+
+  function buildFeedParams(
+    tab: 'for_you' | 'following' | 'trending',
+    q: string,
+    limit: number,
+    offset: number,
+  ): URLSearchParams {
     const params = new URLSearchParams({
       tab,
       q,
@@ -203,16 +239,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshAuth();
-  }, [refreshAuth]);
+    void refreshAuth();
+    void refreshStatuses();
+  }, [refreshAuth, refreshStatuses]);
 
   useEffect(() => {
-    refreshFeed(feedTab, searchQuery);
+    void refreshFeed(feedTab, searchQuery);
   }, [feedTab, searchQuery, currentUser?.id]);
 
   useEffect(() => {
     void refreshMyVideos(currentUser?.id);
   }, [currentUser?.id, refreshMyVideos]);
+
+  // Keep online session heartbeat alive every 60 seconds while signed in
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const interval = window.setInterval(() => {
+      apiRequest('/api/auth/heartbeat', { method: 'POST' }).catch(() => {});
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [currentUser?.id]);
 
   const activeTheme: ThemeId = normalizeThemeId(currentUser?.profileTheme || guestTheme);
   const activeTextSize: TextSizeId = normalizeTextSizeId(currentUser?.profileTextSize || guestTextSize);
@@ -241,7 +287,7 @@ export default function App() {
         });
         setCurrentUser(res.user);
       } catch {
-        // fallback already applied to document via guestTheme if offline
+        // fallback already applied to document via guestTheme
       }
     }
   }
@@ -282,6 +328,7 @@ export default function App() {
     setVideos((prev) => [created, ...prev]);
     setFeedTotalCount((n) => n + 1);
     setMyVideos((prev) => [created, ...prev]);
+    setSelectedFeedVideoId(created.id);
     setActiveTab('home');
   }
 
@@ -291,12 +338,36 @@ export default function App() {
     setFeedTotalCount((n) => Math.max(0, n - 1));
   }
 
-  const navItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+  function openVideoInFeed(videoId: string) {
+    setSoundLibraryOpen(false);
+    setSelectedFeedVideoId(videoId);
+    setActiveTab('home');
+  }
+
+  function openSoundLibrary(soundTitle: string) {
+    setSoundLibraryTargetTitle(soundTitle);
+    setSoundLibraryOpen(true);
+  }
+
+  const canSeeStaff = Boolean(currentUser && hasStaffConsoleAccess(currentUser.role, currentUser.teams));
+
+  const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
     { id: 'home', label: 'Home', icon: Home },
+    { id: 'discover', label: 'Search', icon: Search },
     { id: 'friends', label: 'Friends', icon: Users },
     { id: 'upload', label: 'Upload', icon: PlusSquare },
     { id: 'inbox', label: 'Inbox', icon: Inbox },
     { id: 'profile', label: 'Profile', icon: User },
+  ];
+
+  const desktopNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'discover', label: 'Search & Trending', icon: Search },
+    { id: 'friends', label: 'Friends', icon: Users },
+    { id: 'upload', label: 'Upload Studio', icon: PlusSquare },
+    { id: 'inbox', label: 'Inbox', icon: Inbox },
+    { id: 'profile', label: 'Profile', icon: User },
+    ...(canSeeStaff ? [{ id: 'staff' as PrimaryTab, label: 'Staff Dashboard', icon: Shield }] : []),
   ];
 
   return (
@@ -310,14 +381,15 @@ export default function App() {
           </div>
 
           <nav aria-label="Primary navigation" className="mt-6 space-y-1">
-            {navItems.map((item) => {
+            {desktopNavItems.map((item) => {
               const Icon = item.icon;
-              const active = activeTab === item.id;
+              const active = !soundLibraryOpen && activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => {
+                    setSoundLibraryOpen(false);
                     if (item.id === 'profile') setViewingProfileId(null);
                     setActiveTab(item.id);
                   }}
@@ -363,7 +435,7 @@ export default function App() {
             className="flex min-h-[40px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
           >
             <Smartphone className="h-4 w-4" />
-            <span>Get HopPic App</span>
+            <span>Get Android &amp; iOS App</span>
           </button>
 
           <button
@@ -382,6 +454,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setSoundLibraryOpen(false);
                 setViewingProfileId(null);
                 setActiveTab('profile');
               }}
@@ -444,169 +517,224 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'home' && (
-          bootLoading && videos.length === 0 ? (
-            <div className="flex h-full w-full flex-col items-center justify-center bg-[var(--hp-bg)] p-6 text-center text-[var(--hp-text)]">
-              <Loader2 className="h-8 w-8 animate-spin text-[var(--hp-muted)]" />
-              <p className="mt-3 text-sm font-medium text-[var(--hp-muted)]">Loading HopPic feed...</p>
-            </div>
-          ) : (
-            <VideoFeedView
-              videos={videos}
-              totalVideosCount={feedTotalCount}
-              hasMore={feedHasMore}
-              loadingMore={loadingMoreFeed}
-              onLoadMore={() => void loadMoreFeed()}
-              activeTab={feedTab}
-              onTabChange={setFeedTab}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              currentUser={currentUser}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onOpenUploadTab={() => setActiveTab('upload')}
-              onVideoUpdated={handleVideoUpdated}
-              onVideoRemovedFromFeed={(videoId, hiddenTags) => {
-                setVideos((prev) => prev.filter((v) => v.id !== videoId));
-                try {
-                  const ids = readStoredList(NOT_INTERESTED_IDS_KEY);
-                  if (!ids.includes(videoId)) {
-                    window.localStorage.setItem(
-                      NOT_INTERESTED_IDS_KEY,
-                      JSON.stringify([videoId, ...ids].slice(0, 100)),
-                    );
-                  }
-                  if (hiddenTags.length > 0) {
-                    const tags = readStoredList(NOT_INTERESTED_TAGS_KEY);
-                    const merged = Array.from(
-                      new Set([...hiddenTags.map((t) => t.toLowerCase()), ...tags]),
-                    ).slice(0, 50);
-                    window.localStorage.setItem(NOT_INTERESTED_TAGS_KEY, JSON.stringify(merged));
-                  }
-                } catch {
-                  // ignore storage failure
-                }
+        {soundLibraryOpen ? (
+          <Suspense
+            fallback={
+              <div className="flex h-full min-h-[240px] w-full items-center justify-center p-6 text-sm text-[var(--hp-muted)]">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                <span>Opening Sound Library...</span>
+              </div>
+            }
+          >
+            <SoundLibraryView
+              initialSoundTitle={soundLibraryTargetTitle}
+              onBack={() => setSoundLibraryOpen(false)}
+              onUseSound={(sound) => {
+                setPreselectedSoundForUpload(sound);
+                setSoundLibraryOpen(false);
+                setActiveTab('upload');
               }}
-              onCreatorBlocked={(creatorId) => {
-                setVideos((prev) => prev.filter((v) => v.creatorId !== creatorId));
-                void refreshAuth();
-              }}
-              onOpenCreatorProfile={(creatorId) => {
-                setViewingProfileId(creatorId);
-                setActiveTab('profile');
-              }}
-              onOpenReportModal={(target) => {
-                setReportTarget(target);
-                setSafetyModalTab('safety');
-                setSafetyModalOpen(true);
-              }}
+              onOpenVideoInFeed={openVideoInFeed}
             />
-          )
+          </Suspense>
+        ) : (
+          <>
+            {activeTab === 'home' && (
+              bootLoading && videos.length === 0 ? (
+                <div className="flex h-full w-full flex-col items-center justify-center bg-[var(--hp-bg)] p-6 text-center text-[var(--hp-text)]">
+                  <Loader2 className="h-8 w-8 animate-spin text-[var(--hp-muted)]" />
+                  <p className="mt-3 text-sm font-medium text-[var(--hp-muted)]">Loading HopPic feed...</p>
+                </div>
+              ) : (
+                <VideoFeedView
+                  videos={videos}
+                  initialVideoId={selectedFeedVideoId}
+                  onClearInitialVideoId={() => setSelectedFeedVideoId(null)}
+                  totalVideosCount={feedTotalCount}
+                  hasMore={feedHasMore}
+                  loadingMore={loadingMoreFeed}
+                  onLoadMore={() => void loadMoreFeed()}
+                  activeTab={feedTab}
+                  onTabChange={setFeedTab}
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  onOpenDiscover={(q) => {
+                    setDiscoverInitialQuery(q || '');
+                    setActiveTab('discover');
+                  }}
+                  onOpenSoundLibrary={openSoundLibrary}
+                  statuses={statuses}
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenUploadTab={() => setActiveTab('upload')}
+                  onVideoUpdated={handleVideoUpdated}
+                  onVideoRemovedFromFeed={(videoId, hiddenTags) => {
+                    setVideos((prev) => prev.filter((v) => v.id !== videoId));
+                    try {
+                      const ids = readStoredList(NOT_INTERESTED_IDS_KEY);
+                      if (!ids.includes(videoId)) {
+                        window.localStorage.setItem(
+                          NOT_INTERESTED_IDS_KEY,
+                          JSON.stringify([videoId, ...ids].slice(0, 100)),
+                        );
+                      }
+                      if (hiddenTags.length > 0) {
+                        const tags = readStoredList(NOT_INTERESTED_TAGS_KEY);
+                        const merged = Array.from(
+                          new Set([...hiddenTags.map((t) => t.toLowerCase()), ...tags]),
+                        ).slice(0, 50);
+                        window.localStorage.setItem(NOT_INTERESTED_TAGS_KEY, JSON.stringify(merged));
+                      }
+                    } catch {
+                      // ignore storage failure
+                    }
+                  }}
+                  onCreatorBlocked={(creatorId) => {
+                    setVideos((prev) => prev.filter((v) => v.creatorId !== creatorId));
+                    void refreshAuth();
+                  }}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
+                  onOpenReportModal={(target) => {
+                    setReportTarget(target);
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                />
+              )
+            )}
+
+            <Suspense
+              fallback={
+                <div className="flex h-full min-h-[240px] w-full items-center justify-center p-6 text-sm text-[var(--hp-muted)]">
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  <span>Loading view...</span>
+                </div>
+              }
+            >
+              {activeTab === 'discover' && (
+                <DiscoverView
+                  initialQuery={discoverInitialQuery}
+                  onOpenVideoInFeed={openVideoInFeed}
+                  onOpenSoundLibrary={openSoundLibrary}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
+                />
+              )}
+
+              {activeTab === 'friends' && (
+                <FriendsGroupsView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenReportModal={(target) => {
+                    setReportTarget(target);
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                />
+              )}
+
+              {activeTab === 'upload' && (
+                <UploadStudioView
+                  currentUser={currentUser}
+                  myVideos={myVideos}
+                  preselectedSound={preselectedSoundForUpload}
+                  onConsumePreselectedSound={() => setPreselectedSoundForUpload(null)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onUserUpdated={(user) => setCurrentUser(user)}
+                  onVideoCreated={handleVideoCreated}
+                  onVideoUpdated={handleVideoUpdated}
+                  onVideoDeleted={handleVideoDeleted}
+                />
+              )}
+
+              {activeTab === 'inbox' && (
+                <InboxView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenSafetyCentre={() => {
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                  onReportMessage={(target) => {
+                    setReportTarget(target);
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                />
+              )}
+
+              {activeTab === 'profile' && (
+                <ProfileView
+                  currentUser={currentUser}
+                  viewingUserId={viewingProfileId}
+                  statuses={statuses}
+                  activeTheme={activeTheme}
+                  activeTextSize={activeTextSize}
+                  onToggleTheme={toggleThemeQuick}
+                  onTextSizeChange={(size) => void setTextSizeChoice(size)}
+                  onResetToSelf={() => setViewingProfileId(null)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onUserUpdated={(user) => {
+                    setCurrentUser(user);
+                    void refreshAuth();
+                  }}
+                  onStatusesChanged={() => void refreshStatuses()}
+                  onOpenSafetyCentre={() => {
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                  onOpenReportModal={(target) => {
+                    setReportTarget(target);
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                  onOpenAdminConsole={() => setActiveTab('staff')}
+                  onOpenGuidelines={() => {
+                    setSafetyModalTab('guidelines');
+                    setSafetyModalOpen(true);
+                  }}
+                  onOpenAndroidApp={() => setAndroidModalOpen(true)}
+                  onSelectVideo={openVideoInFeed}
+                />
+              )}
+
+              {activeTab === 'staff' && (
+                <StaffDashboardView
+                  currentUser={currentUser}
+                  onConfigUpdated={(cfg) => setPlatformConfig(cfg)}
+                  onOpenVideoInFeed={openVideoInFeed}
+                  onVideoUpdated={handleVideoUpdated}
+                />
+              )}
+            </Suspense>
+          </>
         )}
-
-        <Suspense
-          fallback={
-            <div className="flex h-full min-h-[240px] w-full items-center justify-center p-6 text-sm text-[var(--hp-muted)]">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              <span>Loading view...</span>
-            </div>
-          }
-        >
-          {activeTab === 'friends' && (
-            <FriendsGroupsView
-              currentUser={currentUser}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onOpenReportModal={(target) => {
-                setReportTarget(target);
-                setSafetyModalTab('safety');
-                setSafetyModalOpen(true);
-              }}
-            />
-          )}
-
-          {activeTab === 'upload' && (
-            <UploadStudioView
-              currentUser={currentUser}
-              myVideos={myVideos}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onUserUpdated={(user) => setCurrentUser(user)}
-              onVideoCreated={handleVideoCreated}
-              onVideoUpdated={handleVideoUpdated}
-              onVideoDeleted={handleVideoDeleted}
-            />
-          )}
-
-          {activeTab === 'inbox' && (
-            <InboxView
-              currentUser={currentUser}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onOpenSafetyCentre={() => {
-                setSafetyModalTab('safety');
-                setSafetyModalOpen(true);
-              }}
-              onReportMessage={(target) => {
-                setReportTarget(target);
-                setSafetyModalTab('safety');
-                setSafetyModalOpen(true);
-              }}
-            />
-          )}
-
-          {activeTab === 'profile' && (
-            <ProfileView
-              currentUser={currentUser}
-              viewingUserId={viewingProfileId}
-              activeTheme={activeTheme}
-              activeTextSize={activeTextSize}
-              onToggleTheme={toggleThemeQuick}
-              onTextSizeChange={(size) => void setTextSizeChoice(size)}
-              onResetToSelf={() => setViewingProfileId(null)}
-              onRequireAuth={() => setAuthModalOpen(true)}
-              onUserUpdated={(user) => {
-                setCurrentUser(user);
-                refreshAuth();
-              }}
-              onOpenSafetyCentre={() => {
-                setSafetyModalTab('safety');
-                setSafetyModalOpen(true);
-              }}
-              onOpenReportModal={(target) => {
-                setReportTarget(target);
-                setSafetyModalTab('safety');
-                setSafetyModalOpen(true);
-              }}
-              onOpenAdminConsole={() => {
-                setSafetyModalTab('admin');
-                setSafetyModalOpen(true);
-              }}
-              onOpenGuidelines={() => {
-                setSafetyModalTab('guidelines');
-                setSafetyModalOpen(true);
-              }}
-              onOpenAndroidApp={() => setAndroidModalOpen(true)}
-              onSelectVideo={() => setActiveTab('home')}
-            />
-          )}
-        </Suspense>
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (transparent over active Home video feed, themed surface elsewhere) */}
+      {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav
         aria-label="Mobile primary navigation"
-        className={`fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 items-center lg:hidden ${
-          activeTab === 'home' && videos.length > 0
+        className={`fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-6 items-center lg:hidden ${
+          !soundLibraryOpen && activeTab === 'home' && videos.length > 0
             ? 'border-t border-transparent bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white'
             : 'border-t border-[var(--hp-border)] bg-[var(--hp-surface)]/95 backdrop-blur-md text-[var(--hp-text)]'
         }`}
       >
-        {navItems.map((item) => {
+        {mobileNavItems.map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
-          const overlayNav = activeTab === 'home' && videos.length > 0;
+          const active = !soundLibraryOpen && activeTab === item.id;
+          const overlayNav = !soundLibraryOpen && activeTab === 'home' && videos.length > 0;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => {
+                setSoundLibraryOpen(false);
                 if (item.id === 'profile') setViewingProfileId(null);
                 setActiveTab(item.id);
               }}
@@ -638,7 +766,7 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onSuccess={(user) => {
           setCurrentUser(user);
-          refreshAuth();
+          void refreshAuth();
         }}
         onRefreshSession={refreshAuth}
       />

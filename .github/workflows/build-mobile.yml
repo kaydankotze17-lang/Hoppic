@@ -1,0 +1,59 @@
+name: Build HopPic Mobile Apps (APK & IPA)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - '.github/workflows/build-mobile.yml'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Live HopPic Web URL (used for OTA web sync)'
+        required: false
+        default: 'https://hoppic.pages.dev'
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Set production base URL
+        run: |
+          BASE_URL="${{ github.event.inputs.base_url || 'https://hoppic.pages.dev' }}"
+          sed -i "s|http://10.0.2.2:3000|${BASE_URL}|g" android/app/build.gradle.kts
+      - name: Build Android APK
+        working-directory: android
+        run: gradle assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hoppic-android-apk
+          path: android/app/build/outputs/apk/**/*.apk
+
+  build-ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set production base URL
+        run: |
+          BASE_URL="${{ github.event.inputs.base_url || 'https://hoppic.pages.dev' }}"
+          /usr/libexec/PlistBuddy -c "Set :HOPPIC_BASE_URL ${BASE_URL}" ios/HopPic/Info.plist
+      - name: Build iOS app bundle
+        working-directory: ios
+        run: |
+          xcodebuild -project HopPic.xcodeproj -scheme HopPic -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR=build
+          mkdir -p build/Payload
+          cp -R build/HopPic.app build/Payload/
+          cd build && zip -r hoppic-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hoppic-ios-ipa
+          path: ios/build/hoppic-ios-unsigned.ipa

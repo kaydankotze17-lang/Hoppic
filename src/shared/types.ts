@@ -136,6 +136,8 @@ export interface VideoRecord {
   trimStartSec: number;
   trimEndSec: number;
   textOverlay: string;
+  videoFilter?: string;
+  isForKids?: boolean;
   visibility: VideoVisibility;
   processingStatus: ProcessingStatus;
   rightsBasis: RightsBasis;
@@ -149,6 +151,10 @@ export interface VideoRecord {
   allowDownloads: boolean;
   watermarkIncludeCreator?: boolean;
   isFeatured: boolean;
+  viralBoostActive?: boolean;
+  viralBoostByUserId?: string | null;
+  viralBoostAt?: string | null;
+  viralSeenViewerIds?: string[];
   isArchived?: boolean;
   archivedAt?: string | null;
   likesCount: number;
@@ -399,7 +405,7 @@ export interface MediaAssetRecord {
   id: string;
   ownerId: string;
   category: StorageCategory;
-  kind: 'video' | 'avatar' | 'banner' | 'group_banner' | 'thumbnail' | 'attachment';
+  kind: 'video' | 'avatar' | 'banner' | 'group_banner' | 'thumbnail' | 'attachment' | 'status';
   url: string;
   provider: StorageProviderId;
   mimeType: string;
@@ -517,5 +523,100 @@ export interface ExternalScrapeStatus {
   lastBatchAt: string | null;
   lastError: string | null;
   catalogVersion?: number;
+}
+
+export interface TeamApplicationAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface TeamApplicationRecord {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  teamId: TeamId;
+  answers: TeamApplicationAnswer[];
+  status: 'pending' | 'approved' | 'declined';
+  reviewedBy: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgeVerificationSubmission {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  selfieDataUrl: string;
+  idDocumentDataUrl: string;
+  confirmedHumanOnly: boolean;
+  status: 'pending' | 'approved' | 'declined';
+  reviewedBy: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+  purgedAt: string | null;
+}
+
+export type UserActivityKind =
+  | 'video_upload'
+  | 'video_like'
+  | 'video_save'
+  | 'comment'
+  | 'status_post'
+  | 'report'
+  | 'age_verification'
+  | 'team_application';
+
+export interface UserActivityItem {
+  id: string;
+  userId: string;
+  kind: UserActivityKind;
+  title: string;
+  detail: string;
+  targetId?: string | null;
+  createdAt: string;
+}
+
+export interface UserStatusStory {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  mediaUrl: string;
+  mediaKind: 'text' | 'image' | 'video';
+  text: string;
+  backgroundTone: string;
+  viewsCount: number;
+  viewerIds: string[];
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface SoundSummary {
+  slug: string;
+  title: string;
+  artistLabel: string;
+  audioUrl: string;
+  usesCount: number;
+  totalViews: number;
+  isTrending: boolean;
+  samplePosterUrl: string;
+}
+
+export interface StaffDashboardStats {
+  onlineUsersCount: number;
+  totalUsersCount: number;
+  totalVideosUploadedCount: number;
+  totalStorageUsedBytes: number;
+  storageQuotaBytes: number;
+  pendingReportsCount: number;
+  pendingCreatorAppsCount: number;
+  pendingTeamAppsCount: number;
+  pendingAgeVerificationsCount: number;
+  activeViralPushCount: number;
 }
 

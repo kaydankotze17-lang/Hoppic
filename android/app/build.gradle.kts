@@ -11,8 +11,8 @@ android {
         applicationId = "com.hoppic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         // Set this to your live HopPic server URL (or http://10.0.2.2:3000 for Android Emulator)
         buildConfigField("String", "HOPPIC_BASE_URL", "\"http://10.0.2.2:3000\"")

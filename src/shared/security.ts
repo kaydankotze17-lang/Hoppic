@@ -8,7 +8,7 @@
  * them fast and easy to verify with automated unit tests (`npm test`).
  */
 
-import type { AgeCategory, PlatformRole, ReportStatus } from './types';
+import type { AgeCategory, PlatformRole, ReportStatus, TeamApplicationAnswer, TeamId } from './types';
 
 export interface SecretFinding {
   label: string;
@@ -67,7 +67,7 @@ export function scanForSecrets(text: string): SecretScanResult {
 
 export interface UploadGuardResult {
   ok: boolean;
-  detectedType: 'mp4' | 'webm' | 'jpeg' | 'png' | 'unknown';
+  detectedType: 'mp4' | 'webm' | 'jpeg' | 'png' | 'gif' | 'webp' | 'unknown';
   reason?: string;
 }
 
@@ -79,7 +79,7 @@ export interface UploadGuardResult {
 export function validateUploadSignature(
   bytes: Uint8Array,
   declaredMime: string,
-  kind: 'video' | 'image',
+  kind: 'video' | 'image' | 'animated_profile_media',
   maxBytes: number,
 ): UploadGuardResult {
   if (!bytes || bytes.length === 0) {
@@ -133,6 +133,24 @@ export function validateUploadSignature(
     bytes[2] === 0x4e &&
     bytes[3] === 0x47;
 
+  // GIF signature: GIF8
+  const isGif =
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38;
+
+  // WebP signature: RIFF....WEBP
+  const isWebp =
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50;
+
   if (kind === 'video') {
     if (isMp4) {
       return { ok: true, detectedType: 'mp4' };
@@ -149,6 +167,16 @@ export function validateUploadSignature(
 
   if (isJpeg) return { ok: true, detectedType: 'jpeg' };
   if (isPng) return { ok: true, detectedType: 'png' };
+
+  if (kind === 'animated_profile_media') {
+    if (isGif) return { ok: true, detectedType: 'gif' };
+    if (isWebp) return { ok: true, detectedType: 'webp' };
+    return {
+      ok: false,
+      detectedType: 'unknown',
+      reason: 'Blocked by Upload Guard: profile & status images support JPEG, PNG, WebP, or animated GIF.',
+    };
+  }
 
   return {
     ok: false,
@@ -337,3 +365,234 @@ export function getGroupUploadCapBytes(level: number): number {
   const clamped = Math.max(0, Math.min(10, Math.floor(level)));
   return LEVEL_UPLOAD_CAPS_MB[clamped] * 1024 * 1024;
 }
+
+// ============================================================================
+// TEAM APPLICATIONS (10 QUESTIONS PER TEAM) & TEAM-ENFORCED RBAC
+// ============================================================================
+export interface TeamDefinition {
+  id: TeamId;
+  name: string;
+  shortRole: string;
+  permissionsSummary: string;
+  questions: string[];
+}
+
+export const TEAM_CATALOG: Record<TeamId, TeamDefinition> = {
+  trust_safety: {
+    id: 'trust_safety',
+    name: 'Trust & Safety',
+    shortRole: 'Adult 18+ Selfie+ID review (adults only), safety escalations, minor-safety defense',
+    permissionsSummary: 'Access Staff Dashboard, review reports, verify 18+ ID requests (if 18+), enforce account holds.',
+    questions: [
+      'Why do you want to join HopPic Trust & Safety rather than another team?',
+      'Describe how you handle urgent minor-safety or self-harm reports with calm speed.',
+      'What makes a human ID + selfie verification valid versus suspicious or altered?',
+      'How do you keep confidential user verification details strictly private and never externalized?',
+      'When two users accuse each other of harassment in DMs, what context do you inspect first?',
+      'Explain the difference between teen safety protections and adult 18+ group eligibility.',
+      'How would you communicate a restriction to a creator clearly without escalating conflict?',
+      'What checks would you do before overriding a moderation appeal?',
+      'Describe a conflict-of-interest situation and how you would recuse yourself.',
+      'How many hours per week can you consistently dedicate to Trust & Safety queues?',
+    ],
+  },
+  report_triage: {
+    id: 'report_triage',
+    name: 'Report Triage',
+    shortRole: 'First-pass report classification, priority sorting, evidence notes & escalations',
+    permissionsSummary: 'Access Staff Dashboard, classify reports, request details, escalate to Moderation or close invalid claims.',
+    questions: [
+      'What makes clean report triage essential for a fast-moving short-video feed?',
+      'How do you prioritize 20 incoming reports in your queue at the same time?',
+      'When is it better to Request More Info instead of immediately escalating?',
+      'What details belong in an internal triage note so a Moderator can decide fast?',
+      'How do you spot coordinated false mass-reporting against a creator?',
+      'Explain why teen triage reviewers do not handle adult-sensitive or graphic queues.',
+      'What makes a video timestamp report especially helpful for copyright or safety review?',
+      'If a report mentions harassment inside a community group chat, what steps do you log?',
+      'What tone should every triage status update reflect?',
+      'What weekly availability can you commit to live report queues?',
+    ],
+  },
+  moderation: {
+    id: 'moderation',
+    name: 'Moderation',
+    shortRole: 'Content enforcement, comment/video takedowns, account limits & appeals',
+    permissionsSummary: 'Access Staff Dashboard, issue decisions on escalated reports, hide/limit violating accounts, approve appeals.',
+    questions: [
+      'What separates fair, consistent enforcement from overly harsh moderation?',
+      'How do you handle a popular creator breaking community rules with a trending clip?',
+      'When should an account receive a temporary limitation versus immediate suspension?',
+      'Describe how you evaluate context, satire, or news clips before removing content.',
+      'Why must appeals be reviewed by someone different from the original moderator?',
+      'How do you enforce Made for Kids rules when mature audio or captions appear?',
+      'How would you react if a user insults you directly inside a ticket or DM?',
+      'What evidence is needed to uphold a copyright or impersonation report?',
+      'How do you maintain consistency across night and daytime moderation shifts?',
+      'Share an example of a difficult moderation decision you would approach step-by-step.',
+    ],
+  },
+  support: {
+    id: 'support',
+    name: 'User Support',
+    shortRole: 'Account recovery assistance, bug intake, onboarding help & member guidance',
+    permissionsSummary: 'Access Staff Dashboard, assist locked-out users, respond to support escalations, triage platform bugs.',
+    questions: [
+      'What makes a support response feel genuinely helpful and human instead of scripted?',
+      'A user says they lost access to 2FA and cannot sign in—walk through your steps.',
+      'How do you reassure a user experiencing a video playback or upload bug on older Android?',
+      'Where do you check recent account status details without asking for passwords?',
+      'How do you handle a frustrated user who demands an instant unban you cannot grant?',
+      'Describe how you write clear bug reproduction steps for Engineering.',
+      'How would you explain HopPic storage quotas and 30/60/90-day archive tips kindly?',
+      'What information should never be asked for or shared in a support chat?',
+      'How do you balance speed and thoroughness during an outage or spike?',
+      'What weekly schedule suits you for answering member support requests?',
+    ],
+  },
+  creator_relations: {
+    id: 'creator_relations',
+    name: 'Creator Relations & Viral',
+    shortRole: 'Creator Beta approvals, Viral Spotlight pushes, sound & trend curation',
+    permissionsSummary: 'Access Staff Dashboard, approve/revoke Creator Beta applications, trigger one-time Viral Spotlight pushes.',
+    questions: [
+      'What signals show a creator deserves Verified Creator Beta access on HopPic?',
+      'How do you distinguish genuine breakout hooks from engagement bait before pushing a video viral?',
+      'Why does HopPic deliver manual Viral pushes once per viewer rather than endlessly?',
+      'How can sounds, edits, and remix challenges spark positive creator momentum?',
+      'What feedback would you give a promising creator whose application is paused?',
+      'How do you spot external re-uploads disguised as original HopPic creator work?',
+      'What niches or styles do you think HopPic should spotlight next?',
+      'How would you organize a seasonal creator spotlight campaign?',
+      'How do you stay objective so personal friendships never sway Viral Spotlight picks?',
+      'Share 2 creators or video formats you admire and explain why audiences stick around.',
+    ],
+  },
+  engineering: {
+    id: 'engineering',
+    name: 'Engineering & Security',
+    shortRole: 'Storage telemetry, health diagnostics, scraper performance & security hardening',
+    permissionsSummary: 'Access Staff Dashboard, view live server/storage telemetry, export backups, manage external scraper health.',
+    questions: [
+      'What experience do you have debugging TypeScript, React, or Cloudflare Workers?',
+      'How do you diagnose a memory spike or slow video preload on low-end mobile devices?',
+      'Explain why edge Workers disallow top-level random number generation or network calls.',
+      'What makes magic-byte Upload Guard verification stronger than trusting MIME headers?',
+      'How do you audit CSRF, cookie SameSite rules, and OAuth state nonces?',
+      'Describe a clean way to eliminate duplicate media files and orphaned storage safely.',
+      'How would you keep animated GIF avatars fast without lagging the scroll feed?',
+      'What metrics matter most when monitoring an external feed catalog refresh?',
+      'How do you ship database migrations safely when older clients are still open?',
+      'What would be your very first technical improvement on HopPic?',
+    ],
+  },
+  community: {
+    id: 'community',
+    name: 'Community & Events',
+    shortRole: 'Featured community groups, live Hype events, challenge prompts & welcome care',
+    permissionsSummary: 'Access Staff Dashboard (read metrics), run group challenges, suggest Viral Spotlights, guide new members.',
+    questions: [
+      'How do you turn silent viewers into active, welcoming members inside Groups?',
+      'Pitch a weekend HopPic video challenge that anyone can film in under 30 seconds.',
+      'How would you resolve conflict inside a fast-growing hobby group before it escalates?',
+      'What makes a Community Group description and rule list clear and inviting?',
+      'How can Hype Points and level perks reward helpful group members fairly?',
+      'What signs show an event or livestream schedule needs better moderation?',
+      'How would you welcome creators moving from other short-video platforms?',
+      'Describe how you spotlight small niche communities alongside large meme groups.',
+      'What metrics prove a community event actually succeeded?',
+      'Tell us about a community you helped grow or keep healthy in the past.',
+    ],
+  },
+};
+
+export function hasStaffConsoleAccess(role: PlatformRole, teams: TeamId[] = []): boolean {
+  if (isStaffOrFounder(role)) return true;
+  return Array.isArray(teams) && teams.length > 0;
+}
+
+export function canTeamTriageReports(role: PlatformRole, teams: TeamId[] = []): boolean {
+  return (
+    canAccessTriageQueue(role) ||
+    teams.includes('trust_safety') ||
+    teams.includes('report_triage') ||
+    teams.includes('moderation')
+  );
+}
+
+export function canTeamEnforceModeration(role: PlatformRole, teams: TeamId[] = []): boolean {
+  return (
+    canPerformModerationEnforcement(role) ||
+    teams.includes('trust_safety') ||
+    teams.includes('moderation')
+  );
+}
+
+export function canTeamReviewCreatorApplications(role: PlatformRole, teams: TeamId[] = []): boolean {
+  return (
+    canPerformModerationEnforcement(role) ||
+    teams.includes('creator_relations') ||
+    teams.includes('trust_safety')
+  );
+}
+
+export function canTeamReviewAgeVerification(
+  role: PlatformRole,
+  teams: TeamId[] = [],
+  ageCategory: AgeCategory = 'teen',
+): boolean {
+  if (role === 'founder' || role === 'executive' || role === 'administrator') return true;
+  if (ageCategory !== 'adult') return false;
+  return role === 'moderator' || teams.includes('trust_safety');
+}
+
+export function canTeamPushViralVideo(role: PlatformRole, teams: TeamId[] = []): boolean {
+  return (
+    role === 'founder' ||
+    role === 'executive' ||
+    role === 'administrator' ||
+    role === 'moderator' ||
+    teams.includes('creator_relations') ||
+    teams.includes('community')
+  );
+}
+
+export function canTeamManageEngineering(role: PlatformRole, teams: TeamId[] = []): boolean {
+  return role === 'founder' || role === 'executive' || role === 'administrator' || teams.includes('engineering');
+}
+
+export function validateTeamApplicationAnswers(
+  teamId: TeamId,
+  answers: Array<{ question?: string; answer?: string }>,
+): { ok: boolean; reason?: string; normalized: TeamApplicationAnswer[] } {
+  const def = TEAM_CATALOG[teamId];
+  if (!def) {
+    return { ok: false, reason: 'Invalid team selected.', normalized: [] };
+  }
+  if (!Array.isArray(answers) || answers.length !== def.questions.length) {
+    return {
+      ok: false,
+      reason: `Please answer all ${def.questions.length} application questions.`,
+      normalized: [],
+    };
+  }
+  const normalized: TeamApplicationAnswer[] = [];
+  for (let i = 0; i < def.questions.length; i += 1) {
+    const entry = answers[i];
+    const questionText = def.questions[i] || '';
+    const answerText = typeof entry?.answer === 'string' ? entry.answer.trim() : '';
+    if (answerText.length < 4) {
+      return {
+        ok: false,
+        reason: `Question ${i + 1} needs a complete answer (at least 4 characters).`,
+        normalized: [],
+      };
+    }
+    normalized.push({
+      question: questionText,
+      answer: answerText.slice(0, 1200),
+    });
+  }
+  return { ok: true, normalized };
+}
+

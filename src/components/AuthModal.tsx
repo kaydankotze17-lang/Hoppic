@@ -2,8 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
-import type { AgeCategory, PrivateAccountDetails } from '../shared/types';
-import { CustomSelect } from './ui/CustomSelect';
+import type { PrivateAccountDetails } from '../shared/types';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -30,7 +29,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regUsername, setRegUsername] = useState('');
   const [regDisplayName, setRegDisplayName] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regAgeCategory, setRegAgeCategory] = useState<AgeCategory>('teen');
 
   const [verifyEmail, setVerifyEmail] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
@@ -178,7 +176,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           username: regUsername,
           displayName: regDisplayName,
           password: regPassword,
-          ageCategory: regAgeCategory,
         }),
       });
       setVerifyEmail(res.email);
@@ -537,22 +534,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
               />
             </div>
-            <div>
-              <label htmlFor="reg-age" className="block text-xs font-medium text-[var(--hp-muted)]">
-                Age Group (Kept private for safety)
-              </label>
-              <div className="mt-1">
-                <CustomSelect
-                  id="reg-age"
-                  ariaLabel="Age Group"
-                  value={regAgeCategory}
-                  onChange={(val) => setRegAgeCategory(val as AgeCategory)}
-                  options={[
-                    { value: 'teen', label: 'Teen', description: 'Standard age-safe communities' },
-                    { value: 'adult', label: 'Adult 18+', description: 'Full access including 18+ communities' },
-                  ]}
-                />
-              </div>
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--hp-muted)]">
+              All new accounts start in standard safety mode. Adult 18+ communities unlock later inside Profile Settings using human-reviewed Selfie + ID checks (never AI, never sold or shared).
             </div>
             <button
               type="submit"
