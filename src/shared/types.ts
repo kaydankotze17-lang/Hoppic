@@ -130,6 +130,20 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   selfbotStrikes: number;
 }
 
+export type EditCategory =
+  | 'Anime edits'
+  | 'Movie and TV edits'
+  | 'Gaming edits'
+  | 'Sports edits'
+  | 'Cinematic edits'
+  | 'Music edits'
+  | 'Creative transitions'
+  | 'Other original video edits';
+
+export type VideoStorageClass = 'direct_upload' | 'external_index';
+
+export type ThumbnailStatus = 'pending' | 'ready' | 'failed';
+
 export interface VideoRecord {
   id: string;
   creatorId: string;
@@ -140,6 +154,13 @@ export interface VideoRecord {
   caption: string;
   hashtags: string[];
   topics?: DiscoveryTopic[];
+  editCategory?: EditCategory | null;
+  isEdit?: boolean;
+  storageClass?: VideoStorageClass;
+  thumbnailStatus?: ThumbnailStatus;
+  editQualityScore?: number;
+  duplicateFlagged?: boolean;
+  processingError?: string | null;
   language?: string;
   publishedAt?: string;
   safetyClass?: 'safe' | 'restricted' | 'review';
@@ -643,6 +664,8 @@ export interface StaffDashboardStats {
   pendingAppealsCount?: number;
   pendingSearchReportsCount?: number;
   pendingPromotionsCount?: number;
+  pendingProcessingJobsCount?: number;
+  flaggedDuplicatesCount?: number;
 }
 
 export type TransparencyMode = 'solid' | 'balanced' | 'glass';
@@ -1000,5 +1023,81 @@ export interface AdReportRecord {
   status: 'open' | 'action_taken' | 'dismissed';
   createdAt: string;
 }
+
+export interface VideoProcessingJobRecord {
+  id: string;
+  videoId: string;
+  videoTitle: string;
+  creatorId: string;
+  storageClass: VideoStorageClass;
+  jobType: 'transcode_metadata' | 'thumbnail_extract' | 'external_refresh' | 'duplicate_check';
+  status: 'pending' | 'processing' | 'ready' | 'failed';
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlatformAnalyticsPayload {
+  totalVideos: number;
+  directUploadedVideos: number;
+  externalIndexedVideos: number;
+  editVideosCount: number;
+  totalViews: number;
+  totalLikes: number;
+  totalSaves: number;
+  totalComments: number;
+  activeUsers5m: number;
+  totalSignedUpUsers: number;
+  approvedCreatorsCount: number;
+  categoryBreakdown: Array<{ category: EditCategory; count: number; totalViews: number }>;
+  topicBreakdown: Array<{ topic: DiscoveryTopic; count: number }>;
+  uploadsLast7Days: Array<{ date: string; directUploads: number; externalIndexed: number }>;
+}
+
+export interface SystemHealthPayload {
+  runtime: 'cloudflare_worker' | 'nodejs';
+  status: 'healthy' | 'degraded';
+  timestamp: string;
+  database: {
+    provider: 'supabase_postgres' | 'cloudflare_kv' | 'local_json';
+    connected: boolean;
+    schemaVersion: string;
+  };
+  objectStorage: {
+    activeProvider: 'cloudinary' | 'supabase_storage' | 'local_beta';
+    cloudinaryConfigured: boolean;
+    supabaseConfigured: boolean;
+    cdnDeliveryEnabled: boolean;
+    maxDirectUploadBytes: number;
+    poolUsedBytes: number;
+    poolQuotaBytes: number;
+  };
+  videoCapacity: {
+    directUploadsCount: number;
+    externalIndexedCount: number;
+    trackedMediaAssetsCount: number;
+    thumbnailReadyCount: number;
+    thumbnailFailedCount: number;
+  };
+  processingQueue: {
+    pendingCount: number;
+    processingCount: number;
+    readyCount: number;
+    failedCount: number;
+    recentJobs: VideoProcessingJobRecord[];
+  };
+  cacheAndBandwidth: {
+    entriesCount: number;
+    maxEntries: number;
+    hits: number;
+    misses: number;
+    hitRatePct: number;
+    invalidations: number;
+    bandwidthServedBytes: number;
+    requestsServedCount: number;
+  };
+}
+
 
 

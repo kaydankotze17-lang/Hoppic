@@ -9,6 +9,7 @@
 import type {
   AppearanceSettings,
   DiscoveryTopic,
+  EditCategory,
   PlusPlanId,
   ProfileDecorationId,
   ProfileLayoutStyle,
@@ -25,6 +26,7 @@ import type {
   TransparencyMode,
   UserRecommendationState,
   VideoRecord,
+  VideoStorageClass,
 } from './types';
 
 export const POLICY_LAST_UPDATED = '2026-12-14';
@@ -1122,3 +1124,271 @@ export function selectActiveSponsoredPromotion(
   candidates.sort((a, b) => (b.budgetUsdCents - b.spentUsdCents) - (a.budgetUsdCents - a.spentUsdCents));
   return candidates[0];
 }
+
+// ============================================================================
+// EDIT DISCOVERY, EDIT CATEGORIES & FAIR EDIT QUALITY ENGINE
+// ============================================================================
+export const EDIT_CATEGORIES: EditCategory[] = [
+  'Anime edits',
+  'Movie and TV edits',
+  'Gaming edits',
+  'Sports edits',
+  'Cinematic edits',
+  'Music edits',
+  'Creative transitions',
+  'Other original video edits',
+];
+
+export function resolveVideoStorageClass(
+  video: Pick<VideoRecord, 'storageClass' | 'rightsBasis' | 'externalSourceUrl'>,
+): VideoStorageClass {
+  if (video.storageClass === 'direct_upload' || video.storageClass === 'external_index') {
+    return video.storageClass;
+  }
+  return video.rightsBasis === 'authorised_embed' || Boolean(video.externalSourceUrl)
+    ? 'external_index'
+    : 'direct_upload';
+}
+
+export function classifyEditCategory(
+  video: Pick<VideoRecord, 'title' | 'caption' | 'hashtags' | 'soundTitle' | 'editCategory' | 'isEdit' | 'topics'>,
+): { isEdit: boolean; editCategory: EditCategory } {
+  if (video.editCategory && EDIT_CATEGORIES.includes(video.editCategory)) {
+    return { isEdit: true, editCategory: video.editCategory };
+  }
+
+  const blob = `${video.title} ${video.caption} ${(video.hashtags || []).join(' ')} ${video.soundTitle}`.toLowerCase();
+  const hasExplicitEditCue =
+    /\b(edit|edits|amv|twixtor|velocity|transition|transitions|montage|fancam|colorgrade|vfx|aftereffects|capcut|alightmotion|cut)\b/.test(
+      blob,
+    );
+
+  let detected: EditCategory = 'Other original video edits';
+  if (/\b(anime|amv|manga|shonen|jujutsu|naruto|bleach|onepiece|aot|chainsaw|gojo|sakura|studio ghibli)\b/.test(blob)) {
+    detected = 'Anime edits';
+  } else if (/\b(movie|film|cinema|series|tv|show|marvel|spiderman|batman|interstellar|arcane|breakingbad|stranger)\b/.test(blob)) {
+    detected = 'Movie and TV edits';
+  } else if (/\b(gaming|game|valorant|fortnite|minecraft|elden|fps|clutch|fragmovie|esports|cod|apex|montage)\b/.test(blob)) {
+    detected = 'Gaming edits';
+  } else if (/\b(sport|sports|football|soccer|nba|basketball|f1|ufc|skate|goal|dunk|highlights|athlete)\b/.test(blob)) {
+    detected = 'Sports edits';
+  } else if (/\b(cinematic|film|lut|colorgrade|4k|aesthetic|skyline|travel|camera|drone|sony)\b/.test(blob)) {
+    detected = 'Cinematic edits';
+  } else if (/\b(transition|transitions|matchcut|whip|zoom|velocity|beatdrop|loop)\b/.test(blob)) {
+    detected = 'Creative transitions';
+  } else if (/\b(music|remix|synth|beat|song|audio|guitar|piano|concert|slowed|reverb|phonk)\b/.test(blob)) {
+    detected = 'Music edits';
+  }
+
+  const isEdit = Boolean(video.isEdit) || hasExplicitEditCue || detected !== 'Other original video edits';
+  return { isEdit, editCategory: detected };
+}
+
+/**
+ * Flags identical spam duplicates for human moderation review without auto-stripping
+ * legitimate creative edits that share popular anime/movie characters or trending audio.
+ */
+export function detectSpamDuplicateCandidate(
+  video: Pick<VideoRecord, 'id' | 'creatorId' | 'title' | 'durationSec' | 'contentHash' | 'externalSourceUrl'>,
+  seenFingerprints: Set<string>,
+): { isDuplicateCandidate: boolean; reason: string | null } {
+  const hashKey = video.contentHash ? `hash:${video.contentHash}` : '';
+  const urlKey = video.externalSourceUrl ? `url:${video.externalSourceUrl.trim().toLowerCase()}` : '';
+  const sameCreatorBurstKey = `creator:${video.creatorId}:${video.title.trim().toLowerCase()}:${Math.round(video.durationSec || 0)}`;
+
+  if (hashKey && seenFingerprints.has(hashKey)) {
+    return { isDuplicateCandidate: true, reason: 'Identical media file hash already indexed.' };
+  }
+  if (urlKey && seenFingerprints.has(urlKey)) {
+    return { isDuplicateCandidate: true, reason: 'Duplicate external video URL already indexed.' };
+  }
+  if (seenFingerprints.has(sameCreatorBurstKey)) {
+    return { isDuplicateCandidate: true, reason: 'Same creator posted duplicate title and duration.' };
+  }
+
+  if (hashKey) seenFingerprints.add(hashKey);
+  if (urlKey) seenFingerprints.add(urlKey);
+  seenFingerprints.add(sameCreatorBurstKey);
+  return { isDuplicateCandidate: false, reason: null };
+}
+
+export function computeEditQualityScore(
+  video: VideoRecord,
+  options: {
+    authorVideoCount?: number;
+    nowMs?: number;
+  } = {},
+): {
+  eligible: boolean;
+  score: number;
+  isRisingCreatorBoost: boolean;
+  breakdown: {
+    presentation: number;
+    satisfaction: number;
+    freshness: number;
+    smallCreatorOpportunity: number;
+  };
+} {
+  if (
+    video.isArchived ||
+    video.processingStatus !== 'ready' ||
+    video.safetyClass === 'restricted' ||
+    video.availabilityStatus === 'broken_embed' ||
+    video.availabilityStatus === 'deleted' ||
+    video.duplicateFlagged
+  ) {
+    return {
+      eligible: false,
+      score: -1,
+      isRisingCreatorBoost: false,
+      breakdown: { presentation: 0, satisfaction: 0, freshness: 0, smallCreatorOpportunity: 0 },
+    };
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  // 1. Editing craft & visual presentation (30%)
+  let presentation = 0.25;
+  if (video.videoFilter && video.videoFilter !== 'none') presentation += 0.2;
+  if (video.textOverlay && video.textOverlay.trim().length > 0) presentation += 0.12;
+  if (video.soundTitle && video.soundTitle !== 'Original Audio') presentation += 0.15;
+  if ((video.hashtags || []).length >= 2) presentation += 0.13;
+  if (video.durationSec >= 5 && video.durationSec <= 120) presentation += 0.15;
+  presentation = Math.min(1, presentation);
+
+  // 2. Viewer satisfaction & completion signals (30%) — saves/reposts weigh more than raw likes; never raw view count alone
+  const views = Math.max(15, video.viewsCount || 0);
+  const satisfactionNumerator =
+    (video.savesCount || 0) * 2.4 +
+    (video.repostsCount || 0) * 2.1 +
+    (video.commentsCount || 0) * 1.4 +
+    Math.min(video.likesCount || 0, views * 0.45) * 0.45;
+  const satisfaction = Math.min(1, satisfactionNumerator / (Math.sqrt(views) * 2.8 + 12));
+
+  // 3. Freshness (20%)
+  const ageHours = Math.max(0, (nowMs - (Date.parse(video.publishedAt || video.createdAt) || nowMs)) / 3_600_000);
+  const freshness = Math.exp(-ageHours / 140);
+
+  // 4. Small / new creator fair opportunity boost (20%)
+  const authorUploads = options.authorVideoCount ?? 2;
+  const isRisingCreator = (video.viewsCount || 0) < 2000 || authorUploads <= 3;
+  const smallCreatorOpportunity = isRisingCreator ? 0.94 : 0.42;
+
+  const total =
+    presentation * 0.3 +
+    satisfaction * 0.3 +
+    freshness * 0.2 +
+    smallCreatorOpportunity * 0.2;
+
+  return {
+    eligible: true,
+    score: Number(total.toFixed(4)),
+    isRisingCreatorBoost: isRisingCreator,
+    breakdown: {
+      presentation: Number(presentation.toFixed(3)),
+      satisfaction: Number(satisfaction.toFixed(3)),
+      freshness: Number(freshness.toFixed(3)),
+      smallCreatorOpportunity: Number(smallCreatorOpportunity.toFixed(3)),
+    },
+  };
+}
+
+export function discoverEdits(
+  videos: VideoRecord[],
+  filters: {
+    editCategory?: EditCategory | 'All';
+    sourceType?: 'all' | VideoStorageClass;
+    sort?: 'quality' | 'rising' | 'recent' | 'trending';
+    query?: string;
+    maxPerCreatorWindow?: number;
+    nowMs?: number;
+  } = {},
+): Array<VideoRecord & { editCategory: EditCategory; editQualityScore: number; isRisingCreatorBoost?: boolean }> {
+  const nowMs = filters.nowMs ?? Date.now();
+  const qLower = (filters.query || '').trim().toLowerCase();
+  const authorCounts = new Map<string, number>();
+  for (const v of videos) {
+    authorCounts.set(v.creatorId, (authorCounts.get(v.creatorId) || 0) + 1);
+  }
+
+  const seenFingerprints = new Set<string>();
+  const evaluated: Array<
+    VideoRecord & { editCategory: EditCategory; editQualityScore: number; isRisingCreatorBoost: boolean }
+  > = [];
+
+  for (const v of videos) {
+    const storageClass = resolveVideoStorageClass(v);
+    if (filters.sourceType && filters.sourceType !== 'all' && storageClass !== filters.sourceType) {
+      continue;
+    }
+
+    const classified = classifyEditCategory(v);
+    if (!classified.isEdit) continue;
+    if (filters.editCategory && filters.editCategory !== 'All' && classified.editCategory !== filters.editCategory) {
+      continue;
+    }
+
+    if (qLower) {
+      const matches =
+        v.title.toLowerCase().includes(qLower) ||
+        v.caption.toLowerCase().includes(qLower) ||
+        v.soundTitle.toLowerCase().includes(qLower) ||
+        v.creatorUsername.toLowerCase().includes(qLower) ||
+        classified.editCategory.toLowerCase().includes(qLower) ||
+        (v.hashtags || []).some((h) => h.toLowerCase().includes(qLower));
+      if (!matches) continue;
+    }
+
+    const dup = detectSpamDuplicateCandidate(v, seenFingerprints);
+    if (dup.isDuplicateCandidate) continue;
+
+    const qual = computeEditQualityScore(v, {
+      authorVideoCount: authorCounts.get(v.creatorId) || 1,
+      nowMs,
+    });
+    if (!qual.eligible) continue;
+
+    evaluated.push({
+      ...v,
+      storageClass,
+      editCategory: classified.editCategory,
+      isEdit: true,
+      editQualityScore: qual.score,
+      isRisingCreatorBoost: qual.isRisingCreatorBoost,
+    });
+  }
+
+  const sortMode = filters.sort || 'quality';
+  evaluated.sort((a, b) => {
+    if (sortMode === 'recent') {
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    }
+    if (sortMode === 'rising') {
+      return Number(b.isRisingCreatorBoost) - Number(a.isRisingCreatorBoost) || b.editQualityScore - a.editQualityScore;
+    }
+    if (sortMode === 'trending') {
+      const aTrend = a.editQualityScore * 0.65 + Math.min(0.35, Math.log10((a.viewsCount || 0) + 10) / 14);
+      const bTrend = b.editQualityScore * 0.65 + Math.min(0.35, Math.log10((b.viewsCount || 0) + 10) / 14);
+      return bTrend - aTrend;
+    }
+    return b.editQualityScore - a.editQualityScore;
+  });
+
+  // Enforce creator exposure cap so one prolific editor never floods consecutive slots
+  const cap = filters.maxPerCreatorWindow ?? 3;
+  const perCreator = new Map<string, number>();
+  const primary: typeof evaluated = [];
+  const overflow: typeof evaluated = [];
+
+  for (const item of evaluated) {
+    const count = perCreator.get(item.creatorId) || 0;
+    if (count < cap) {
+      perCreator.set(item.creatorId, count + 1);
+      primary.push(item);
+    } else {
+      overflow.push(item);
+    }
+  }
+
+  return [...primary, ...overflow];
+}
+

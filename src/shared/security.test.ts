@@ -1262,4 +1262,434 @@ test('API enforces one-time viral push, Discover & Sound Library, 18+ Selfie+ID 
   assert.equal(staffJson.stats.totalVideosUploadedCount, 1);
 });
 
+import { hashPassword, verifySignedSessionCookie } from '../server/auth';
+
+test('Persistent deterministic sessions survive isolate restarts via Bearer token and self-heal cookies', async () => {
+  const isolate1Env = {
+    HOPPIC_ENVIRONMENT: 'production',
+    APP_URL: 'https://hoppic.example.workers.dev',
+    SUPABASE_SERVICE_ROLE_KEY: 'supabase_service_key_stable_for_tests',
+  };
+  const isolate2Env = {
+    HOPPIC_ENVIRONMENT: 'production',
+    APP_URL: 'https://hoppic.example.workers.dev',
+    SUPABASE_SERVICE_ROLE_KEY: 'supabase_service_key_stable_for_tests',
+  };
+
+  // 1. Different isolate env objects without HOPPIC_SESSION_SECRET derive identical secret deterministically
+  const secret1 = getSessionSecret(isolate1Env);
+  const secret2 = getSessionSecret(isolate2Env);
+  assert.equal(secret1, secret2);
+
+  const db = createCleanInitialDatabase(0, isolate1Env);
+  db.users.push({
+    id: 'usr_persist',
+    email: 'persist@example.com',
+    username: 'persistuser',
+    displayName: 'Persist User',
+    passwordHash: hashPassword('StrongPass!2026'),
+    authProvider: 'email',
+    isVerifiedEmail: true,
+    emailVerificationCodeHash: null,
+    emailVerificationExpiresAt: null,
+    emailVerificationAttempts: 0,
+    passwordResetCodeHash: null,
+    passwordResetExpiresAt: null,
+    passwordResetAttempts: 0,
+    role: 'standard',
+    triageBadge: null,
+    teams: [],
+    badges: [],
+    accountState: 'normal',
+    creatorStatus: 'none',
+    ageCategory: 'adult',
+    avatarUrl: '',
+    bannerUrl: '',
+    bannerText: '',
+    bio: '',
+    profileTheme: 'charcoal',
+    profileFont: 'system',
+    profileTextSize: 'default',
+    twoFactorEnabled: false,
+    totpSecret: null,
+    dataSaverMode: false,
+    reducedMotion: false,
+    showInboxActivitySummary: true,
+    readReceiptsEnabled: true,
+    typingIndicatorsEnabled: true,
+    autoArchiveEnabled: false,
+    storageQuotaBytes: null,
+    blockedUserIds: [],
+    mutedUserIds: [],
+    recommendationHistoryCount: 0,
+    deletionScheduledAt: null,
+    deactivatedAt: null,
+    restrictionReason: null,
+    restrictionExpiresAt: null,
+    selfbotStrikes: 0,
+    createdAt: new Date().toISOString(),
+  });
+
+  const adapter1: WebApiPlatformAdapter = {
+    runtime: 'worker',
+    env: isolate1Env,
+    loadDb: async () => db,
+    saveDb: async () => undefined,
+    getScrapeStatus: async () => db.scrapeState,
+    runScrapeBatch: async () => db.scrapeState,
+  };
+
+  // 2. Email login issues persistent sessionToken + long-lived Set-Cookie
+  const loginResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+      },
+      body: JSON.stringify({ identifier: 'persist@example.com', password: 'StrongPass!2026' }),
+    }),
+    adapter1,
+  );
+  assert.equal(loginResp.status, 200);
+  const loginJson = (await loginResp.json()) as {
+    user: { id: string };
+    sessionToken?: string;
+  };
+  assert.equal(loginJson.user.id, 'usr_persist');
+  assert.ok(loginJson.sessionToken && loginJson.sessionToken.includes('.'));
+  const setCookie = loginResp.headers.get('set-cookie') || '';
+  assert.ok(setCookie.includes('Max-Age=31536000'));
+  assert.equal(verifySignedSessionCookie(loginJson.sessionToken, isolate2Env), db.sessions[0].id);
+
+  // 3. Simulated browser restart / cookie-blocked iframe on a brand-new Worker isolate using ONLY Bearer token
+  const adapter2: WebApiPlatformAdapter = {
+    runtime: 'worker',
+    env: isolate2Env,
+    loadDb: async () => db,
+    saveDb: async () => undefined,
+    getScrapeStatus: async () => db.scrapeState,
+    runScrapeBatch: async () => db.scrapeState,
+  };
+
+  const meResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/auth/me', {
+      headers: { Authorization: `Bearer ${loginJson.sessionToken}` },
+    }),
+    adapter2,
+  );
+  assert.equal(meResp.status, 200);
+  const meJson = (await meResp.json()) as {
+    user: { id: string } | null;
+    sessionToken?: string;
+  };
+  assert.equal(meJson.user?.id, 'usr_persist');
+  assert.equal(meJson.sessionToken, loginJson.sessionToken);
+  assert.ok((meResp.headers.get('set-cookie') || '').includes('hoppic_sid='));
+
+  // 4. Manual logout revokes the session even when invoked with Bearer token
+  const logoutResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/auth/logout', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://hoppic.example.workers.dev',
+        Authorization: `Bearer ${loginJson.sessionToken}`,
+      },
+    }),
+    adapter2,
+  );
+  assert.equal(logoutResp.status, 200);
+  assert.equal(db.sessions.length, 0);
+});
+
+test('Staff RBAC routes enforce permissions, protect private internalNotes, and log audit actions', async () => {
+  const env = {
+    HOPPIC_ENVIRONMENT: 'production',
+    APP_URL: 'https://hoppic.example.workers.dev',
+    HOPPIC_SESSION_SECRET: 'staff_rbac_test_secret_0123456789abcdef',
+  };
+  const db = createCleanInitialDatabase(0, env);
+  const now = new Date().toISOString();
+  db.users.push(
+    {
+      id: 'usr_founder_rbac',
+      email: 'kaydankotze17@gmail.com',
+      username: 'founderrbac',
+      displayName: 'Founder RBAC',
+      passwordHash: '',
+      authProvider: 'google',
+      isVerifiedEmail: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'founder',
+      triageBadge: null,
+      teams: ['trust_safety', 'engineering', 'moderation', 'creator_relations'],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'approved',
+      ageCategory: 'adult',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'charcoal',
+      profileFont: 'system',
+      profileTextSize: 'default',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: now,
+    },
+    {
+      id: 'usr_applicant',
+      email: 'applicant@example.com',
+      username: 'applicant',
+      displayName: 'Applicant',
+      passwordHash: '',
+      authProvider: 'email',
+      isVerifiedEmail: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'standard',
+      triageBadge: null,
+      teams: [],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'none',
+      ageCategory: 'adult',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'charcoal',
+      profileFont: 'system',
+      profileTextSize: 'default',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: now,
+    },
+  );
+  db.sessions.push(
+    { id: 'sid_f_rbac', userId: 'usr_founder_rbac', userAgent: 'UA', createdAt: now, lastSeenAt: now },
+    { id: 'sid_a_rbac', userId: 'usr_applicant', userAgent: 'UA', createdAt: now, lastSeenAt: now },
+  );
+  db.videos.push({
+    id: 'vid_rbac_1',
+    creatorId: 'usr_founder_rbac',
+    creatorUsername: 'founderrbac',
+    creatorDisplayName: 'Founder RBAC',
+    creatorAvatarUrl: '',
+    title: 'Clean Anime Transition Edit',
+    caption: 'AMV transitions #anime #edit',
+    hashtags: ['anime', 'edit'],
+    soundTitle: 'Original Sound',
+    soundPermittedReuse: true,
+    videoUrl: '/uploads/edit.mp4',
+    posterUrl: '',
+    mimeType: 'video/mp4',
+    fileSizeBytes: 512_000,
+    durationSec: 18,
+    trimStartSec: 0,
+    trimEndSec: 18,
+    textOverlay: '',
+    visibility: 'public',
+    processingStatus: 'ready',
+    rightsBasis: 'original_creator',
+    sourceAttribution: 'Original',
+    playbackMode: 'native_video',
+    storageClass: 'direct_upload',
+    thumbnailStatus: 'pending',
+    editCategory: 'Anime edits',
+    isEdit: true,
+    editQualityScore: 84,
+    allowComments: 'everyone',
+    allowDownloads: true,
+    watermarkIncludeCreator: true,
+    isFeatured: false,
+    isArchived: false,
+    archivedAt: null,
+    likesCount: 15,
+    commentsCount: 3,
+    repostsCount: 4,
+    savesCount: 9,
+    downloadsCount: 0,
+    viewsCount: 140,
+    createdAt: now,
+  });
+  db.videoProcessingJobs.push({
+    id: 'vpj_failed_1',
+    videoId: 'vid_rbac_1',
+    videoTitle: 'Clean Anime Transition Edit',
+    creatorId: 'usr_founder_rbac',
+    storageClass: 'direct_upload',
+    jobType: 'thumbnail_extract',
+    status: 'failed',
+    attempts: 1,
+    lastError: 'Simulated timeout',
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const adapter: WebApiPlatformAdapter = {
+    runtime: 'worker',
+    env,
+    loadDb: async () => db,
+    saveDb: async () => undefined,
+    getScrapeStatus: async () => db.scrapeState,
+    runScrapeBatch: async () => db.scrapeState,
+  };
+  const founderToken = signSessionId('sid_f_rbac', env);
+  const applicantToken = signSessionId('sid_a_rbac', env);
+
+  // 1. Standard user rejected on new Staff RBAC endpoints
+  for (const path of ['/api/staff/users', '/api/staff/videos', '/api/staff/analytics', '/api/staff/system-health']) {
+    const denied = await handleWebApiRequest(
+      new Request(`https://hoppic.example.workers.dev${path}`, {
+        headers: { Authorization: `Bearer ${applicantToken}` },
+      }),
+      adapter,
+    );
+    assert.equal(denied.status, 403, `Expected 403 for standard user on ${path}`);
+  }
+
+  // 2. Applicant submitting 15-Q staff application receives sanitized record without internalNotes
+  const answers = Array.from({ length: 15 }, (_, idx) => ({
+    questionNumber: idx + 1,
+    answer: `Thoughtful community moderation answer number ${idx + 1} with realistic community safety detail.`,
+  }));
+  const appResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff-applications', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Authorization: `Bearer ${applicantToken}`,
+      },
+      body: JSON.stringify({
+        username: 'applicant',
+        ageGroup: '18+',
+        parentAware: false,
+        preferredPosition: 'Community Moderator',
+        answers,
+        agreedToPolicies: true,
+      }),
+    }),
+    adapter,
+  );
+  assert.equal(appResp.status, 201);
+  const appJson = (await appResp.json()) as { application: Record<string, unknown> };
+  assert.equal('internalNotes' in appJson.application, false);
+
+  // 3. Founder accesses Users, Videos, Analytics, System Health, and retries processing job
+  const usersResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/users?q=applicant', {
+      headers: { Authorization: `Bearer ${founderToken}` },
+    }),
+    adapter,
+  );
+  assert.equal(usersResp.status, 200);
+  const usersJson = (await usersResp.json()) as { users: Array<{ username: string }> };
+  assert.equal(usersJson.users.length, 1);
+  assert.equal(usersJson.users[0].username, 'applicant');
+
+  const videosResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/videos?storageClass=direct_upload', {
+      headers: { Authorization: `Bearer ${founderToken}` },
+    }),
+    adapter,
+  );
+  assert.equal(videosResp.status, 200);
+  const videosJson = (await videosResp.json()) as { videos: Array<{ id: string }> };
+  assert.equal(videosJson.videos.length, 1);
+
+  const actionResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/videos/vid_rbac_1/action', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Authorization: `Bearer ${founderToken}`,
+      },
+      body: JSON.stringify({ action: 'restrict', reason: 'Manual review check' }),
+    }),
+    adapter,
+  );
+  assert.equal(actionResp.status, 200);
+  assert.equal(db.videos[0].safetyClass, 'restricted');
+  assert.ok(db.auditLogs.some((l) => l.action === 'VIDEO_RESTRICTED'));
+
+  const analyticsResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/analytics', {
+      headers: { Authorization: `Bearer ${founderToken}` },
+    }),
+    adapter,
+  );
+  assert.equal(analyticsResp.status, 200);
+  const analyticsJson = (await analyticsResp.json()) as { analytics: { directUploadedVideos: number } };
+  assert.equal(analyticsJson.analytics.directUploadedVideos, 1);
+
+  const healthResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/system-health', {
+      headers: { Authorization: `Bearer ${founderToken}` },
+    }),
+    adapter,
+  );
+  assert.equal(healthResp.status, 200);
+  const healthJson = (await healthResp.json()) as { health: { processingQueue: { failedCount: number } } };
+  assert.equal(healthJson.health.processingQueue.failedCount, 1);
+
+  const retryResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/staff/processing-jobs/vpj_failed_1/retry', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Authorization: `Bearer ${founderToken}`,
+      },
+    }),
+    adapter,
+  );
+  assert.equal(retryResp.status, 200);
+  assert.equal(db.videoProcessingJobs[0].status, 'ready');
+  assert.equal(db.videoProcessingJobs[0].attempts, 2);
+});
+
+
 

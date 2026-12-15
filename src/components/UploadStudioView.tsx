@@ -27,9 +27,11 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { EDIT_CATEGORIES } from '../shared/platformEngines';
 import { CURATED_SOUNDS, getVideoFilterCss, VIDEO_FILTERS } from '../shared/videoRules';
 import type {
   AccountStorageInsights,
+  EditCategory,
   ExternalVideoMetadata,
   PrivateAccountDetails,
   RightsBasis,
@@ -102,6 +104,16 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
 
   const [videoFilter, setVideoFilter] = useState<string>('none');
   const [madeForKidsChoice, setMadeForKidsChoice] = useState<'yes' | 'no' | null>(null);
+  const [editCategory, setEditCategory] = useState<'' | EditCategory>('');
+  const [uploadLimits, setUploadLimits] = useState<{
+    maxDirectUploadBytes: number;
+    maxDirectUploadMb: number;
+    storageMode: string;
+  }>({
+    maxDirectUploadBytes: 50 * 1024 * 1024,
+    maxDirectUploadMb: 50,
+    storageMode: 'local_beta',
+  });
 
   // Camera Recorder state
   const [cameraReady, setCameraReady] = useState(false);
@@ -133,6 +145,24 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   useEffect(() => {
     loadStorageInsights();
   }, [currentUser?.id, myVideos.length]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{
+      maxDirectUploadBytes: number;
+      maxDirectUploadMb: number;
+      storageMode: string;
+    }>('/api/videos/limits')
+      .then((res) => {
+        if (active && res.maxDirectUploadBytes > 0) {
+          setUploadLimits(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (preselectedSound?.title) {
@@ -211,6 +241,14 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     setUploadSuccess(null);
     setDuplicateNotice(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (file && file.size > uploadLimits.maxDirectUploadBytes) {
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setUploadError(
+        `This clip is ${formatMb(file.size)}, which exceeds the current ${uploadLimits.maxDirectUploadMb} MB direct upload limit (${uploadLimits.storageMode}). Trim/compress the file or link an external video URL.`,
+      );
+      return;
+    }
     setSelectedFile(file);
     if (file) {
       setPreviewUrl(URL.createObjectURL(file));
@@ -401,6 +439,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
             title: title.trim(),
             caption: caption.trim(),
             hashtags,
+            editCategory: editCategory || null,
             soundTitle,
             textOverlay,
             videoFilter,
@@ -421,6 +460,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         setStudioStep(1);
         setVideoFilter('none');
         setMadeForKidsChoice(null);
+        setEditCategory('');
         setExternalSourceUrl('');
         setInspectedExternal(null);
         setTitle('');
@@ -440,6 +480,12 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       setUploadError('Select or record a real .mp4 or .webm video clip first.');
       return;
     }
+    if (selectedFile.size > uploadLimits.maxDirectUploadBytes) {
+      setUploadError(
+        `Clip size (${formatMb(selectedFile.size)}) exceeds the ${uploadLimits.maxDirectUploadMb} MB direct upload limit.`,
+      );
+      return;
+    }
     setUploading(true);
     try {
       const form = new FormData();
@@ -447,6 +493,9 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       form.append('title', title.trim());
       form.append('caption', caption.trim());
       form.append('hashtags', hashtags);
+      if (editCategory) {
+        form.append('editCategory', editCategory);
+      }
       form.append('soundTitle', soundTitle);
       form.append('textOverlay', textOverlay);
       form.append('videoFilter', videoFilter);
@@ -478,6 +527,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       setStudioStep(1);
       setVideoFilter('none');
       setMadeForKidsChoice(null);
+      setEditCategory('');
       setSelectedFile(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -1065,10 +1115,12 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                   >
                     <UploadCloud className="h-6 w-6" />
                     <span className="mt-1.5 text-sm font-medium">
-                      {selectedFile ? selectedFile.name : 'Choose MP4 or WebM Video (Max 50 MB)'}
+                      {selectedFile
+                        ? `${selectedFile.name} (${formatMb(selectedFile.size)})`
+                        : `Choose MP4 or WebM Video (Max ${uploadLimits.maxDirectUploadMb} MB)`}
                     </span>
                     <span className="mt-0.5 text-xs text-[var(--hp-muted)]">
-                      MP4 and WebM supported · Up to 50 MB per video
+                      MP4 and WebM supported · Infrastructure cap: {uploadLimits.maxDirectUploadMb} MB ({uploadLimits.storageMode.replace('_', ' ')})
                     </span>
                     <input
                       id="video-file-input"
@@ -1380,6 +1432,24 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                     value={soundTitle}
                     onChange={(e) => setSoundTitle(e.target.value)}
                     className="mt-1 w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="vid-edit-category" className="block text-xs font-medium text-[var(--hp-muted)]">
+                  Edit Category (Optional · Edit Discover)
+                </label>
+                <div className="mt-1">
+                  <CustomSelect
+                    id="vid-edit-category"
+                    ariaLabel="Edit category"
+                    value={editCategory}
+                    onChange={(val) => setEditCategory(val as '' | EditCategory)}
+                    options={[
+                      { value: '', label: 'Not a specific edit (auto-detect or general video)' },
+                      ...EDIT_CATEGORIES.map((cat) => ({ value: cat, label: cat })),
+                    ]}
                   />
                 </div>
               </div>

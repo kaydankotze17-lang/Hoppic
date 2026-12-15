@@ -49,20 +49,26 @@ import {
 } from '../shared/videoRules';
 import {
   COUNTRY_NAMES_MAP,
+  EDIT_CATEGORIES,
   HOPPIC_PLUS_COMPARISON,
   PLUS_PLAN_PRICING,
   REGION_FEATURE_LABELS,
   STAFF_APPLICATION_QUESTIONS,
   calculatePromotionQuote,
   canVideoBePromoted,
+  classifyEditCategory,
+  computeEditQualityScore,
   createDefaultAppearanceSettings,
   createDefaultRecommendationState,
   detectCountryFromRequestHeaders,
+  detectSpamDuplicateCandidate,
+  discoverEdits,
   evaluateRegionRestrictions,
   evaluateSearchQuerySafety,
   extractDiscoveryTopics,
   getSupportResourcesForCountry,
   rankPersonalizedFeed,
+  resolveVideoStorageClass,
   sanitizeAppearanceForTier,
   scoreVideoForDiscovery,
   selectActiveSponsoredPromotion,
@@ -79,11 +85,13 @@ import type {
   CreatorAnalyticsSummary,
   DeletionJobRecord,
   DiscoveryTopic,
+  EditCategory,
   EnforcementActionType,
   EnforcementDecisionRecord,
   ExternalScrapeStatus,
   IndexerRunRecord,
   MediaAssetRecord,
+  PlatformAnalyticsPayload,
   PlatformBadgeRecord,
   PlatformRole,
   PlusPlanId,
@@ -104,17 +112,21 @@ import type {
   StaffDashboardStats,
   StaffPositionOption,
   StorageProviderId,
+  SystemHealthPayload,
   TeamApplicationRecord,
   TeamId,
   UserActivityItem,
   UserActivityKind,
   UserRecommendationProfile,
   UserStatusStory,
+  VideoProcessingJobRecord,
   VideoRecord,
+  VideoStorageClass,
 } from '../shared/types';
 import { EXTERNAL_SOURCE_ACCOUNT } from '../shared/feedScrollRules';
 import {
   checkRateLimit,
+  extractBearerToken,
   generateTotpSecret,
   hashPassword,
   parseCookieHeader,
@@ -125,6 +137,13 @@ import {
   verifySignedSessionCookie,
   verifyTotpCode,
 } from './auth';
+import {
+  getCatalogCache,
+  getCatalogTelemetryStats,
+  invalidateCatalogCache,
+  recordBandwidthTelemetry,
+  setCatalogCache,
+} from './catalogCache';
 import { isEmailProviderConfigured, sendTransactionalCodeEmail } from './email';
 import { inspectExternalVideoSource } from './externalMedia';
 import {
@@ -372,14 +391,22 @@ function htmlResponse(html: string, status = 200, setCookies: string[] = []): Re
   return new Response(html, { status, headers });
 }
 
+const PERSISTENT_SESSION_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 365 days until explicit logout
+
 function buildSessionSetCookie(sessionId: string, ctx: ReqCtx): string {
   return serializeCookie(SESSION_COOKIE_NAME, signSessionId(sessionId, ctx.adapter.env), {
     httpOnly: true,
     secure: ctx.isHttps,
     sameSite: ctx.isHttps ? 'none' : 'lax',
     path: '/',
-    maxAgeSeconds: 7 * 24 * 60 * 60,
+    maxAgeSeconds: PERSISTENT_SESSION_MAX_AGE_SECONDS,
   });
+}
+
+function getMaxDirectUploadBytes(env?: RuntimeEnv): number {
+  if (isCloudinaryConfigured(env)) return 50 * 1024 * 1024;
+  if (isSupabaseConfigured(env)) return 45 * 1024 * 1024;
+  return 25 * 1024 * 1024;
 }
 
 function buildClearSessionCookie(ctx: ReqCtx): string {
@@ -859,7 +886,8 @@ register('GET', '/auth/callback', async (ctx) => {
     });
     await ctx.adapter.saveDb(db);
     ctx.setCookies.push(buildSessionSetCookie(sid, ctx));
-    return htmlResponse(renderOAuthCallbackHtml(true), 200, ctx.setCookies);
+    const sessionToken = signSessionId(sid, ctx.adapter.env);
+    return htmlResponse(renderOAuthCallbackHtml(true, undefined, sessionToken), 200, ctx.setCookies);
   } catch (err) {
     console.error('Google OAuth callback error:', err);
     return htmlResponse(
@@ -1067,6 +1095,7 @@ register('POST', '/api/scraper/run', async (ctx) => {
   const limitRaw = Number(body['maxNewVideos']);
   const maxNew = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(250, Math.round(limitRaw)) : 100;
   const status = await ctx.adapter.runScrapeBatch(ctx.db, maxNew);
+  invalidateCatalogCache();
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ scrapeStatus: status });
 });
@@ -1143,15 +1172,28 @@ register('GET', '/api/auth/me', (ctx) => {
     ...ctx.db.config,
     deploymentHistory: [],
   };
-  return jsonResponse({
-    user: ctx.currentUser ? toPrivateAccount(ctx.db, ctx.currentUser) : null,
-    founderBootstrapped: ctx.db.founderBootstrapped,
-    googleOAuthEnabled,
-    missingGoogleKeys,
-    oauthRedirectUri: getRedirectUri('/auth/callback', ctx.requestOrigin, env),
-    emailConfigured: isEmailProviderConfigured(env),
-    config: publicConfig,
-  });
+  const sessionToken = ctx.currentSessionId ? signSessionId(ctx.currentSessionId, env) : null;
+  if (ctx.currentSessionId) {
+    const cookies = parseCookieHeader(ctx.request.headers.get('cookie'));
+    if (!cookies[SESSION_COOKIE_NAME]) {
+      ctx.setCookies.push(buildSessionSetCookie(ctx.currentSessionId, ctx));
+    }
+  }
+  return jsonResponse(
+    {
+      user: ctx.currentUser ? toPrivateAccount(ctx.db, ctx.currentUser) : null,
+      sessionToken,
+      founderBootstrapped: ctx.db.founderBootstrapped,
+      googleOAuthEnabled,
+      missingGoogleKeys,
+      oauthRedirectUri: getRedirectUri('/auth/callback', ctx.requestOrigin, env),
+      emailConfigured: isEmailProviderConfigured(env),
+      maxDirectUploadBytes: getMaxDirectUploadBytes(env),
+      config: publicConfig,
+    },
+    200,
+    ctx.setCookies,
+  );
 });
 
 register('POST', '/api/auth/heartbeat', async (ctx) => {
@@ -1414,6 +1456,7 @@ register('POST', '/api/auth/verify-email', async (ctx) => {
   });
   await ctx.adapter.saveDb(db);
   ctx.setCookies.push(buildSessionSetCookie(sid, ctx));
+  const sessionToken = signSessionId(sid, ctx.adapter.env);
 
   return jsonResponse(
     {
@@ -1421,6 +1464,7 @@ register('POST', '/api/auth/verify-email', async (ctx) => {
         ? 'Email verified! Server-side Founder role assigned. Please enable 2FA in Profile Security.'
         : 'Email verified and signed in.',
       becameFounder,
+      sessionToken,
       user: toPrivateAccount(db, user),
     },
     200,
@@ -1596,8 +1640,9 @@ register('POST', '/api/auth/login', async (ctx) => {
   user.deactivatedAt = null;
   await ctx.adapter.saveDb(db);
   ctx.setCookies.push(buildSessionSetCookie(sid, ctx));
+  const sessionToken = signSessionId(sid, ctx.adapter.env);
 
-  return jsonResponse({ user: toPrivateAccount(db, user) }, 200, ctx.setCookies);
+  return jsonResponse({ user: toPrivateAccount(db, user), sessionToken }, 200, ctx.setCookies);
 });
 
 register('POST', '/api/auth/logout', async (ctx) => {
@@ -2341,8 +2386,9 @@ register('GET', '/api/feed', async (ctx) => {
     ? db.videos.find((v) => v.id === sponsoredPromo.videoId)
     : undefined;
 
-  return jsonResponse({
-    videos: pageSlice.map((v) => enrichVideo(db, v, viewer)),
+  const enrichedPage = pageSlice.map((v) => enrichVideo(db, v, viewer));
+  const payload = {
+    videos: enrichedPage,
     totalCount,
     offset,
     limit,
@@ -2363,13 +2409,27 @@ register('GET', '/api/feed', async (ctx) => {
             label: 'Sponsored',
           }
         : null,
-  });
+  };
+  recordBandwidthTelemetry(JSON.stringify(payload).length);
+  return jsonResponse(payload);
 });
 
 register('GET', '/api/discover', async (ctx) => {
   const db = ctx.db;
   const query = (ctx.url.searchParams.get('q') || '').trim();
   const topicParam = (ctx.url.searchParams.get('topic') || 'All').trim();
+  const modeParam = ctx.url.searchParams.get('mode') === 'edits' ? 'edits' : 'all';
+  const editCategoryParam = (ctx.url.searchParams.get('editCategory') || 'All').trim() as EditCategory | 'All';
+  const sourceTypeParam = (ctx.url.searchParams.get('sourceType') || 'all').trim() as 'all' | VideoStorageClass;
+  const sortParam = (ctx.url.searchParams.get('sort') || 'quality').trim() as
+    | 'quality'
+    | 'rising'
+    | 'recent'
+    | 'trending';
+  const limitRaw = Number(ctx.url.searchParams.get('limit'));
+  const offsetRaw = Number(ctx.url.searchParams.get('offset'));
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(80, Math.round(limitRaw)) : 36;
+  const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? Math.round(offsetRaw) : 0;
   const qLower = query.toLowerCase();
   const viewer = ctx.currentUser;
 
@@ -2396,7 +2456,22 @@ register('GET', '/api/discover', async (ctx) => {
         sounds: [],
         creators: [],
         hashtags: [],
+        editCategories: EDIT_CATEGORIES,
+        editCategoryCounts: {},
+        totalMatchedCount: 0,
+        hasMore: false,
       });
+    }
+  }
+
+  const cacheKey = !viewer
+    ? `discover:${modeParam}:${topicParam}:${editCategoryParam}:${sourceTypeParam}:${sortParam}:${offset}:${limit}:${qLower}`
+    : null;
+  if (cacheKey) {
+    const cached = getCatalogCache<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      recordBandwidthTelemetry(JSON.stringify(cached).length);
+      return jsonResponse(cached);
     }
   }
 
@@ -2409,6 +2484,15 @@ register('GET', '/api/discover', async (ctx) => {
 
   const soundSummaries = buildSoundSummaries(db, eligible);
   const soundCountMap = new Map(soundSummaries.map((s) => [s.slug, s.usesCount]));
+
+  const editCategoryCounts: Record<string, number> = {};
+  for (const cat of EDIT_CATEGORIES) editCategoryCounts[cat] = 0;
+  for (const v of eligible) {
+    const classified = classifyEditCategory(v);
+    if (classified.isEdit) {
+      editCategoryCounts[classified.editCategory] = (editCategoryCounts[classified.editCategory] || 0) + 1;
+    }
+  }
 
   const trendingVideos = [...eligible]
     .sort((a, b) => {
@@ -2435,20 +2519,51 @@ register('GET', '/api/discover', async (ctx) => {
     .map((u) => toPublicUser(db, u))
     .sort((a, b) => b.followersCount * 5 + b.totalLikesReceived - (a.followersCount * 5 + a.totalLikesReceived));
 
-  const matchedVideos = qLower
-    ? eligible
-        .filter(
-          (v) =>
-            v.title.toLowerCase().includes(qLower) ||
-            v.caption.toLowerCase().includes(qLower) ||
-            v.soundTitle.toLowerCase().includes(qLower) ||
-            v.creatorUsername.toLowerCase().includes(qLower) ||
-            v.creatorDisplayName.toLowerCase().includes(qLower) ||
-            v.hashtags.some((h) => h.toLowerCase().includes(qLower)),
-        )
-        .slice(0, 36)
-        .map((v) => enrichVideo(db, v, viewer))
-    : trendingVideos;
+  let matchedVideoPool: VideoRecord[];
+  if (modeParam === 'edits' || (editCategoryParam && editCategoryParam !== 'All')) {
+    matchedVideoPool = discoverEdits(eligible, {
+      editCategory: editCategoryParam,
+      sourceType: sourceTypeParam,
+      sort: sortParam,
+      query,
+    });
+  } else {
+    let basePool = sourceTypeParam !== 'all'
+      ? eligible.filter((v) => resolveVideoStorageClass(v) === sourceTypeParam)
+      : eligible;
+    if (qLower) {
+      basePool = basePool.filter(
+        (v) =>
+          v.title.toLowerCase().includes(qLower) ||
+          v.caption.toLowerCase().includes(qLower) ||
+          v.soundTitle.toLowerCase().includes(qLower) ||
+          v.creatorUsername.toLowerCase().includes(qLower) ||
+          v.creatorDisplayName.toLowerCase().includes(qLower) ||
+          (v.editCategory || '').toLowerCase().includes(qLower) ||
+          v.hashtags.some((h) => h.toLowerCase().includes(qLower)),
+      );
+    }
+    if (sortParam === 'recent') {
+      basePool = [...basePool].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    } else if (sortParam === 'rising') {
+      basePool = [...basePool].sort(
+        (a, b) =>
+          (computeEditQualityScore(b).score - computeEditQualityScore(a).score) ||
+          ((a.viewsCount || 0) - (b.viewsCount || 0)),
+      );
+    } else if (sortParam === 'trending') {
+      basePool = [...basePool].sort((a, b) => {
+        const sa = computeViralScore(a, soundCountMap.get(slugifySoundTitle(a.soundTitle)) || 1);
+        const sb = computeViralScore(b, soundCountMap.get(slugifySoundTitle(b.soundTitle)) || 1);
+        return sb - sa;
+      });
+    }
+    matchedVideoPool = basePool;
+  }
+
+  const pagedVideos = matchedVideoPool
+    .slice(offset, offset + limit)
+    .map((v) => enrichVideo(db, v, viewer));
 
   const matchedSounds = qLower
     ? soundSummaries.filter(
@@ -2469,18 +2584,34 @@ register('GET', '/api/discover', async (ctx) => {
     ? allHashtags.filter((h) => h.tag.includes(qLower.replace(/^#/, '')))
     : allHashtags.slice(0, 16);
 
-  return jsonResponse({
+  const payload = {
     query,
+    mode: modeParam,
+    editCategory: editCategoryParam,
+    sourceType: sourceTypeParam,
+    sort: sortParam,
     restricted: false,
     trendingVideos: trendingVideos.slice(0, 12),
     trendingSounds: soundSummaries.slice(0, 10),
     trendingCreators: publicCreators.slice(0, 10),
     trendingHashtags: allHashtags.slice(0, 12),
-    videos: matchedVideos,
+    videos: pagedVideos,
+    totalMatchedCount: matchedVideoPool.length,
+    offset,
+    limit,
+    hasMore: offset + pagedVideos.length < matchedVideoPool.length,
+    editCategories: EDIT_CATEGORIES,
+    editCategoryCounts,
     sounds: matchedSounds,
     creators: matchedCreators,
     hashtags: matchedHashtags,
-  });
+  };
+
+  if (cacheKey) {
+    setCatalogCache(cacheKey, payload, 15_000);
+  }
+  recordBandwidthTelemetry(JSON.stringify(payload).length);
+  return jsonResponse(payload);
 });
 
 register('GET', '/api/sounds', (ctx) => {
@@ -2550,9 +2681,12 @@ register('POST', '/api/videos/upload', async (ctx) => {
     return jsonResponse({ error: 'Please select a video file (.mp4 or .webm) to upload.' }, 400);
   }
 
-  const maxFileSize = 50 * 1024 * 1024;
+  const maxFileSize = getMaxDirectUploadBytes(ctx.adapter.env);
   if (fileEntry.size > maxFileSize) {
-    return jsonResponse({ error: 'Video file exceeds the 50 MB upload limit.' }, 413);
+    return jsonResponse(
+      { error: `Video file exceeds your active ${Math.round(maxFileSize / (1024 * 1024))} MB upload limit.` },
+      413,
+    );
   }
 
   const rawBytes = new Uint8Array(await fileEntry.arrayBuffer());
@@ -2698,8 +2832,15 @@ register('POST', '/api/videos/upload', async (ctx) => {
   const rawFilter = String(form.get('videoFilter') || 'none').trim();
   const videoFilter = VIDEO_FILTERS.some((f) => f.id === rawFilter) ? rawFilter : 'none';
   const isForKids = form.get('isForKids') === 'true';
+  const requestedEditCategory = String(form.get('editCategory') || '').trim();
+  const explicitEditCat = EDIT_CATEGORIES.includes(requestedEditCategory as EditCategory)
+    ? (requestedEditCategory as EditCategory)
+    : null;
+  const posterUrl = provider === 'cloudinary' && videoUrl.includes('/video/upload/')
+    ? videoUrl.replace('/video/upload/', '/video/upload/so_1,f_jpg,q_auto/').replace(/\.(mp4|webm|mov)$/i, '.jpg')
+    : '';
 
-  const newVideo: VideoRecord = {
+  const draftVideo: VideoRecord = {
     id: videoId,
     creatorId: user.id,
     creatorUsername: user.username,
@@ -2711,7 +2852,7 @@ register('POST', '/api/videos/upload', async (ctx) => {
     soundTitle,
     soundPermittedReuse: form.get('soundPermittedReuse') !== 'false',
     videoUrl,
-    posterUrl: '',
+    posterUrl,
     mimeType,
     fileSizeBytes: rawBytes.byteLength,
     contentHash,
@@ -2732,6 +2873,8 @@ register('POST', '/api/videos/upload', async (ctx) => {
     externalPlatform: requestedRights === 'authorised_embed' ? parsedExternal?.platformName || 'External' : null,
     externalEmbedUrl: null,
     playbackMode: 'native_video',
+    storageClass: 'direct_upload',
+    thumbnailStatus: posterUrl ? 'ready' : 'ready',
     allowComments: (['everyone', 'followers', 'off'].includes(rawAllowComments)
       ? rawAllowComments
       : 'everyone') as VideoRecord['allowComments'],
@@ -2751,6 +2894,34 @@ register('POST', '/api/videos/upload', async (ctx) => {
     createdAt: now,
   };
 
+  const classified = classifyEditCategory(draftVideo);
+  draftVideo.editCategory = explicitEditCat ?? classified.editCategory;
+  draftVideo.isEdit = explicitEditCat !== null || classified.isEdit;
+  const seenFingerprints = new Set<string>(
+    db.videos.flatMap((v) =>
+      [v.contentHash ? `hash:${v.contentHash}` : '', v.externalSourceUrl ? `url:${v.externalSourceUrl.trim().toLowerCase()}` : ''].filter(Boolean),
+    ),
+  );
+  const dupCheck = detectSpamDuplicateCandidate(draftVideo, seenFingerprints);
+  draftVideo.duplicateFlagged = dupCheck.isDuplicateCandidate;
+  draftVideo.editQualityScore = computeEditQualityScore(draftVideo, { authorVideoCount: 1 }).score;
+
+  const processingJob: VideoProcessingJobRecord = {
+    id: `vpj_${crypto.randomBytes(5).toString('hex')}`,
+    videoId,
+    videoTitle: draftVideo.title,
+    creatorId: user.id,
+    storageClass: 'direct_upload',
+    jobType: 'thumbnail_extract',
+    status: 'ready',
+    attempts: 1,
+    lastError: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const newVideo = draftVideo;
+
   const assetRecord: MediaAssetRecord = {
     id: `ast_${crypto.randomBytes(6).toString('hex')}`,
     ownerId: user.id,
@@ -2768,6 +2939,9 @@ register('POST', '/api/videos/upload', async (ctx) => {
 
   db.videos.unshift(newVideo);
   db.mediaAssets.unshift(assetRecord);
+  db.videoProcessingJobs.unshift(processingJob);
+  if (db.videoProcessingJobs.length > 300) db.videoProcessingJobs.length = 300;
+  invalidateCatalogCache();
   recordUserActivity(db, user.id, 'video_upload', `Published "${newVideo.title}"`, `Sound: ${newVideo.soundTitle}`, newVideo.id);
   addAuditLog(
     db,
@@ -2783,7 +2957,8 @@ register('POST', '/api/videos/upload', async (ctx) => {
   return jsonResponse(
     {
       video: enrichVideo(db, newVideo, user),
-      duplicateHashDetected: duplicates.length > 0,
+      duplicateHashDetected: duplicates.length > 0 || dupCheck.isDuplicateCandidate,
+      processingJob,
     },
     201,
   );
@@ -2896,6 +3071,10 @@ register('POST', '/api/videos/external', async (ctx) => {
   const rawFilterExt = String(body['videoFilter'] || 'none').trim();
   const videoFilter = VIDEO_FILTERS.some((f) => f.id === rawFilterExt) ? rawFilterExt : 'none';
   const isForKids = body['isForKids'] === true;
+  const requestedEditCategory = String(body['editCategory'] || '').trim();
+  const explicitEditCat = EDIT_CATEGORIES.includes(requestedEditCategory as EditCategory)
+    ? (requestedEditCategory as EditCategory)
+    : null;
 
   const newVideo: VideoRecord = {
     id: videoId,
@@ -2926,6 +3105,8 @@ register('POST', '/api/videos/external', async (ctx) => {
     externalPlatform: platformName,
     externalEmbedUrl: embedUrl,
     playbackMode,
+    storageClass: 'external_index',
+    thumbnailStatus: posterUrl ? 'ready' : 'pending',
     allowComments,
     allowDownloads: false,
     watermarkIncludeCreator: false,
@@ -2943,7 +3124,31 @@ register('POST', '/api/videos/external', async (ctx) => {
     createdAt: now,
   };
 
+  const classifiedExt = classifyEditCategory(newVideo);
+  newVideo.editCategory = explicitEditCat ?? classifiedExt.editCategory;
+  newVideo.isEdit = explicitEditCat !== null || classifiedExt.isEdit;
+  newVideo.editQualityScore = computeEditQualityScore(newVideo).score;
+  const seenUrls = new Set<string>(
+    db.videos.map((v) => (v.externalSourceUrl ? `url:${v.externalSourceUrl.trim().toLowerCase()}` : '')).filter(Boolean),
+  );
+  newVideo.duplicateFlagged = detectSpamDuplicateCandidate(newVideo, seenUrls).isDuplicateCandidate;
+
+  db.videoProcessingJobs.unshift({
+    id: `vpj_${crypto.randomBytes(5).toString('hex')}`,
+    videoId,
+    videoTitle: finalTitle,
+    creatorId: user.id,
+    storageClass: 'external_index',
+    jobType: 'external_refresh',
+    status: posterUrl ? 'ready' : 'failed',
+    attempts: 1,
+    lastError: posterUrl ? null : 'External provider did not supply a preview poster thumbnail.',
+    createdAt: now,
+    updatedAt: now,
+  });
+
   db.videos.unshift(newVideo);
+  invalidateCatalogCache();
   recordUserActivity(db, user.id, 'video_upload', `Published External "${finalTitle}"`, `Source: ${platformName}`, newVideo.id);
   addAuditLog(
     db,
@@ -2978,6 +3183,7 @@ register('POST', '/api/videos/:id/archive', async (ctx) => {
     video.id,
     `${video.isArchived ? 'Archived' : 'Restored'} "${video.title}" (discovery visibility updated).`,
   );
+  invalidateCatalogCache();
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ video: enrichVideo(ctx.db, video, ctx.currentUser) });
 });
@@ -3007,6 +3213,7 @@ register('PATCH', '/api/videos/:id', async (ctx) => {
     video.watermarkIncludeCreator = body['watermarkIncludeCreator'];
   }
   if (typeof body['isFeatured'] === 'boolean') video.isFeatured = body['isFeatured'];
+  invalidateCatalogCache();
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ video: enrichVideo(ctx.db, video, ctx.currentUser) });
 });
@@ -3127,6 +3334,7 @@ register('DELETE', '/api/videos/:id', async (ctx) => {
     await queueAssetReplacementCleanup(db, video.creatorId, video.videoUrl, 'video', 'orphaned', ctx.adapter);
   }
   addAuditLog(db, ctx.currentUser!.id, ctx.currentUser!.username, 'VIDEO_DELETED', 'video', video.id, `Deleted video "${video.title}"`);
+  invalidateCatalogCache();
   await ctx.adapter.saveDb(db);
   return jsonResponse({ ok: true });
 });
@@ -3180,6 +3388,7 @@ register('POST', '/api/videos/:id/make-viral', async (ctx) => {
     video.id,
     `${video.viralBoostActive ? 'Activated one-time global Viral push' : 'Cleared Viral push'} on "${video.title}".`,
   );
+  invalidateCatalogCache();
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ video: enrichVideo(ctx.db, video, actor) });
 });
@@ -3924,10 +4133,22 @@ register('GET', '/api/staff/overview', (ctx) => {
     pendingAppealsCount: (db.enforcementRecords || []).filter((e) => e.appealStatus === 'pending').length,
     pendingSearchReportsCount: (db.searchRestrictionReports || []).filter((r) => r.status === 'pending').length,
     pendingPromotionsCount: (db.promotions || []).filter((p) => p.status === 'Pending Review').length,
+    pendingProcessingJobsCount: (db.videoProcessingJobs || []).filter((j) => j.status === 'pending' || j.status === 'failed').length,
+    flaggedDuplicatesCount: db.videos.filter((v) => v.duplicateFlagged).length,
   };
 
   const canReviewStaffApps =
     isFounder || user.role === 'executive' || user.role === 'administrator' || user.role === 'moderator';
+  const canViewUsers =
+    canMod || isFounder || user.role === 'administrator' || user.role === 'executive' || user.role === 'support';
+  const canManageVideos =
+    canMod || canPushViral || isFounder || user.role === 'administrator' || user.role === 'executive';
+  const canViewAnalytics =
+    canMod || canEng || canReviewCreator || canPushViral || isFounder || user.role === 'administrator' || user.role === 'executive';
+  const canViewSystemHealth =
+    canEng || canMod || isFounder || user.role === 'administrator' || user.role === 'executive';
+  const canViewActivity =
+    canMod || canEng || isFounder || user.role === 'administrator' || user.role === 'executive';
 
   return jsonResponse({
     role: user.role,
@@ -3941,6 +4162,12 @@ register('GET', '/api/staff/overview', (ctx) => {
       canManageEngineering: canEng,
       isFounder,
       canReviewStaffApplications: canReviewStaffApps,
+      canViewUsers,
+      canManageVideos,
+      canViewAnalytics,
+      canViewSystemHealth,
+      canViewActivity,
+      canEditSettings: isFounder,
     },
     stats,
     config: db.config,
@@ -3983,9 +4210,9 @@ register('GET', '/api/staff/overview', (ctx) => {
           }
         : null,
     ageVerifications: visibleAgeVerifs,
-    users: canMod || isFounder ? db.users.map((u) => toPublicUser(db, u)) : [],
+    users: canViewUsers ? db.users.map((u) => toPublicUser(db, u)) : [],
     topVideos,
-    auditLogs: canMod || canEng || isFounder ? db.auditLogs.slice(0, 80) : [],
+    auditLogs: canViewActivity ? db.auditLogs.slice(0, 120) : [],
     founderPromos: canManageFounderPromos(user.role) ? db.hypePromos : null,
     founderPromoRedemptions: canManageFounderPromos(user.role) ? db.promoRedemptions : null,
     storageCentre:
@@ -5115,7 +5342,8 @@ register('POST', '/api/staff-applications', async (ctx) => {
     `Submitted 15-question application ${refCode} for ${appRecord.preferredPosition} (no permissions granted automatically).`,
   );
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ application: appRecord }, 201);
+  const { internalNotes: _hiddenCreateNotes, ...applicantSafeApp } = appRecord;
+  return jsonResponse({ application: applicantSafeApp }, 201);
 });
 
 register('POST', '/api/staff-applications/:id/withdraw', async (ctx) => {
@@ -5142,7 +5370,8 @@ register('POST', '/api/staff-applications/:id/withdraw', async (ctx) => {
     createdAt: now,
   });
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ application: app });
+  const { internalNotes: _hiddenWithdrawNotes, ...applicantSafeWithdraw } = app;
+  return jsonResponse({ application: applicantSafeWithdraw });
 });
 
 register('POST', '/api/staff/staff-applications/:id/review', async (ctx) => {
@@ -5681,6 +5910,7 @@ register('POST', '/api/staff/indexer/run', async (ctx) => {
     createdAt: now,
   };
   ctx.db.indexerRuns.unshift(runRecord);
+  invalidateCatalogCache();
   addAuditLog(
     ctx.db,
     actor.id,
@@ -6066,6 +6296,488 @@ register('POST', '/api/staff/promote/:id/review', async (ctx) => {
 });
 
 // ============================================================================
+// STAFF SIDEBAR ENDPOINTS: USERS, VIDEO MANAGEMENT, ANALYTICS & SYSTEM HEALTH
+// ============================================================================
+register('GET', '/api/staff/users', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const canView =
+    canTeamEnforceModeration(actor.role, actor.teams) ||
+    actor.role === 'founder' ||
+    actor.role === 'administrator' ||
+    actor.role === 'executive' ||
+    actor.role === 'support';
+  if (!canView) {
+    return jsonResponse({ error: 'Authorised staff access required for User Lookup.' }, 403);
+  }
+
+  const q = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+  const standingFilter = (ctx.url.searchParams.get('standing') || 'all').trim();
+  const roleFilter = (ctx.url.searchParams.get('role') || 'all').trim();
+  const limitRaw = Number(ctx.url.searchParams.get('limit'));
+  const offsetRaw = Number(ctx.url.searchParams.get('offset'));
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, Math.round(limitRaw)) : 40;
+  const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? Math.round(offsetRaw) : 0;
+
+  const filtered = ctx.db.users.filter((u) => {
+    if (standingFilter !== 'all' && u.accountState !== standingFilter) return false;
+    if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+    if (q) {
+      return (
+        u.username.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.id.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const page = filtered.slice(offset, offset + limit).map((u) => {
+    const pub = toPublicUser(ctx.db, u);
+    const uploadsCount = ctx.db.videos.filter((v) => v.creatorId === u.id).length;
+    const enforcementCount = (ctx.db.enforcementRecords || []).filter((e) => e.userId === u.id).length;
+    return {
+      ...pub,
+      ageCategory: u.ageCategory,
+      restrictionReason: u.restrictionReason,
+      restrictionExpiresAt: u.restrictionExpiresAt,
+      uploadsCount,
+      enforcementCount,
+    };
+  });
+
+  return jsonResponse({
+    users: page,
+    totalCount: filtered.length,
+    offset,
+    limit,
+    hasMore: offset + page.length < filtered.length,
+  });
+});
+
+register('POST', '/api/staff/users/:id/action', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamEnforceModeration(actor.role, actor.teams) && actor.role !== 'founder' && actor.role !== 'administrator') {
+    return jsonResponse({ error: 'Authorised Moderation, Admin, or Founder role required.' }, 403);
+  }
+  const target = ctx.db.users.find((u) => u.id === ctx.params.id);
+  if (!target) return jsonResponse({ error: 'Account not found.' }, 404);
+  if (target.role === 'founder' && actor.id !== target.id) {
+    return jsonResponse({ error: 'Founder account standing cannot be modified by another staff account.' }, 403);
+  }
+
+  const body = await ctx.bodyJson();
+  const action = String(body['action'] || '');
+  const reason = String(body['reason'] || '').trim().slice(0, 320);
+  const now = new Date().toISOString();
+
+  if (action === 'restore') {
+    target.accountState = 'normal';
+    target.restrictionReason = null;
+    target.restrictionExpiresAt = null;
+    addAuditLog(ctx.db, actor.id, actor.username, 'USER_STANDING_RESTORED', 'user', target.id, reason || `Restored @${target.username} standing to normal.`);
+  } else if (action === 'warn' || action === 'limit' || action === 'suspend') {
+    if (!reason) {
+      return jsonResponse({ error: 'Provide a clear reason for moderation enforcement.' }, 400);
+    }
+    if (action === 'limit') {
+      target.accountState = 'limited';
+      target.restrictionReason = reason;
+      target.restrictionExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    } else if (action === 'suspend') {
+      target.accountState = 'suspended';
+      target.restrictionReason = reason;
+      target.restrictionExpiresAt = null;
+      ctx.db.sessions = ctx.db.sessions.filter((s) => s.userId !== target.id);
+    }
+    const enfRecord: EnforcementDecisionRecord = {
+      id: `enf_${crypto.randomBytes(5).toString('hex')}`,
+      userId: target.id,
+      username: target.username,
+      actionType: action === 'warn' ? 'warning' : action === 'limit' ? 'limit' : 'suspension',
+      policySection: 'Community Guidelines & Staff Review',
+      reason,
+      targetVideoId: null,
+      evidenceNote: `Staff action triggered by @${actor.username}`,
+      internalCaseNote: reason,
+      actorId: actor.id,
+      actorUsername: actor.username,
+      appealStatus: 'none',
+      appealReason: null,
+      appealOutcomeNote: null,
+      appealReviewerId: null,
+      appealSubmittedAt: null,
+      appealResolvedAt: null,
+      expiresAt: target.restrictionExpiresAt,
+      createdAt: now,
+      updatedAt: now,
+    };
+    ctx.db.enforcementRecords.unshift(enfRecord);
+    addAuditLog(ctx.db, actor.id, actor.username, `USER_${action.toUpperCase()}`, 'user', target.id, `${action} on @${target.username}: ${reason}`);
+  } else if (action === 'update_role') {
+    if (actor.role !== 'founder') {
+      return jsonResponse({ error: 'Only the verified Founder can change platform roles.' }, 403);
+    }
+    const nextRole = String(body['role'] || '') as PlatformRole;
+    const assignableRoles: PlatformRole[] = [
+      'executive',
+      'administrator',
+      'moderator',
+      'support',
+      'triage_lead',
+      'triage_member',
+      'triage_junior',
+      'approved_creator',
+      'standard',
+    ];
+    if (!assignableRoles.includes(nextRole) || target.id === actor.id) {
+      return jsonResponse({ error: 'Invalid target role assignment.' }, 400);
+    }
+    target.role = nextRole;
+    target.triageBadge = nextRole.startsWith('triage_') ? 'Report Triage Member' : null;
+    ctx.db.sessions = ctx.db.sessions.filter((s) => s.userId !== target.id);
+    addAuditLog(ctx.db, actor.id, actor.username, 'STAFF_ROLE_UPDATED', 'user', target.id, `Updated @${target.username} role -> ${nextRole}.`);
+  } else {
+    return jsonResponse({ error: 'Invalid user management action.' }, 400);
+  }
+
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ user: toPublicUser(ctx.db, target) });
+});
+
+register('GET', '/api/staff/videos', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const canManage =
+    canTeamEnforceModeration(actor.role, actor.teams) ||
+    canTeamPushViralVideo(actor.role, actor.teams) ||
+    actor.role === 'founder' ||
+    actor.role === 'administrator' ||
+    actor.role === 'executive';
+  if (!canManage) {
+    return jsonResponse({ error: 'Authorised staff access required for Video Management.' }, 403);
+  }
+
+  const q = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+  const storageClass = (ctx.url.searchParams.get('storageClass') || 'all').trim();
+  const editCategory = (ctx.url.searchParams.get('editCategory') || 'all').trim();
+  const status = (ctx.url.searchParams.get('status') || 'all').trim();
+  const limitRaw = Number(ctx.url.searchParams.get('limit'));
+  const offsetRaw = Number(ctx.url.searchParams.get('offset'));
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(80, Math.round(limitRaw)) : 36;
+  const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? Math.round(offsetRaw) : 0;
+
+  const filtered = ctx.db.videos.filter((v) => {
+    const resolvedClass = resolveVideoStorageClass(v);
+    if (storageClass !== 'all' && resolvedClass !== storageClass) return false;
+    if (editCategory !== 'all' && v.editCategory !== editCategory) return false;
+    if (status === 'restricted' && v.safetyClass !== 'restricted') return false;
+    if (status === 'archived' && !v.isArchived) return false;
+    if (status === 'broken' && v.availabilityStatus !== 'broken_embed' && v.availabilityStatus !== 'deleted') return false;
+    if (status === 'duplicate' && !v.duplicateFlagged) return false;
+    if (status === 'active' && (v.isArchived || v.safetyClass === 'restricted' || v.availabilityStatus !== 'available')) {
+      return false;
+    }
+    if (q) {
+      return (
+        v.title.toLowerCase().includes(q) ||
+        v.creatorUsername.toLowerCase().includes(q) ||
+        v.soundTitle.toLowerCase().includes(q) ||
+        v.id.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const paged = filtered.slice(offset, offset + limit).map((v) => enrichVideo(ctx.db, v, actor));
+  return jsonResponse({
+    videos: paged,
+    totalCount: filtered.length,
+    offset,
+    limit,
+    hasMore: offset + paged.length < filtered.length,
+  });
+});
+
+register('POST', '/api/staff/videos/:id/action', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const videoIdx = ctx.db.videos.findIndex((v) => v.id === ctx.params.id);
+  if (videoIdx === -1) return jsonResponse({ error: 'Video not found.' }, 404);
+  const video = ctx.db.videos[videoIdx];
+
+  const body = await ctx.bodyJson();
+  const action = String(body['action'] || '');
+  const reason = String(body['reason'] || '').trim().slice(0, 240);
+
+  if (action === 'make_viral' || action === 'clear_viral') {
+    if (!canTeamPushViralVideo(actor.role, actor.teams)) {
+      return jsonResponse({ error: 'Authorised staff or Creator Relations role required for viral push controls.' }, 403);
+    }
+    video.viralBoostActive = action === 'make_viral';
+    if (action === 'make_viral') video.viralSeenViewerIds = [];
+    addAuditLog(
+      ctx.db,
+      actor.id,
+      actor.username,
+      action === 'make_viral' ? 'VIDEO_VIRAL_PUSHED' : 'VIDEO_VIRAL_CLEARED',
+      'video',
+      video.id,
+      `${action === 'make_viral' ? 'Enabled' : 'Cleared'} one-time viral push on "${video.title}".`,
+    );
+  } else if (['restrict', 'restore', 'remove', 'clear_duplicate'].includes(action)) {
+    if (!canTeamEnforceModeration(actor.role, actor.teams) && actor.role !== 'founder' && actor.role !== 'administrator') {
+      return jsonResponse({ error: 'Authorised Moderation, Administrator, or Founder role required.' }, 403);
+    }
+    if (action === 'restrict') {
+      video.safetyClass = 'restricted';
+      video.viralBoostActive = false;
+      addAuditLog(ctx.db, actor.id, actor.username, 'VIDEO_RESTRICTED', 'video', video.id, reason || `Restricted "${video.title}" from discovery feeds.`);
+    } else if (action === 'restore') {
+      video.safetyClass = 'safe';
+      video.isArchived = false;
+      video.archivedAt = null;
+      video.availabilityStatus = 'available';
+      video.duplicateFlagged = false;
+      addAuditLog(ctx.db, actor.id, actor.username, 'VIDEO_RESTORED', 'video', video.id, reason || `Restored "${video.title}" to eligible feeds.`);
+    } else if (action === 'clear_duplicate') {
+      video.duplicateFlagged = false;
+      addAuditLog(ctx.db, actor.id, actor.username, 'VIDEO_DUPLICATE_CLEARED', 'video', video.id, `Cleared duplicate review flag on "${video.title}".`);
+    } else if (action === 'remove') {
+      ctx.db.videos.splice(videoIdx, 1);
+      ctx.db.comments = ctx.db.comments.filter((c) => c.videoId !== video.id);
+      if (video.videoUrl && video.rightsBasis !== 'authorised_embed') {
+        await queueAssetReplacementCleanup(ctx.db, video.creatorId, video.videoUrl, 'video', 'orphaned', ctx.adapter);
+      }
+      addAuditLog(ctx.db, actor.id, actor.username, 'VIDEO_REMOVED_STAFF', 'video', video.id, reason || `Removed "${video.title}" from HopPic.`);
+      invalidateCatalogCache();
+      await ctx.adapter.saveDb(ctx.db);
+      return jsonResponse({ removed: true, videoId: video.id });
+    }
+  } else {
+    return jsonResponse({ error: 'Unsupported video moderation action.' }, 400);
+  }
+
+  invalidateCatalogCache();
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ video: enrichVideo(ctx.db, video, actor) });
+});
+
+register('GET', '/api/staff/analytics', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const allowed =
+    canTeamEnforceModeration(actor.role, actor.teams) ||
+    canTeamManageEngineering(actor.role, actor.teams) ||
+    canTeamReviewCreatorApplications(actor.role, actor.teams) ||
+    canTeamPushViralVideo(actor.role, actor.teams) ||
+    actor.role === 'founder' ||
+    actor.role === 'administrator' ||
+    actor.role === 'executive';
+  if (!allowed) {
+    return jsonResponse({ error: 'Authorised staff access required for Platform Analytics.' }, 403);
+  }
+
+  const db = ctx.db;
+  const directUploadedVideos = db.videos.filter((v) => resolveVideoStorageClass(v) === 'direct_upload').length;
+  const externalIndexedVideos = db.videos.length - directUploadedVideos;
+  const editVideosCount = db.videos.filter((v) => classifyEditCategory(v).isEdit).length;
+  const threshold5mMs = Date.now() - 5 * 60 * 1000;
+  const activeUsers5m = new Set(
+    db.sessions.filter((s) => Date.parse(s.lastSeenAt || '') >= threshold5mMs).map((s) => s.userId),
+  ).size;
+
+  const totalViews = db.videos.reduce((acc, v) => acc + (v.viewsCount || 0), 0);
+  const totalLikes = db.videos.reduce((acc, v) => acc + (v.likesCount || 0), 0);
+  const totalSaves = db.videos.reduce((acc, v) => acc + (v.savesCount || 0), 0);
+  const totalComments = db.videos.reduce((acc, v) => acc + (v.commentsCount || 0), 0);
+
+  const uploadsLast7Days = [0, 1, 2, 3, 4, 5, 6].map((idx) => {
+    const dayDate = new Date(Date.now() - (6 - idx) * 86_400_000).toISOString().slice(0, 10);
+    const matching = db.videos.filter((v) => (v.createdAt || '').slice(0, 10) === dayDate);
+    return {
+      date: dayDate,
+      directUploads: matching.filter((v) => resolveVideoStorageClass(v) === 'direct_upload').length,
+      externalIndexed: matching.filter((v) => resolveVideoStorageClass(v) === 'external_index').length,
+    };
+  });
+
+  const editMap = new Map<EditCategory, { count: number; totalViews: number }>();
+  const topicMap = new Map<DiscoveryTopic, number>();
+  for (const v of db.videos) {
+    const cat = classifyEditCategory(v);
+    if (cat.isEdit) {
+      const prev = editMap.get(cat.editCategory) || { count: 0, totalViews: 0 };
+      prev.count += 1;
+      prev.totalViews += v.viewsCount || 0;
+      editMap.set(cat.editCategory, prev);
+    }
+    for (const t of extractDiscoveryTopics(v)) {
+      topicMap.set(t, (topicMap.get(t) || 0) + 1);
+    }
+  }
+
+  const analytics: PlatformAnalyticsPayload = {
+    totalVideos: db.videos.length,
+    directUploadedVideos,
+    externalIndexedVideos,
+    editVideosCount,
+    totalViews,
+    totalLikes,
+    totalSaves,
+    totalComments,
+    activeUsers5m,
+    totalSignedUpUsers: db.users.filter((u) => u.id !== EXTERNAL_SOURCE_ACCOUNT.id).length,
+    approvedCreatorsCount: db.users.filter((u) => u.creatorStatus === 'approved' && u.id !== EXTERNAL_SOURCE_ACCOUNT.id).length,
+    categoryBreakdown: Array.from(editMap.entries())
+      .map(([category, info]) => ({ category, count: info.count, totalViews: info.totalViews }))
+      .sort((a, b) => b.count - a.count || b.totalViews - a.totalViews),
+    topicBreakdown: Array.from(topicMap.entries())
+      .map(([topic, count]) => ({ topic, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10),
+    uploadsLast7Days,
+  };
+
+  return jsonResponse({ analytics });
+});
+
+register('GET', '/api/staff/system-health', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const allowed =
+    canTeamManageEngineering(actor.role, actor.teams) ||
+    canTeamEnforceModeration(actor.role, actor.teams) ||
+    actor.role === 'founder' ||
+    actor.role === 'administrator' ||
+    actor.role === 'executive';
+  if (!allowed) {
+    return jsonResponse({ error: 'Authorised Engineering or Staff access required for System Health.' }, 403);
+  }
+
+  const db = ctx.db;
+  const jobs = db.videoProcessingJobs || [];
+  const cacheStats = getCatalogTelemetryStats();
+  const activeAssetBytes = db.mediaAssets.filter((a) => a.status === 'active').reduce((acc, a) => acc + (a.sizeBytes || 0), 0);
+  const directUploadsCount = db.videos.filter((v) => resolveVideoStorageClass(v) === 'direct_upload').length;
+  const cloudinaryConfigured = isCloudinaryConfigured(ctx.adapter.env);
+  const supabaseConfigured = isSupabaseConfigured(ctx.adapter.env);
+  const failedCount = jobs.filter((j) => j.status === 'failed').length;
+
+  const health: SystemHealthPayload = {
+    runtime: ctx.adapter.runtime === 'worker' ? 'cloudflare_worker' : 'nodejs',
+    status: failedCount > 5 ? 'degraded' : 'healthy',
+    timestamp: new Date().toISOString(),
+    database: {
+      provider: supabaseConfigured ? 'supabase_postgres' : ctx.adapter.runtime === 'worker' ? 'cloudflare_kv' : 'local_json',
+      connected: true,
+      schemaVersion: '004_scalable_video_and_edits',
+    },
+    objectStorage: {
+      activeProvider: cloudinaryConfigured ? 'cloudinary' : supabaseConfigured ? 'supabase_storage' : 'local_beta',
+      cloudinaryConfigured,
+      supabaseConfigured,
+      cdnDeliveryEnabled: cloudinaryConfigured,
+      maxDirectUploadBytes: getMaxDirectUploadBytes(ctx.adapter.env),
+      poolUsedBytes: Math.max(db.config.storageUsedBytes || 0, activeAssetBytes),
+      poolQuotaBytes: db.config.storageQuotaBytes,
+    },
+    videoCapacity: {
+      directUploadsCount,
+      externalIndexedCount: db.videos.length - directUploadsCount,
+      trackedMediaAssetsCount: db.mediaAssets.length,
+      thumbnailReadyCount: db.videos.filter((v) => v.thumbnailStatus === 'ready' || Boolean(v.posterUrl)).length,
+      thumbnailFailedCount: db.videos.filter((v) => v.thumbnailStatus === 'failed').length,
+    },
+    processingQueue: {
+      pendingCount: jobs.filter((j) => j.status === 'pending').length,
+      processingCount: jobs.filter((j) => j.status === 'processing').length,
+      readyCount: jobs.filter((j) => j.status === 'ready').length,
+      failedCount,
+      recentJobs: jobs.slice(0, 30),
+    },
+    cacheAndBandwidth: {
+      entriesCount: cacheStats.entriesCount,
+      maxEntries: cacheStats.maxEntries,
+      hits: cacheStats.hits,
+      misses: cacheStats.misses,
+      hitRatePct: cacheStats.hitRatePct,
+      invalidations: cacheStats.invalidations,
+      bandwidthServedBytes: cacheStats.bandwidthServedBytes,
+      requestsServedCount: cacheStats.requestsServedCount,
+    },
+  };
+
+  return jsonResponse({ health });
+});
+
+register('POST', '/api/staff/processing-jobs/:id/retry', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams) && actor.role !== 'founder' && actor.role !== 'administrator') {
+    return jsonResponse({ error: 'Engineering, Administrator, or Founder role required to retry processing jobs.' }, 403);
+  }
+  const job = (ctx.db.videoProcessingJobs || []).find((j) => j.id === ctx.params.id);
+  if (!job) return jsonResponse({ error: 'Processing job not found.' }, 404);
+
+  const video = ctx.db.videos.find((v) => v.id === job.videoId);
+  const now = new Date().toISOString();
+  job.attempts += 1;
+  job.updatedAt = now;
+
+  if (!video) {
+    job.status = 'failed';
+    job.lastError = 'Associated video record no longer exists.';
+  } else {
+    video.processingStatus = 'ready';
+    video.thumbnailStatus = video.posterUrl || video.videoUrl ? 'ready' : 'failed';
+    if (!video.editCategory) {
+      const c = classifyEditCategory(video);
+      video.editCategory = c.editCategory;
+      video.isEdit = c.isEdit;
+    }
+    video.editQualityScore = computeEditQualityScore(video).score;
+    job.status = 'ready';
+    job.lastError = null;
+  }
+
+  invalidateCatalogCache();
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'VIDEO_PROCESSING_RETRIED',
+    'processing_job',
+    job.id,
+    `Retried job for video ${job.videoId} (attempt #${job.attempts}) -> ${job.status}.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ job, video: video ? enrichVideo(ctx.db, video, actor) : null });
+});
+
+register('GET', '/api/videos/limits', (ctx) => {
+  const maxDirectUploadBytes = getMaxDirectUploadBytes(ctx.adapter.env);
+  return jsonResponse({
+    maxDirectUploadBytes,
+    maxDirectUploadMb: Math.round(maxDirectUploadBytes / (1024 * 1024)),
+    storageMode: isCloudinaryConfigured(ctx.adapter.env)
+      ? 'cloudinary_cdn'
+      : isSupabaseConfigured(ctx.adapter.env)
+      ? 'supabase_storage'
+      : 'local_beta',
+  });
+});
+
+// ============================================================================
 // MAIN DISPATCH ENTRYPOINT (WORKERS & NODE)
 // ============================================================================
 export async function handleWebApiRequest(
@@ -6098,7 +6810,10 @@ export async function handleWebApiRequest(
   }
 
   const cookies = parseCookieHeader(request.headers.get('cookie'));
-  const sessionId = verifySignedSessionCookie(cookies[SESSION_COOKIE_NAME], adapter.env);
+  const bearerToken = extractBearerToken(request.headers.get('authorization'));
+  const sessionId =
+    verifySignedSessionCookie(cookies[SESSION_COOKIE_NAME], adapter.env) ||
+    verifySignedSessionCookie(bearerToken, adapter.env);
   let currentUser: StoredUser | undefined;
   let currentSessionId: string | undefined;
 

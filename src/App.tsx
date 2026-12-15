@@ -34,7 +34,7 @@ import { HopPicLogo } from './components/HopPicLogo';
 import { RegionalNoticeCard } from './components/RegionalNoticeCard';
 import { StaffRecruitmentPopup } from './components/StaffRecruitmentPopup';
 import { VideoFeedView } from './components/VideoFeedView';
-import { apiRequest } from './lib/api';
+import { apiRequest, getStoredSessionToken, setStoredSessionToken } from './lib/api';
 
 const DiscoverView = lazy(() =>
   import('./components/DiscoverView').then((m) => ({ default: m.DiscoverView })),
@@ -213,8 +213,15 @@ export default function App() {
     try {
       const res = await apiRequest<{
         user: PrivateAccountDetails | null;
+        sessionToken?: string;
         config?: PlatformConfigState;
       }>('/api/auth/me');
+      if (res.sessionToken) {
+        setStoredSessionToken(res.sessionToken);
+      }
+      if (!res.user) {
+        setStoredSessionToken(null);
+      }
       setCurrentUser(res.user);
       setPreviewAppearance(null);
       if (res.config) setPlatformConfig(res.config);
@@ -371,14 +378,38 @@ export default function App() {
     void refreshMyVideos(currentUser?.id);
   }, [currentUser?.id, refreshMyVideos]);
 
-  // Keep online session heartbeat alive every 60 seconds while signed in
+  // Keep online session heartbeat alive every 60s and sync when returning from another tab or backgrounded browser
   useEffect(() => {
-    if (!currentUser?.id) return;
-    const interval = window.setInterval(() => {
-      apiRequest('/api/auth/heartbeat', { method: 'POST' }).catch(() => {});
-    }, 60_000);
-    return () => window.clearInterval(interval);
-  }, [currentUser?.id]);
+    let lastCheck = Date.now();
+    const syncSession = () => {
+      const now = Date.now();
+      if (now - lastCheck < 25_000) return;
+      lastCheck = now;
+      if (currentUser?.id) {
+        apiRequest('/api/auth/heartbeat', { method: 'POST' }).catch(() => {});
+      } else if (getStoredSessionToken()) {
+        void refreshAuth();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncSession();
+    };
+    window.addEventListener('focus', syncSession);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    const interval = currentUser?.id
+      ? window.setInterval(() => {
+          apiRequest('/api/auth/heartbeat', { method: 'POST' }).catch(() => {});
+        }, 60_000)
+      : null;
+
+    return () => {
+      window.removeEventListener('focus', syncSession);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (interval !== null) window.clearInterval(interval);
+    };
+  }, [currentUser?.id, refreshAuth]);
 
   const activeTheme: ThemeId = normalizeThemeId(currentUser?.profileTheme || guestTheme);
   const activeTextSize: TextSizeId = normalizeTextSizeId(currentUser?.profileTextSize || guestTextSize);

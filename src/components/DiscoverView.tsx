@@ -1,24 +1,43 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Film,
   Flame,
+  Globe,
   Hash,
   Loader2,
   Music2,
   Play,
   Search,
+  Scissors,
   Sparkles,
   TrendingUp,
   UserCheck,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import { DISCOVERY_TOPICS } from '../shared/platformEngines';
+import { DISCOVERY_TOPICS, EDIT_CATEGORIES } from '../shared/platformEngines';
 import { getVideoFilterCss } from '../shared/videoRules';
-import type { DiscoveryTopic, PublicUserSummary, SoundSummary, VideoRecord } from '../shared/types';
+import type {
+  DiscoveryTopic,
+  EditCategory,
+  PublicUserSummary,
+  SoundSummary,
+  VideoRecord,
+  VideoStorageClass,
+} from '../shared/types';
 import { SearchRestrictedCard } from './SearchRestrictedCard';
+import { CustomSelect } from './ui/CustomSelect';
+
+type DiscoverMode = 'all' | 'edits';
+type SourceFilter = 'all' | VideoStorageClass;
+type DiscoverSort = 'quality' | 'rising' | 'recent' | 'trending';
 
 interface DiscoverResponse {
   query: string;
+  mode?: DiscoverMode;
+  editCategory?: EditCategory | 'All';
+  sourceType?: SourceFilter;
+  sort?: DiscoverSort;
   restricted?: boolean;
   restrictionCategory?: string | null;
   restrictionReason?: string;
@@ -27,6 +46,12 @@ interface DiscoverResponse {
   trendingCreators: PublicUserSummary[];
   trendingHashtags: Array<{ tag: string; count: number }>;
   videos: VideoRecord[];
+  totalMatchedCount?: number;
+  offset?: number;
+  limit?: number;
+  hasMore?: boolean;
+  editCategories?: EditCategory[];
+  editCategoryCounts?: Record<string, number>;
   sounds: SoundSummary[];
   creators: PublicUserSummary[];
   hashtags: Array<{ tag: string; count: number }>;
@@ -41,6 +66,8 @@ interface DiscoverViewProps {
   onReturnHome?: () => void;
 }
 
+const PAGE_LIMIT = 36;
+
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   initialQuery = '',
   onOpenVideoInFeed,
@@ -51,10 +78,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 }) => {
   const [queryInput, setQueryInput] = useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
+  const [discoveryMode, setDiscoveryMode] = useState<DiscoverMode>('all');
   const [selectedTopic, setSelectedTopic] = useState<'All' | DiscoveryTopic>('All');
+  const [selectedEditCategory, setSelectedEditCategory] = useState<'All' | EditCategory>('All');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [sortBy, setSortBy] = useState<DiscoverSort>('quality');
   const [sectionTab, setSectionTab] = useState<'all' | 'videos' | 'sounds' | 'creators' | 'hashtags'>('all');
   const [data, setData] = useState<DiscoverResponse | null>(null);
+  const [pagedVideos, setPagedVideos] = useState<VideoRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     setQueryInput(initialQuery);
@@ -67,13 +100,23 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     const params = new URLSearchParams({
       q: submittedQuery,
       topic: selectedTopic,
+      mode: discoveryMode,
+      editCategory: selectedEditCategory,
+      sourceType: sourceFilter,
+      sort: sortBy,
+      offset: '0',
+      limit: String(PAGE_LIMIT),
     });
     apiRequest<DiscoverResponse>(`/api/discover?${params.toString()}`)
       .then((res) => {
-        if (active) setData(res);
+        if (!active) return;
+        setData(res);
+        setPagedVideos(Array.isArray(res.videos) ? res.videos : []);
       })
       .catch(() => {
-        if (active) setData(null);
+        if (!active) return;
+        setData(null);
+        setPagedVideos([]);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -81,7 +124,39 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     return () => {
       active = false;
     };
-  }, [submittedQuery, selectedTopic]);
+  }, [submittedQuery, selectedTopic, discoveryMode, selectedEditCategory, sourceFilter, sortBy]);
+
+  async function handleLoadMore() {
+    if (!data?.hasMore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({
+        q: submittedQuery,
+        topic: selectedTopic,
+        mode: discoveryMode,
+        editCategory: selectedEditCategory,
+        sourceType: sourceFilter,
+        sort: sortBy,
+        offset: String(pagedVideos.length),
+        limit: String(PAGE_LIMIT),
+      });
+      const res = await apiRequest<DiscoverResponse>(`/api/discover?${params.toString()}`);
+      setData(res);
+      setPagedVideos((prev) => {
+        const seen = new Set(prev.map((v) => v.id));
+        const next = [...prev];
+        for (const v of res.videos || []) {
+          if (!seen.has(v.id)) {
+            seen.add(v.id);
+            next.push(v);
+          }
+        }
+        return next;
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -95,34 +170,94 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const showingSearchResults = submittedQuery.trim().length > 0;
   const isRestricted = Boolean(data?.restricted);
+  const editModeActive = discoveryMode === 'edits' || selectedEditCategory !== 'All';
+  const showMatchedGrid =
+    showingSearchResults ||
+    editModeActive ||
+    sourceFilter !== 'all' ||
+    selectedTopic !== 'All' ||
+    sectionTab === 'videos';
+
+  const displayedVideos = showMatchedGrid ? pagedVideos : data?.trendingVideos || pagedVideos;
+  const totalMatchedCount = data?.totalMatchedCount ?? displayedVideos.length;
+  const categoryOptions = data?.editCategories?.length ? data.editCategories : EDIT_CATEGORIES;
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8 space-y-6">
-      {/* Header + Live Search Form */}
+      {/* Header + Live Search Form + Edit Discover Switcher */}
       <div className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-xl font-bold">
-              <TrendingUp className="h-5 w-5 text-[var(--hp-brand)]" />
-              <span>Search &amp; What&apos;s Trending</span>
+              {editModeActive ? (
+                <Scissors className="h-5 w-5 text-[var(--hp-brand)]" />
+              ) : (
+                <TrendingUp className="h-5 w-5 text-[var(--hp-brand)]" />
+              )}
+              <span>{editModeActive ? 'Edit Discover & Craft Showcase' : "Search & What's Trending"}</span>
             </h1>
             <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
-              Explore breakout videos, viral sounds, creators, and topic channels across HopPic.
+              {editModeActive
+                ? 'Curated edits ranked by saves, reposts, craft quality, and creator diversity — HopPic uploads alongside indexed external edits.'
+                : 'Explore breakout videos, edits, viral sounds, creators, and topic channels across HopPic.'}
             </p>
           </div>
-          {showingSearchResults && (
-            <button
-              type="button"
-              onClick={() => {
-                setQueryInput('');
-                setSubmittedQuery('');
-              }}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="Discovery mode"
+              className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-1"
             >
-              <X className="h-3.5 w-3.5" />
-              Clear Search
-            </button>
-          )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!editModeActive}
+                onClick={() => {
+                  setDiscoveryMode('all');
+                  setSelectedEditCategory('All');
+                }}
+                className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                  !editModeActive
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                All Discovery
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={editModeActive}
+                onClick={() => {
+                  setDiscoveryMode('edits');
+                  setSectionTab('videos');
+                }}
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
+                  editModeActive
+                    ? 'bg-[var(--hp-brand)] text-white'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                <span>Edit Discover</span>
+              </button>
+            </div>
+
+            {showingSearchResults && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQueryInput('');
+                  setSubmittedQuery('');
+                }}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+                Clear Search
+              </button>
+            )}
+          </div>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="mt-4 flex gap-2">
@@ -132,29 +267,127 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               type="search"
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Search videos, sounds, @creators, or #tags..."
+              placeholder={
+                editModeActive
+                  ? 'Search anime edits, gaming edits, transitions, sounds, @creators...'
+                  : 'Search videos, edits, sounds, @creators, or #tags...'
+              }
               aria-label="Search HopPic"
               className="w-full min-h-[44px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] pl-10 pr-4 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:border-[var(--hp-accent)] focus:outline-none"
             />
           </div>
           <button
             type="submit"
-            className="min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-text)]"
+            className="min-h-[44px] shrink-0 rounded-lg bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-text)]"
           >
             Search
           </button>
         </form>
 
+        {/* Edit Category Showcase Strip */}
+        <div className="mt-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
+              Edit Categories
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'All Sources' },
+                    { id: 'direct_upload', label: 'HopPic Uploads' },
+                    { id: 'external_index', label: 'External Edits' },
+                  ] as const
+                ).map((src) => (
+                  <button
+                    key={src.id}
+                    type="button"
+                    onClick={() => setSourceFilter(src.id)}
+                    className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                      sourceFilter === src.id
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    {src.label}
+                  </button>
+                ))}
+              </div>
+              <div className="w-48">
+                <CustomSelect
+                  id="discover-sort"
+                  ariaLabel="Sort discovery results"
+                  value={sortBy}
+                  onChange={(val) => setSortBy(val as DiscoverSort)}
+                  options={[
+                    { value: 'quality', label: 'Sort: Edit Quality' },
+                    { value: 'rising', label: 'Sort: Rising Creators' },
+                    { value: 'trending', label: 'Sort: Trending' },
+                    { value: 'recent', label: 'Sort: Recent' },
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEditCategory('All');
+              }}
+              className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+                selectedEditCategory === 'All' && editModeActive
+                  ? 'bg-[var(--hp-brand)] text-white'
+                  : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+              }`}
+            >
+              All Edits
+            </button>
+            {categoryOptions.map((cat) => {
+              const count = data?.editCategoryCounts?.[cat] ?? 0;
+              const isSelected = selectedEditCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setDiscoveryMode('edits');
+                    setSelectedEditCategory(cat);
+                    setSectionTab('videos');
+                  }}
+                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--hp-brand)] text-white'
+                      : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  <span>{cat}</span>
+                  {count > 0 && (
+                    <span
+                      className={`font-mono-nums text-[10px] ${
+                        isSelected ? 'text-white/85' : 'text-[var(--hp-muted)]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Discovery Topic Filter Row */}
-        <div className="mt-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {(['All', ...DISCOVERY_TOPICS] as Array<'All' | DiscoveryTopic>).map((topic) => (
             <button
               key={topic}
               type="button"
               onClick={() => setSelectedTopic(topic)}
-              className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+              className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium transition-colors ${
                 selectedTopic === topic
-                  ? 'bg-[var(--hp-brand)] text-white'
+                  ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                   : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
@@ -165,11 +398,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
         {/* Result Category Filter Tabs */}
         {!isRestricted && (
-          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-t border-[var(--hp-border)] pt-3">
             {(
               [
-                { id: 'all', label: showingSearchResults ? 'Top Results' : 'Trending Now' },
-                { id: 'videos', label: `Videos (${data?.videos.length ?? 0})` },
+                { id: 'all', label: showingSearchResults ? 'Top Results' : editModeActive ? 'Edit Showcase' : 'Trending Now' },
+                { id: 'videos', label: `Videos (${totalMatchedCount})` },
                 { id: 'sounds', label: `Sounds (${data?.sounds.length ?? 0})` },
                 { id: 'creators', label: `Creators (${data?.creators.length ?? 0})` },
                 { id: 'hashtags', label: `Hashtags (${data?.hashtags.length ?? 0})` },
@@ -195,7 +428,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {loading && (
         <div className="flex min-h-[220px] items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] text-sm text-[var(--hp-muted)]">
           <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-          <span>{showingSearchResults ? `Searching "${submittedQuery}"...` : 'Loading trending now...'}</span>
+          <span>{showingSearchResults ? `Searching "${submittedQuery}"...` : 'Loading discovery catalog...'}</span>
         </div>
       )}
 
@@ -218,7 +451,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {!loading && data && !isRestricted && (
         <>
           {/* Trending Hashtags Row */}
-          {(sectionTab === 'all' || sectionTab === 'hashtags') && (
+          {(sectionTab === 'all' || sectionTab === 'hashtags') && !editModeActive && (
             <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <Hash className="h-4 w-4 text-[var(--hp-brand)]" />
@@ -244,7 +477,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           )}
 
           {/* Trending / Matched Sounds */}
-          {(sectionTab === 'all' || sectionTab === 'sounds') && (
+          {(sectionTab === 'all' || sectionTab === 'sounds') && !editModeActive && (
             <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
@@ -278,7 +511,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           )}
 
           {/* Creators Row */}
-          {(sectionTab === 'all' || sectionTab === 'creators') && (
+          {(sectionTab === 'all' || sectionTab === 'creators') && !editModeActive && (
             <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <UserCheck className="h-4 w-4 text-[var(--hp-brand)]" />
@@ -296,6 +529,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       <img
                         src={creator.avatarUrl}
                         alt={creator.displayName}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="h-10 w-10 shrink-0 rounded-full object-cover"
                       />
@@ -319,89 +554,122 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </section>
           )}
 
-          {/* Videos Grid */}
+          {/* Videos Grid (Lightweight poster thumbnails — zero multi-video decoding overhead on mobile) */}
           {(sectionTab === 'all' || sectionTab === 'videos') && (
             <section className="hp-panel-surface rounded-xl border border-[var(--hp-border)] p-5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold">
-                  <Flame className="h-4 w-4 text-[var(--hp-brand)]" />
+                  {editModeActive ? (
+                    <Scissors className="h-4 w-4 text-[var(--hp-brand)]" />
+                  ) : (
+                    <Flame className="h-4 w-4 text-[var(--hp-brand)]" />
+                  )}
                   <span>
                     {showingSearchResults
                       ? `Videos matching "${submittedQuery}"`
+                      : selectedEditCategory !== 'All'
+                      ? selectedEditCategory
+                      : editModeActive
+                      ? 'Top Ranked Edits'
                       : selectedTopic !== 'All'
                       ? `${selectedTopic} Videos`
                       : "What's Trending Videos"}
                   </span>
                 </h2>
                 <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
-                  {(showingSearchResults ? data.videos : data.trendingVideos).length} videos
+                  Showing {displayedVideos.length} of {totalMatchedCount}
                 </span>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                {(showingSearchResults ? data.videos : data.trendingVideos).map((video) => (
-                  <button
-                    key={video.id}
-                    type="button"
-                    onClick={() => onOpenVideoInFeed(video.id)}
-                    className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-black text-left"
-                  >
-                    {video.videoUrl ? (
-                      <video
-                        src={video.videoUrl}
-                        poster={video.posterUrl || undefined}
-                        muted
-                        playsInline
-                        preload="metadata"
-                        style={{ filter: getVideoFilterCss(video.videoFilter) }}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : video.posterUrl ? (
-                      <img
-                        src={video.posterUrl}
-                        alt={video.title}
-                        referrerPolicy="no-referrer"
-                        style={{ filter: getVideoFilterCss(video.videoFilter) }}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-[#18191c] text-white/60">
-                        <Play className="h-8 w-8" />
-                      </div>
-                    )}
-
-                    <div className="absolute top-2 left-2 flex flex-wrap gap-1">
-                      {video.viralBoostActive && (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-bold text-black">
-                          <Sparkles className="h-2.5 w-2.5" />
-                          Spotlight
-                        </span>
+                {displayedVideos.map((video) => {
+                  const isExternal =
+                    video.storageClass === 'external_index' || video.rightsBasis === 'authorised_embed';
+                  return (
+                    <button
+                      key={video.id}
+                      type="button"
+                      onClick={() => onOpenVideoInFeed(video.id)}
+                      className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[#141518] text-left"
+                    >
+                      {video.posterUrl ? (
+                        <img
+                          src={video.posterUrl}
+                          alt={video.title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          style={
+                            video.videoFilter && video.videoFilter !== 'none'
+                              ? { filter: getVideoFilterCss(video.videoFilter) }
+                              : undefined
+                          }
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#1f2228] via-[#17181c] to-[#0f1013] p-3 text-center text-white/75">
+                          <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10">
+                            <Film className="h-5 w-5" />
+                          </div>
+                          <span className="mt-2 line-clamp-2 text-[11px] font-medium text-white/70">
+                            {video.editCategory || video.soundTitle || 'HopPic Clip'}
+                          </span>
+                        </div>
                       )}
-                      {video.rightsBasis === 'authorised_embed' && (
-                        <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                          External{video.externalPlatform ? ` · ${video.externalPlatform}` : ''}
-                        </span>
-                      )}
-                    </div>
 
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-2.5">
-                      <div className="line-clamp-2 text-xs font-semibold text-white">{video.title}</div>
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-white/75 font-mono-nums">
-                        <span className="truncate">@{video.creatorUsername}</span>
-                        <span className="inline-flex shrink-0 items-center gap-1">
-                          <Play className="h-3 w-3" />
-                          {video.viewsCount}
-                        </span>
+                      <div className="absolute top-2 left-2 right-2 flex flex-wrap items-center gap-1">
+                        {video.viralBoostActive && (
+                          <span className="inline-flex items-center gap-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-bold text-black">
+                            <Sparkles className="h-2.5 w-2.5" />
+                            Spotlight
+                          </span>
+                        )}
+                        {video.editCategory && (
+                          <span className="truncate rounded bg-[var(--hp-brand)]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            {video.editCategory}
+                          </span>
+                        )}
+                        {isExternal && (
+                          <span className="inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            <Globe className="h-2.5 w-2.5" />
+                            {video.externalPlatform || 'External'}
+                          </span>
+                        )}
                       </div>
-                    </div>
-                  </button>
-                ))}
-                {(showingSearchResults ? data.videos : data.trendingVideos).length === 0 && (
+
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-2.5">
+                        <div className="line-clamp-2 text-xs font-semibold text-white">{video.title}</div>
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-white/75 font-mono-nums">
+                          <span className="truncate">@{video.creatorUsername}</span>
+                          <span className="inline-flex shrink-0 items-center gap-1">
+                            <Play className="h-3 w-3" />
+                            {video.viewsCount}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+                {displayedVideos.length === 0 && (
                   <div className="col-span-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-8 text-center text-sm text-[var(--hp-muted)]">
-                    No matching videos found. Try another keyword, topic, or creator handle.
+                    No matching videos found. Try another category, source filter, or search term.
                   </div>
                 )}
               </div>
+
+              {data.hasMore && showMatchedGrid && (
+                <div className="mt-5 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadMore()}
+                    disabled={loadingMore}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-6 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] disabled:opacity-60"
+                  >
+                    {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{loadingMore ? 'Loading more...' : 'Load More Videos'}</span>
+                  </button>
+                </div>
+              )}
             </section>
           )}
         </>

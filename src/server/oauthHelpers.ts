@@ -253,9 +253,13 @@ export function consumeOAuthState(
   return { ok: true, codeVerifier: entry.codeVerifier };
 }
 
-export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {
+export function renderOAuthCallbackHtml(
+  success: boolean,
+  errorMessage?: string,
+  sessionToken?: string,
+): string {
   const payload = success
-    ? { type: 'OAUTH_AUTH_SUCCESS' }
+    ? { type: 'OAUTH_AUTH_SUCCESS', ...(sessionToken ? { sessionToken } : {}) }
     : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Google sign-in failed' };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
   const safeErrorDisplay = (errorMessage || 'Google sign-in failed. You can close this window and try again.')
@@ -277,6 +281,11 @@ export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string)
     <script>
       (function () {
         var msg = ${safeJson};
+        try {
+          if (msg.sessionToken && typeof localStorage !== 'undefined') {
+            localStorage.setItem('hoppic_session_token', msg.sessionToken);
+          }
+        } catch (e) {}
         try {
           if (typeof BroadcastChannel !== 'undefined') {
             var bc = new BroadcastChannel('hoppic_oauth_channel');

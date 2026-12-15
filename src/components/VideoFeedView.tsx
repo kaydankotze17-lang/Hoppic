@@ -1621,11 +1621,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           muted={isMuted}
                           style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
                           preload={
-                            idx === clampedIndex || idx === clampedIndex + 1
+                            idx === clampedIndex
                               ? currentUser?.dataSaverMode
                                 ? 'metadata'
                                 : 'auto'
-                              : isNearActive
+                              : idx === clampedIndex + 1 && !currentUser?.dataSaverMode
                               ? 'metadata'
                               : 'none'
                           }

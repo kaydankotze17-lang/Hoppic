@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
-import { apiRequest, ApiError } from '../lib/api';
+import { apiRequest, ApiError, setStoredSessionToken } from '../lib/api';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import type { PrivateAccountDetails } from '../shared/types';
 
@@ -63,26 +63,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    void fetch('/api/auth/me', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            googleOAuthEnabled?: boolean;
-            emailConfigured?: boolean;
-            missingGoogleKeys?: string[];
-            oauthRedirectUri?: string;
-          } | null,
-        ) => {
-          if (cancelled || !data) return;
-          setAuthDiagnostics({
-            googleOAuthEnabled: Boolean(data.googleOAuthEnabled),
-            emailConfigured: Boolean(data.emailConfigured),
-            missingGoogleKeys: Array.isArray(data.missingGoogleKeys) ? data.missingGoogleKeys : [],
-            oauthRedirectUri: data.oauthRedirectUri || `${window.location.origin}/auth/callback`,
-          });
-        },
-      )
+    void apiRequest<{
+      googleOAuthEnabled?: boolean;
+      emailConfigured?: boolean;
+      missingGoogleKeys?: string[];
+      oauthRedirectUri?: string;
+    }>('/api/auth/me')
+      .then((data) => {
+        if (cancelled || !data) return;
+        setAuthDiagnostics({
+          googleOAuthEnabled: Boolean(data.googleOAuthEnabled),
+          emailConfigured: Boolean(data.emailConfigured),
+          missingGoogleKeys: Array.isArray(data.missingGoogleKeys) ? data.missingGoogleKeys : [],
+          oauthRedirectUri: data.oauthRedirectUri || `${window.location.origin}/auth/callback`,
+        });
+      })
       .catch(() => {
         // Non-blocking diagnostic check
       });
@@ -92,12 +87,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    const completeGoogleSignIn = async () => {
+    const completeGoogleSignIn = async (token?: string) => {
       stopPolling();
       popupRef.current = null;
       setGoogleLoading(false);
       setFallbackOAuthUrl(null);
       setError(null);
+      if (token) {
+        setStoredSessionToken(token);
+      }
       const user = await onRefreshSession();
       if (user) {
         onSuccess(user);
@@ -110,7 +108,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (popupRef.current && event.source !== popupRef.current) return;
 
       if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
-        await completeGoogleSignIn();
+        await completeGoogleSignIn(typeof event.data?.sessionToken === 'string' ? event.data.sessionToken : undefined);
       } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
         stopPolling();
         popupRef.current = null;
@@ -126,7 +124,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       channel = new BroadcastChannel('hoppic_oauth_channel');
       channel.onmessage = async (event) => {
         if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
-          await completeGoogleSignIn();
+          await completeGoogleSignIn(typeof event.data?.sessionToken === 'string' ? event.data.sessionToken : undefined);
         } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
           stopPolling();
           popupRef.current = null;

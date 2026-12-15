@@ -50,6 +50,7 @@ import type {
   UserActivityItem,
   UserRecommendationState,
   UserStatusStory,
+  VideoProcessingJobRecord,
   VideoRecord,
 } from '../shared/types';
 import {
@@ -61,10 +62,13 @@ import {
 } from '../shared/feedScrollRules';
 import {
   DEFAULT_SEARCH_SAFETY_CONFIG,
+  classifyEditCategory,
+  computeEditQualityScore,
   createDefaultAppearanceSettings,
   createDefaultRecommendationState,
   createDefaultRegionPolicies,
   extractDiscoveryTopics,
+  resolveVideoStorageClass,
 } from '../shared/platformEngines';
 import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
@@ -142,6 +146,7 @@ export interface StoredDatabase {
   creatorApplications: CreatorApplicationRecord[];
   videos: VideoRecord[];
   mediaAssets: MediaAssetRecord[];
+  videoProcessingJobs: VideoProcessingJobRecord[];
   cleanupJobs: CleanupJobRecord[];
   deletionJobs: DeletionJobRecord[];
   follows: Array<{ followerId: string; followingId: string }>;
@@ -262,6 +267,7 @@ export function createCleanInitialDatabase(
     creatorApplications: [],
     videos: [],
     mediaAssets: [],
+    videoProcessingJobs: [],
     cleanupJobs: [],
     deletionJobs: [],
     follows: [],
@@ -331,6 +337,7 @@ export function createCleanInitialDatabase(
 
 export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): StoredDatabase {
   if (!parsed.mediaAssets) parsed.mediaAssets = [];
+  if (!Array.isArray(parsed.videoProcessingJobs)) parsed.videoProcessingJobs = [];
   if (!parsed.cleanupJobs) parsed.cleanupJobs = [];
   if (!parsed.deletionJobs) parsed.deletionJobs = [];
   if (!parsed.users) parsed.users = [];
@@ -448,6 +455,18 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
     if (!v.publishedAt) v.publishedAt = v.createdAt;
     if (!v.safetyClass) v.safetyClass = 'safe';
     if (!v.availabilityStatus) v.availabilityStatus = 'available';
+    if (!v.storageClass) v.storageClass = resolveVideoStorageClass(v);
+    if (!v.thumbnailStatus) v.thumbnailStatus = v.posterUrl ? 'ready' : v.videoUrl ? 'ready' : 'pending';
+    if (v.editCategory === undefined || typeof v.isEdit !== 'boolean') {
+      const classified = classifyEditCategory(v);
+      v.editCategory = v.editCategory ?? classified.editCategory;
+      if (typeof v.isEdit !== 'boolean') v.isEdit = classified.isEdit;
+    }
+    if (typeof v.editQualityScore !== 'number') {
+      const qual = computeEditQualityScore(v);
+      v.editQualityScore = qual.eligible ? qual.score : 0;
+    }
+    if (typeof v.duplicateFlagged !== 'boolean') v.duplicateFlagged = false;
   }
   for (const r of parsed.reports) {
     if (!r.category) r.category = 'other';

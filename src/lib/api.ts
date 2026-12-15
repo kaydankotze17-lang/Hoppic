@@ -3,6 +3,31 @@
  * @description Typed HTTP client helpers for calling the HopPic API (Node Express or Cloudflare Workers).
  */
 
+const SESSION_TOKEN_STORAGE_KEY = 'hoppic_session_token';
+
+export function getStoredSessionToken(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const val = window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    return val && val.includes('.') ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredSessionToken(token: string | null): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (token && token.includes('.')) {
+      window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage access issues
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   data: Record<string, unknown>;
@@ -21,6 +46,12 @@ export async function apiRequest<T>(
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
+  }
+  if (!headers.has('Authorization')) {
+    const storedToken = getStoredSessionToken();
+    if (storedToken) {
+      headers.set('Authorization', `Bearer ${storedToken}`);
+    }
   }
 
   const controller = !options.signal ? new AbortController() : null;
@@ -62,6 +93,13 @@ export async function apiRequest<T>(
       res.status,
       parsed,
     );
+  }
+
+  if (typeof parsed.sessionToken === 'string' && parsed.sessionToken) {
+    setStoredSessionToken(parsed.sessionToken);
+  }
+  if (url.startsWith('/api/auth/logout') && parsed.ok === true) {
+    setStoredSessionToken(null);
   }
 
   return parsed as T;

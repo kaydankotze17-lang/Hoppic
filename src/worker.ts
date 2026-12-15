@@ -6,6 +6,12 @@
  * Supabase persistence and Cloudinary / Supabase cardless media storage.
  */
 
+import {
+  extractBearerToken,
+  parseCookieHeader,
+  SESSION_COOKIE_NAME,
+  verifySignedSessionCookie,
+} from './server/auth';
 import { getEnvVar, runWithRuntimeEnv, type RuntimeEnv } from './server/runtimeEnv';
 import { runBoundedWorkerScrapeBatch, syncScrapeCountsFromVideos } from './server/scraperCore';
 import {
@@ -137,7 +143,16 @@ export default {
           runtime: 'worker',
           env,
           loadDb: async () => {
-            const db = await loadWorkerDatabase(env, isMutation);
+            let db = await loadWorkerDatabase(env, isMutation);
+            if (!isMutation && isSupabaseConfigured(env)) {
+              const cookies = parseCookieHeader(request.headers.get('cookie'));
+              const rawToken =
+                cookies[SESSION_COOKIE_NAME] || extractBearerToken(request.headers.get('authorization'));
+              const presentedSessionId = verifySignedSessionCookie(rawToken, env);
+              if (presentedSessionId && !db.sessions.some((s) => s.id === presentedSessionId)) {
+                db = await loadWorkerDatabase(env, true);
+              }
+            }
             if (!warmupScheduled && db.videos.length === 0 && pathname === '/api/feed') {
               warmupScheduled = true;
               const warmTask = runBoundedWorkerScrapeBatch(db, 40)

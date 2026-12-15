@@ -345,3 +345,136 @@ test('OAuth helpers prioritize active non-loopback request origin and validate s
   assert.equal(good.ok, true);
 });
 
+import {
+  EDIT_CATEGORIES,
+  classifyEditCategory,
+  computeEditQualityScore,
+  detectSpamDuplicateCandidate,
+  discoverEdits,
+  resolveVideoStorageClass,
+} from './platformEngines';
+import {
+  getCatalogCache,
+  getCatalogTelemetryStats,
+  invalidateCatalogCache,
+  recordBandwidthTelemetry,
+  setCatalogCache,
+} from '../server/catalogCache';
+
+test('Edit Discover classifies 8 Edit categories, separates direct vs external storage, and catches spam duplicates', () => {
+  assert.equal(EDIT_CATEGORIES.length, 8);
+  assert.equal(
+    resolveVideoStorageClass({
+      externalSourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      rightsBasis: 'authorised_embed',
+    }),
+    'external_index',
+  );
+  assert.equal(
+    resolveVideoStorageClass({
+      externalSourceUrl: null,
+      rightsBasis: 'original_creator',
+    }),
+    'direct_upload',
+  );
+
+  const animeVid = makeVideo({
+    id: 'ed_anime',
+    title: 'Gojo AMV Twixtor Flow Edit',
+    hashtags: ['#anime', '#amv', '#edit'],
+    videoFilter: 'cinema_contrast',
+    textOverlay: 'Sync Drop',
+    savesCount: 45,
+    repostsCount: 15,
+    viewsCount: 300,
+  });
+  const classRes = classifyEditCategory(animeVid);
+  assert.equal(classRes.isEdit, true);
+  assert.equal(classRes.editCategory, 'Anime edits');
+
+  const seen = new Set<string>();
+  const firstDupCheck = detectSpamDuplicateCandidate(
+    {
+      id: 'd1',
+      creatorId: 'c1',
+      title: 'Gojo Flow Edit',
+      durationSec: 15,
+      contentHash: 'sha_same_123',
+      externalSourceUrl: null,
+    },
+    seen,
+  );
+  assert.equal(firstDupCheck.isDuplicateCandidate, false);
+
+  // Legitimate distinct edit using same theme/sound gets through
+  const secondCreatorEdit = detectSpamDuplicateCandidate(
+    {
+      id: 'd2',
+      creatorId: 'c2',
+      title: 'Gojo Flow Edit',
+      durationSec: 15,
+      contentHash: 'sha_different_456',
+      externalSourceUrl: null,
+    },
+    seen,
+  );
+  assert.equal(secondCreatorEdit.isDuplicateCandidate, false);
+
+  // Identical file hash gets flagged as duplicate candidate
+  const exactDupe = detectSpamDuplicateCandidate(
+    {
+      id: 'd3',
+      creatorId: 'c3',
+      title: 'Reupload Clip',
+      durationSec: 15,
+      contentHash: 'sha_same_123',
+      externalSourceUrl: null,
+    },
+    seen,
+  );
+  assert.equal(exactDupe.isDuplicateCandidate, true);
+
+  const risingEval = computeEditQualityScore(animeVid, { authorVideoCount: 1 });
+  assert.equal(risingEval.eligible, true);
+  assert.equal(risingEval.isRisingCreatorBoost, true);
+  assert.ok(risingEval.score > 0.6);
+
+  const restrictedEval = computeEditQualityScore({ ...animeVid, safetyClass: 'restricted' });
+  assert.equal(restrictedEval.eligible, false);
+
+  const externalMovieEdit = makeVideo({
+    id: 'ed_movie',
+    creatorId: 'ext_source',
+    title: 'Spider-Verse Velocity Transition Edit',
+    hashtags: ['#movie', '#velocity', '#edit'],
+    externalPlatform: 'YouTube',
+    externalSourceUrl: 'https://youtube.com/watch?v=abc123xyz00',
+    rightsBasis: 'authorised_embed',
+  });
+  const discoveredDirect = discoverEdits([animeVid, externalMovieEdit], {
+    sourceType: 'direct_upload',
+    editCategory: 'Anime edits',
+  });
+  assert.equal(discoveredDirect.length, 1);
+  assert.equal(discoveredDirect[0].id, 'ed_anime');
+});
+
+test('Bounded TTL catalogCache caches hits, invalidates cleanly, and tracks bandwidth telemetry', () => {
+  invalidateCatalogCache();
+  setCatalogCache('feed:test', { items: [1, 2, 3] }, 60_000);
+  const hit = getCatalogCache<{ items: number[] }>('feed:test');
+  assert.deepEqual(hit?.items, [1, 2, 3]);
+  const miss = getCatalogCache('feed:missing');
+  assert.equal(miss, null);
+
+  recordBandwidthTelemetry(2048);
+  invalidateCatalogCache('feed:');
+  assert.equal(getCatalogCache('feed:test'), null);
+
+  const telemetry = getCatalogTelemetryStats();
+  assert.ok(telemetry.hits >= 1);
+  assert.ok(telemetry.misses >= 1);
+  assert.ok(telemetry.bandwidthServedBytes >= 2048);
+});
+
+

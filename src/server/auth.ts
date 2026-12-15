@@ -12,17 +12,47 @@ import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
 export const SESSION_COOKIE_NAME = 'hoppic_sid';
 
-let runtimeEphemeralSecret: string | null = null;
+const derivedSecretCache = new Map<string, string>();
 
 export function getSessionSecret(env?: RuntimeEnv): string {
   const configured = getEnvVar('HOPPIC_SESSION_SECRET', env).trim();
   if (configured && !configured.startsWith('REPLACE_WITH_')) {
     return configured;
   }
-  if (!runtimeEphemeralSecret) {
-    runtimeEphemeralSecret = crypto.randomBytes(32).toString('hex');
+
+  // Deterministically derive a stable signing key from long-lived environment configuration
+  // so Cloudflare Worker isolate switches or Node restarts never invalidate active sessions.
+  const seedMaterial = [
+    getEnvVar('SUPABASE_SERVICE_ROLE_KEY', env),
+    getEnvVar('SUPABASE_URL', env),
+    getEnvVar('GOOGLE_CLIENT_SECRET', env),
+    getEnvVar('CLOUDINARY_API_SECRET', env),
+    getEnvVar('EMAIL_PROVIDER_API_KEY', env),
+    getEnvVar('HOPPIC_FOUNDER_EMAIL', env),
+    getEnvVar('APP_URL', env),
+    getEnvVar('HOPPIC_ENVIRONMENT', env) || 'development',
+  ].join('|');
+
+  const cached = derivedSecretCache.get(seedMaterial);
+  if (cached) return cached;
+
+  const derived = crypto
+    .createHmac('sha256', 'hoppic-persistent-session-key-v1')
+    .update(seedMaterial)
+    .digest('hex');
+  if (derivedSecretCache.size > 16) {
+    derivedSecretCache.clear();
   }
-  return runtimeEphemeralSecret;
+  derivedSecretCache.set(seedMaterial, derived);
+  return derived;
+}
+
+export function extractBearerToken(authHeader: string | null | undefined): string | undefined {
+  if (!authHeader) return undefined;
+  const trimmed = authHeader.trim();
+  if (!trimmed.toLowerCase().startsWith('bearer ')) return undefined;
+  const token = trimmed.slice(7).trim();
+  return token || undefined;
 }
 
 export function hashPassword(password: string): string {
@@ -143,7 +173,7 @@ export function setSessionCookie(res: Response, sessionId: string, req?: Request
   const signed = signSessionId(sessionId);
   res.cookie(SESSION_COOKIE_NAME, signed, {
     ...getSessionCookieOptions(req),
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: 365 * 24 * 60 * 60 * 1000,
   });
 }
 
