@@ -6,9 +6,11 @@
 
 import type {
   AccountStorageInsights,
+  ExternalStorageProviderBenchmark,
   InactiveMediaRecommendation,
   MediaAssetRecord,
   StorageCategory,
+  StorageContributionPack,
   VideoRecord,
 } from './types';
 
@@ -218,56 +220,74 @@ export function computeAccountStorageInsights(options: {
 
 const GB_BYTES = 1024 * 1024 * 1024;
 
-export const EXTERNAL_STORAGE_BENCHMARKS = [
+export const EXTERNAL_STORAGE_BENCHMARKS: ExternalStorageProviderBenchmark[] = [
   {
-    id: 'cloudflare_r2',
-    name: 'Cloudflare R2',
-    rateLabel: '$0.015 / GB-month',
-    egressLabel: '$0.00 egress (10 GB free)',
-    notes: 'Object storage benchmark for video delivery with zero egress bandwidth fees.',
-  },
-  {
-    id: 'backblaze_b2',
-    name: 'Backblaze B2',
-    rateLabel: '$6.95 / TB-month (~$0.00695/GB)',
-    egressLabel: 'Free up to 3x stored (CDN partner)',
-    notes: 'High-capacity archive tier for creator originals and redundant video backups.',
-  },
-  {
-    id: 'supabase_pro',
-    name: 'Supabase Storage Pro',
-    rateLabel: '$25/mo base (100 GB) + $0.0213/GB',
-    egressLabel: '250 GB included egress',
-    notes: 'Managed bucket storage and Postgres metadata scaling.',
+    id: 'bunny_net',
+    name: 'Bunny.net Storage + CDN',
+    rateLabel: '$0.01 / GB-month',
+    egressLabel: 'No card needed · 14d free trial · PayPal & Crypto',
+    cardRequired: false,
+    billingBadge: 'NO CREDIT CARD',
+    notes: 'Prepaid balance via PayPal or Crypto ($1/mo min once funded). Built-in Edge CDN with byte-range streaming.',
   },
   {
     id: 'cloudinary',
     name: 'Cloudinary Media CDN',
-    rateLabel: '1 credit = 1 GB storage or bandwidth',
-    egressLabel: '1,000 video/image transforms/credit',
-    notes: 'Adaptive mobile bitrate optimization and automatic poster generation.',
+    rateLabel: '25 free credits/mo · 1 credit = 1 GB',
+    egressLabel: 'Free starter · No card required',
+    cardRequired: false,
+    billingBadge: 'FREE NO CARD',
+    notes: 'Adaptive mobile bitrate optimization and automatic poster thumbnails.',
   },
-] as const;
+  {
+    id: 'supabase_pro',
+    name: 'Supabase Storage',
+    rateLabel: '1 GB Free (no card) · $0.0213/GB overage',
+    egressLabel: '250 GB included on Pro',
+    cardRequired: false,
+    billingBadge: '1 GB NO CARD',
+    notes: 'Integrated Postgres + Storage buckets with free starter tier.',
+  },
+  {
+    id: 'backblaze_b2',
+    name: 'Backblaze B2',
+    rateLabel: '10 GB Free (no card) · $6.95 / TB-mo',
+    egressLabel: 'Free up to 3x stored (CDN partner)',
+    cardRequired: false,
+    billingBadge: '10 GB NO CARD',
+    notes: 'First 10 GB private storage requires no card; card required to scale past 10 GB.',
+  },
+  {
+    id: 'cloudflare_r2',
+    name: 'Cloudflare R2',
+    rateLabel: '$0.015 / GB-month',
+    egressLabel: '$0.00 egress (card required to enable)',
+    cardRequired: true,
+    billingBadge: 'CARD REQUIRED',
+    notes: 'Zero egress fees once activated, requires a payment method on Cloudflare.',
+  },
+];
 
-export const STORAGE_CONTRIBUTION_PACKS: Array<{
-  id: 'pack_r2_100gb' | 'pack_cloudinary_50gb' | 'pack_supabase_250gb' | 'pack_b2_1tb';
-  name: string;
-  providerBenchmarkId: 'cloudflare_r2' | 'backblaze_b2' | 'supabase_pro' | 'cloudinary';
-  providerLabel: string;
-  platformStorageGb: number;
-  platformStorageBytes: number;
-  personalBonusGb: number;
-  personalBonusBytes: number;
-  plusDays: number;
-  plusPlanGranted: 'plus_monthly' | 'plus_annual';
-  totalUsdCents: number;
-  estimatedProviderCostCents: number;
-  estimatedProcessingFeeCents: number;
-  description: string;
-}> = [
+export const STORAGE_CONTRIBUTION_PACKS: StorageContributionPack[] = [
+  {
+    id: 'pack_bunny_100gb',
+    name: 'No-Card Bunny Pool · +100 GB + 1 Mo Plus',
+    providerBenchmarkId: 'bunny_net',
+    providerLabel: 'Bunny.net Storage ($0.01/GB · PayPal/Crypto)',
+    platformStorageGb: 100,
+    platformStorageBytes: 100 * GB_BYTES,
+    personalBonusGb: 5,
+    personalBonusBytes: 5 * GB_BYTES,
+    plusDays: 30,
+    plusPlanGranted: 'plus_monthly',
+    totalUsdCents: 499,
+    estimatedProviderCostCents: 100, // 100 GB * $0.01/GB on Bunny.net Standard Storage
+    estimatedProcessingFeeCents: 45, // PayPal / Paystack fee estimate
+    description: 'Best if you have no credit card: funds +100 GB of Bunny.net storage/CDN ($0.01/GB, top up via PayPal or Crypto), adds +5 GB creator quota, and unlocks 30 days HopPic Plus.',
+  },
   {
     id: 'pack_r2_100gb',
-    name: 'Starter Pool · +100 GB + 1 Mo Plus',
+    name: 'Edge Pool · +100 GB + 1 Mo Plus',
     providerBenchmarkId: 'cloudflare_r2',
     providerLabel: 'Cloudflare R2 ($0.015/GB)',
     platformStorageGb: 100,
@@ -278,7 +298,7 @@ export const STORAGE_CONTRIBUTION_PACKS: Array<{
     plusPlanGranted: 'plus_monthly',
     totalUsdCents: 699,
     estimatedProviderCostCents: 150, // 100 GB * $0.015/GB
-    estimatedProcessingFeeCents: 50, // 2.9% + $0.30 Stripe fee
+    estimatedProcessingFeeCents: 50,
     description: 'Funds +100 GB of central HopPic object storage capacity (at R2 $0.015/GB benchmark), adds +5 GB to your creator quota, and unlocks 30 days of HopPic Plus.',
   },
   {
@@ -293,7 +313,7 @@ export const STORAGE_CONTRIBUTION_PACKS: Array<{
     plusDays: 60,
     plusPlanGranted: 'plus_monthly',
     totalUsdCents: 1499,
-    estimatedProviderCostCents: 550, // ~50 CDN media/bandwidth credits reserve
+    estimatedProviderCostCents: 550,
     estimatedProcessingFeeCents: 73,
     description: 'Funds +50 GB of managed media delivery & thumbnail transcoding capacity, adds +5 GB personal upload quota, and unlocks 60 days of HopPic Plus.',
   },
@@ -309,7 +329,7 @@ export const STORAGE_CONTRIBUTION_PACKS: Array<{
     plusDays: 90,
     plusPlanGranted: 'plus_monthly',
     totalUsdCents: 1899,
-    estimatedProviderCostCents: 533, // 250 GB * $0.0213/GB
+    estimatedProviderCostCents: 533,
     estimatedProcessingFeeCents: 85,
     description: 'Funds +250 GB of platform storage pool expansion (at Supabase Pro $0.0213/GB rate), adds +20 GB personal upload quota, and unlocks 90 days of HopPic Plus.',
   },
@@ -317,7 +337,7 @@ export const STORAGE_CONTRIBUTION_PACKS: Array<{
     id: 'pack_b2_1tb',
     name: 'Studio Pool · +1 TB + 12 Mo Plus',
     providerBenchmarkId: 'backblaze_b2',
-    providerLabel: 'Backblaze B2 / R2 ($6.95–$15/TB)',
+    providerLabel: 'Bunny.net / Backblaze B2 ($6.95–$10/TB)',
     platformStorageGb: 1000,
     platformStorageBytes: 1000 * GB_BYTES,
     personalBonusGb: 50,
@@ -325,7 +345,7 @@ export const STORAGE_CONTRIBUTION_PACKS: Array<{
     plusDays: 365,
     plusPlanGranted: 'plus_annual',
     totalUsdCents: 4990,
-    estimatedProviderCostCents: 1500, // 1 TB reserve ($6.95 B2 + $8.05 egress/R2 buffer)
+    estimatedProviderCostCents: 1000, // 1 TB * $0.01/GB Bunny.net ($10)
     estimatedProcessingFeeCents: 175,
     description: 'Funds a full +1 TB (1,000 GB) expansion to HopPic’s central storage pool, boosts your personal creator quota by +50 GB, and unlocks a full year of HopPic Plus.',
   },

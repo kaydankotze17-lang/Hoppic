@@ -26,8 +26,15 @@ HOPPIC_STORAGE_QUOTA_BYTES = "1073741824"
 #   npx wrangler secret put HOPPIC_SESSION_SECRET
 #   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 #   npx wrangler secret put EMAIL_PROVIDER_API_KEY   # or RESEND_API_KEY / SENDGRID_API_KEY / BREVO_API_KEY
+#   npx wrangler secret put BUNNY_STORAGE_ZONE
+#   npx wrangler secret put BUNNY_STORAGE_API_KEY
+#   npx wrangler secret put BUNNY_PULL_ZONE_URL
 #   npx wrangler secret put CLOUDINARY_API_SECRET    # or CLOUDINARY_URL
+#   npx wrangler secret put PAYPAL_CLIENT_ID
+#   npx wrangler secret put PAYPAL_CLIENT_SECRET
+#   npx wrangler secret put PAYSTACK_SECRET_KEY
+#   npx wrangler secret put KOFI_VERIFICATION_TOKEN
 #   npx wrangler secret put STRIPE_SECRET_KEY
 #   npx wrangler secret put STRIPE_WEBHOOK_SECRET
 #   npx wrangler secret put HOPPIC_BILLING_WEBHOOK_SECRET
-#   (Optional var) SUPABASE_STORAGE_BUCKET = "hoppic-media"
+#   (Optional vars) SUPABASE_STORAGE_BUCKET = "hoppic-media", KOFI_PAGE_URL, PAYSTACK_CURRENCY

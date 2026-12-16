@@ -65,6 +65,23 @@ export interface RuntimeEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PUBLISHABLE_KEY?: string;
+  PAYPAL_CLIENT_ID?: string;
+  PAYPAL_CLIENT_SECRET?: string;
+  PAYPAL_WEBHOOK_ID?: string;
+  PAYPAL_ENV?: string;
+  PAYSTACK_SECRET_KEY?: string;
+  PAYSTACK_PUBLIC_KEY?: string;
+  PAYSTACK_CURRENCY?: string;
+  PAYSTACK_USD_RATE?: string;
+  KOFI_VERIFICATION_TOKEN?: string;
+  KOFI_PAGE_URL?: string;
+  BUNNY_STORAGE_ZONE?: string;
+  BUNNY_STORAGE_API_KEY?: string;
+  BUNNY_STORAGE_PASSWORD?: string;
+  BUNNY_PULL_ZONE_URL?: string;
+  BUNNY_CDN_URL?: string;
+  BUNNY_PULL_ZONE?: string;
+  BUNNY_STORAGE_ENDPOINT?: string;
   GEMINI_API_KEY?: string;
 }
 
@@ -182,6 +199,8 @@ const KEY_ALIASES: Partial<Record<keyof RuntimeEnv, string[]>> = {
     'NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME',
   ],
   CLOUDINARY_API_KEY: ['CLOUDINARY_API_KEY', 'VITE_CLOUDINARY_API_KEY'],
+  BUNNY_STORAGE_API_KEY: ['BUNNY_STORAGE_API_KEY', 'BUNNY_STORAGE_PASSWORD'],
+  BUNNY_PULL_ZONE_URL: ['BUNNY_PULL_ZONE_URL', 'BUNNY_CDN_URL', 'BUNNY_PULL_ZONE'],
 };
 
 export function getEnvVar(key: keyof RuntimeEnv, explicitEnv?: RuntimeEnv): string {

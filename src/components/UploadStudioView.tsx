@@ -820,7 +820,9 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 <div className="font-semibold text-[var(--hp-text)]">
                   Active Upload Target:{' '}
                   <span className="text-[var(--hp-brand)]">
-                    {uploadLimits.storageProviders.activeProvider === 'cloudinary'
+                    {uploadLimits.storageProviders.activeProvider === 'bunny_cdn'
+                      ? 'Bunny.net Storage + CDN (No-Card Tier Ready)'
+                      : uploadLimits.storageProviders.activeProvider === 'cloudinary'
                       ? 'Cloudinary CDN'
                       : uploadLimits.storageProviders.activeProvider === 'supabase_storage'
                       ? `Supabase Storage (${uploadLimits.storageProviders.supabase.bucket})`
@@ -829,13 +831,14 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                       : 'External Provider Required'}
                   </span>
                 </div>
-                {!uploadLimits.storageProviders.cloudinary.configured &&
+                {!uploadLimits.storageProviders.bunny?.configured &&
+                  !uploadLimits.storageProviders.cloudinary.configured &&
                   !uploadLimits.storageProviders.supabase.configured && (
                     <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
                       {uploadLimits.storageProviders.supabase.hasUrl &&
                       !uploadLimits.storageProviders.supabase.hasServiceRoleKey
                         ? 'Supabase URL detected, but SUPABASE_SERVICE_ROLE_KEY is missing in runtime secrets.'
-                        : 'No external object storage secrets detected by server runtime (check CLOUDINARY_URL or SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY).'}
+                        : 'No external object storage secrets detected (add BUNNY_STORAGE_ZONE + BUNNY_STORAGE_API_KEY + BUNNY_PULL_ZONE_URL for no-card storage, or CLOUDINARY_URL / Supabase).'}
                     </div>
                   )}
               </div>

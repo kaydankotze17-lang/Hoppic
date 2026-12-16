@@ -174,14 +174,29 @@ import {
   uploadToSupabaseStorage,
 } from './supabaseClient';
 import {
+  getBunnyDiagnostics,
+  isBunnyConfigured,
+  uploadToBunnyStorage,
+} from './bunnyStorage';
+import {
+  captureOrVerifyPayPalOrder,
   computeStorageContributionHmac,
+  createPayPalOrder,
   createStripeCheckoutSession,
   fulfillStorageContributionTx,
+  initializePaystackCheckout,
   isAnyProductionBillingSecretConfigured,
+  isKofiConfigured,
+  isPayPalConfigured,
+  isPaystackConfigured,
   isStripeConfigured,
   isStripeWebhookConfigured,
+  normalizeKofiPageUrl,
   retrieveStripeCheckoutSession,
   timingSafeHexEquals,
+  timingSafeStringEquals,
+  verifyPaystackTransaction,
+  verifyPaystackWebhookSignature,
   verifyStripeWebhookSignature,
 } from './billingHelpers';
 import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
@@ -359,9 +374,12 @@ function buildStorageProvidersDiagnostics(
   env?: RuntimeEnv,
   localPoolAvailable = false,
 ): StorageProvidersDiagnostics {
+  const bunny = getBunnyDiagnostics(env);
   const cloudinary = getCloudinaryDiagnostics(env);
   const supabase = getSupabaseDiagnostics(env);
-  const activeProvider: StorageProvidersDiagnostics['activeProvider'] = cloudinary.configured
+  const activeProvider: StorageProvidersDiagnostics['activeProvider'] = bunny.configured
+    ? 'bunny_cdn'
+    : cloudinary.configured
     ? 'cloudinary'
     : supabase.configured
     ? 'supabase_storage'
@@ -371,6 +389,7 @@ function buildStorageProvidersDiagnostics(
   return {
     activeProvider,
     localPoolAvailable,
+    bunny,
     cloudinary,
     supabase,
   };
@@ -379,6 +398,9 @@ function buildStorageProvidersDiagnostics(
 function formatMissingStorageSecretsHint(env?: RuntimeEnv): string {
   const diag = buildStorageProvidersDiagnostics(env, false);
   const parts: string[] = [];
+  if (!diag.bunny.configured) {
+    parts.push(`Bunny.net (no card) missing: ${diag.bunny.missingKeys.join(', ')}`);
+  }
   if (!diag.cloudinary.configured) {
     parts.push(`Cloudinary missing: ${diag.cloudinary.missingKeys.join(', ')} (or CLOUDINARY_URL)`);
   }
@@ -405,6 +427,16 @@ async function storeUploadedMediaBytes(options: {
   const { bytes, mimeType, fileName, folder, supabaseObjectPath, resourceType, preserveAnimation, ctx } = options;
   const providerErrors: string[] = [];
 
+  if (isBunnyConfigured(ctx.adapter.env)) {
+    const bunnyRes = await uploadToBunnyStorage(
+      { objectPath: supabaseObjectPath, bytes, contentType: mimeType },
+      ctx.adapter.env,
+    );
+    if (bunnyRes.ok) {
+      return { ok: true, url: bunnyRes.publicUrl, provider: 'bunny' };
+    }
+    providerErrors.push(`Bunny.net: ${bunnyRes.error}`);
+  }
   if (isCloudinaryConfigured(ctx.adapter.env)) {
     const cloudRes = await uploadToCloudinary(
       { bytes, mimeType, fileName, folder, resourceType },
@@ -2303,9 +2335,21 @@ register('GET', '/api/storage/packs', (ctx) => {
     0,
   );
   const env = ctx.adapter.env;
+  const paypalEnabled = isPayPalConfigured(env);
+  const paystackEnabled = isPaystackConfigured(env);
+  const paystackCurrency = (getEnvVar('PAYSTACK_CURRENCY', env) || 'USD').trim().toUpperCase();
+  const kofiEnabled = isKofiConfigured(env);
+  const kofiPageUrl = normalizeKofiPageUrl(getEnvVar('KOFI_PAGE_URL', env));
   const stripeEnabled = isStripeConfigured(env);
   const externalCheckoutConfigured = Boolean(getEnvVar('HOPPIC_CHECKOUT_PROVIDER_URL', env));
   const productionBillingConfigured = isAnyProductionBillingSecretConfigured(env);
+
+  const enabledRails: Array<'paypal' | 'paystack' | 'kofi' | 'stripe' | 'external_checkout'> = [];
+  if (paypalEnabled) enabledRails.push('paypal');
+  if (paystackEnabled) enabledRails.push('paystack');
+  if (kofiEnabled) enabledRails.push('kofi');
+  if (stripeEnabled) enabledRails.push('stripe');
+  if (externalCheckoutConfigured) enabledRails.push('external_checkout');
 
   return jsonResponse({
     packs: STORAGE_CONTRIBUTION_PACKS,
@@ -2317,9 +2361,15 @@ register('GET', '/api/storage/packs', (ctx) => {
       contributionsCount: verifiedContributions.length,
     },
     billing: {
+      paypalEnabled,
+      paystackEnabled,
+      paystackCurrency,
+      kofiEnabled,
+      kofiPageUrl: kofiPageUrl || null,
       stripeEnabled,
       stripeWebhookConfigured: isStripeWebhookConfigured(env),
       externalCheckoutConfigured,
+      enabledRails,
       previewMode: !productionBillingConfigured,
     },
     recentContributions: verifiedContributions.slice(0, 8).map((c) => ({
@@ -2345,19 +2395,31 @@ register('POST', '/api/storage/checkout', async (ctx) => {
   if (!pack) {
     return jsonResponse({ error: 'Unknown storage contribution pack.' }, 400);
   }
+  const requestedRail = String(body['paymentRail'] || 'auto').trim();
 
   const env = ctx.adapter.env;
   const sessionId = `stor_chk_${crypto.randomBytes(8).toString('hex')}`;
   const idempotencyKey = `stor_idem_${crypto.randomBytes(8).toString('hex')}`;
   const contributionId = `sc_${crypto.randomBytes(6).toString('hex')}`;
 
+  const paypalEnabled = isPayPalConfigured(env);
+  const paystackEnabled = isPaystackConfigured(env);
+  const kofiEnabled = isKofiConfigured(env);
+  const kofiPageUrl = normalizeKofiPageUrl(getEnvVar('KOFI_PAGE_URL', env));
   const stripeEnabled = isStripeConfigured(env);
   const externalBase = getEnvVar('HOPPIC_CHECKOUT_PROVIDER_URL', env);
-  const billingMode: StorageContributionRecord['billingMode'] = stripeEnabled
-    ? 'stripe'
-    : externalBase
-    ? 'external_checkout'
-    : 'preview_hmac';
+
+  let billingMode: StorageContributionRecord['billingMode'] = 'preview_hmac';
+  if (requestedRail === 'paypal' && paypalEnabled) billingMode = 'paypal';
+  else if (requestedRail === 'paystack' && paystackEnabled) billingMode = 'paystack';
+  else if (requestedRail === 'kofi' && kofiEnabled) billingMode = 'kofi';
+  else if (requestedRail === 'stripe' && stripeEnabled) billingMode = 'stripe';
+  else if (requestedRail === 'external_checkout' && externalBase) billingMode = 'external_checkout';
+  else if (paypalEnabled) billingMode = 'paypal';
+  else if (paystackEnabled) billingMode = 'paystack';
+  else if (kofiEnabled) billingMode = 'kofi';
+  else if (stripeEnabled) billingMode = 'stripe';
+  else if (externalBase) billingMode = 'external_checkout';
 
   const tx: StorageContributionRecord = {
     id: contributionId,
@@ -2367,6 +2429,11 @@ register('POST', '/api/storage/checkout', async (ctx) => {
     packName: pack.name,
     providerSessionId: sessionId,
     stripeCheckoutSessionId: null,
+    paypalOrderId: null,
+    paystackReference: null,
+    paystackExpectedMinor: null,
+    paystackCurrency: null,
+    kofiClaimCode: null,
     idempotencyKey,
     amountUsdCents: pack.totalUsdCents,
     currency: 'USD',
@@ -2380,8 +2447,50 @@ register('POST', '/api/storage/checkout', async (ctx) => {
   };
 
   let checkoutUrl: string | null = null;
-  if (stripeEnabled) {
-    const publicBase = resolveServerPublicAppUrl(ctx.requestOrigin, env, ctx.db.config.publicAppUrl);
+  const publicBase = resolveServerPublicAppUrl(ctx.requestOrigin, env, ctx.db.config.publicAppUrl);
+
+  if (billingMode === 'paypal') {
+    const ppRes = await createPayPalOrder(
+      {
+        packName: pack.name,
+        amountUsdCents: pack.totalUsdCents,
+        contributionId,
+        idempotencyKey,
+        returnUrl: `${publicBase}/?paypal_storage_order=1`,
+        cancelUrl: `${publicBase}/?storage_cancelled=1`,
+      },
+      env,
+    );
+    if (!ppRes.ok) {
+      return jsonResponse({ error: ppRes.error }, 502);
+    }
+    tx.paypalOrderId = ppRes.orderId;
+    checkoutUrl = ppRes.approveUrl;
+  } else if (billingMode === 'paystack') {
+    const psRes = await initializePaystackCheckout(
+      {
+        email: user.email,
+        reference: sessionId,
+        amountUsdCents: pack.totalUsdCents,
+        contributionId,
+        packId: pack.id,
+        userId: user.id,
+        callbackUrl: `${publicBase}/?paystack_ref=${encodeURIComponent(sessionId)}`,
+      },
+      env,
+    );
+    if (!psRes.ok) {
+      return jsonResponse({ error: psRes.error }, 502);
+    }
+    tx.paystackReference = psRes.reference;
+    tx.paystackExpectedMinor = psRes.minorAmount;
+    tx.paystackCurrency = psRes.currency;
+    checkoutUrl = psRes.authorizationUrl;
+  } else if (billingMode === 'kofi') {
+    const claimCode = `HP-${contributionId.slice(-6).toUpperCase()}`;
+    tx.kofiClaimCode = claimCode;
+    checkoutUrl = kofiPageUrl || null;
+  } else if (billingMode === 'stripe') {
     const stripeRes = await createStripeCheckoutSession(
       {
         packName: pack.name,
@@ -2403,7 +2512,7 @@ register('POST', '/api/storage/checkout', async (ctx) => {
     }
     tx.stripeCheckoutSessionId = stripeRes.stripeSessionId;
     checkoutUrl = stripeRes.checkoutUrl;
-  } else if (externalBase) {
+  } else if (billingMode === 'external_checkout' && externalBase) {
     checkoutUrl = `${externalBase}?session_id=${encodeURIComponent(sessionId)}&pack_id=${encodeURIComponent(pack.id)}`;
   }
 
@@ -2422,6 +2531,11 @@ register('POST', '/api/storage/checkout', async (ctx) => {
     contributionId: tx.id,
     sessionId,
     stripeCheckoutSessionId: tx.stripeCheckoutSessionId,
+    paypalOrderId: tx.paypalOrderId,
+    paystackReference: tx.paystackReference,
+    paystackExpectedMinor: tx.paystackExpectedMinor,
+    paystackCurrency: tx.paystackCurrency,
+    kofiClaimCode: tx.kofiClaimCode,
     idempotencyKey,
     packId: pack.id,
     amountUsdCents: pack.totalUsdCents,
@@ -2479,12 +2593,31 @@ register('POST', '/api/storage/verify-session', async (ctx) => {
   const user = ctx.currentUser!;
   const body = await ctx.bodyJson();
   const stripeSessionId = String(body['stripeSessionId'] || '').trim();
-  if (!stripeSessionId) {
-    return jsonResponse({ error: 'Missing stripeSessionId.' }, 400);
+  const paypalOrderId = String(body['paypalOrderId'] || '').trim();
+  const paystackReference = String(body['paystackReference'] || '').trim();
+  const contributionId = String(body['contributionId'] || '').trim();
+
+  let tx: StorageContributionRecord | undefined;
+  if (stripeSessionId) {
+    tx = ctx.db.storageContributions.find(
+      (c) => c.userId === user.id && c.stripeCheckoutSessionId === stripeSessionId,
+    );
+  } else if (paypalOrderId) {
+    tx = ctx.db.storageContributions.find(
+      (c) => c.userId === user.id && c.paypalOrderId === paypalOrderId,
+    );
+  } else if (paystackReference) {
+    tx = ctx.db.storageContributions.find(
+      (c) => c.userId === user.id && (c.paystackReference === paystackReference || c.providerSessionId === paystackReference),
+    );
+  } else if (contributionId) {
+    tx = ctx.db.storageContributions.find(
+      (c) => c.userId === user.id && c.id === contributionId,
+    );
+  } else {
+    return jsonResponse({ error: 'Missing checkout verification identifier.' }, 400);
   }
-  const tx = ctx.db.storageContributions.find(
-    (c) => c.userId === user.id && c.stripeCheckoutSessionId === stripeSessionId,
-  );
+
   if (!tx) {
     return jsonResponse({ error: 'Matching checkout record not found for your account.' }, 404);
   }
@@ -2500,21 +2633,60 @@ register('POST', '/api/storage/verify-session', async (ctx) => {
     });
   }
 
-  const stripeLookup = await retrieveStripeCheckoutSession(stripeSessionId, ctx.adapter.env);
-  if (!stripeLookup.ok) {
-    return jsonResponse({ error: stripeLookup.error }, 502);
-  }
-  if (stripeLookup.paymentStatus !== 'paid') {
+  if (stripeSessionId) {
+    const stripeLookup = await retrieveStripeCheckoutSession(stripeSessionId, ctx.adapter.env);
+    if (!stripeLookup.ok) {
+      return jsonResponse({ error: stripeLookup.error }, 502);
+    }
+    if (stripeLookup.paymentStatus !== 'paid') {
+      return jsonResponse(
+        { error: `Checkout payment status is "${stripeLookup.paymentStatus || 'unpaid'}", not paid.` },
+        402,
+      );
+    }
+    if (
+      typeof stripeLookup.amountTotal === 'number' &&
+      stripeLookup.amountTotal !== tx.amountUsdCents
+    ) {
+      return jsonResponse({ error: 'Stripe paid amount mismatch.' }, 400);
+    }
+  } else if (paypalOrderId) {
+    const ppLookup = await captureOrVerifyPayPalOrder(paypalOrderId, ctx.adapter.env);
+    if (!ppLookup.ok) {
+      return jsonResponse({ error: ppLookup.error }, 502);
+    }
+    if (ppLookup.status.toUpperCase() !== 'COMPLETED') {
+      return jsonResponse(
+        { error: `PayPal order status is "${ppLookup.status || 'pending'}", not COMPLETED.` },
+        402,
+      );
+    }
+    if (
+      typeof ppLookup.capturedCents === 'number' &&
+      ppLookup.capturedCents < tx.amountUsdCents
+    ) {
+      return jsonResponse({ error: 'PayPal captured amount does not match expected total.' }, 400);
+    }
+  } else if (paystackReference) {
+    const psLookup = await verifyPaystackTransaction(paystackReference, ctx.adapter.env);
+    if (!psLookup.ok) {
+      return jsonResponse({ error: psLookup.error }, 502);
+    }
+    if (psLookup.status.toLowerCase() !== 'success') {
+      return jsonResponse(
+        { error: `Paystack payment status is "${psLookup.status || 'pending'}", not success.` },
+        402,
+      );
+    }
+    const expectedMinor = tx.paystackExpectedMinor ?? tx.amountUsdCents;
+    if (typeof psLookup.amountMinor === 'number' && psLookup.amountMinor < expectedMinor) {
+      return jsonResponse({ error: 'Paystack paid amount mismatch.' }, 400);
+    }
+  } else {
     return jsonResponse(
-      { error: `Checkout payment status is "${stripeLookup.paymentStatus || 'unpaid'}", not paid.` },
-      402,
+      { error: 'Still waiting for payment webhook confirmation from Ko-fi. Refresh again after completing payment.' },
+      202,
     );
-  }
-  if (
-    typeof stripeLookup.amountTotal === 'number' &&
-    stripeLookup.amountTotal !== tx.amountUsdCents
-  ) {
-    return jsonResponse({ error: 'Stripe paid amount mismatch.' }, 400);
   }
 
   const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
@@ -2587,6 +2759,171 @@ register('POST', '/api/webhooks/stripe', async (ctx) => {
   }
   if (typeof sessionObj?.amount_total === 'number' && sessionObj.amount_total !== tx.amountUsdCents) {
     return jsonResponse({ error: 'Paid total does not match expected storage pack price.' }, 400);
+  }
+
+  const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
+  if (!fulfilled.ok) {
+    return jsonResponse({ error: fulfilled.error || 'Fulfillment failed.' }, 400);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ received: true, fulfilled: true, contributionId: tx.id });
+});
+
+register('POST', '/api/webhooks/paystack', async (ctx) => {
+  const secretKey = getEnvVar('PAYSTACK_SECRET_KEY', ctx.adapter.env).trim();
+  if (!secretKey) {
+    return jsonResponse({ error: 'PAYSTACK_SECRET_KEY is not configured.' }, 503);
+  }
+  const sig = ctx.request.headers.get('x-paystack-signature') || '';
+  const rawBody = await ctx.rawBodyText();
+  if (!verifyPaystackWebhookSignature({ rawBody, signatureHeader: sig, secretKey })) {
+    return jsonResponse({ error: 'Invalid Paystack webhook signature.' }, 403);
+  }
+
+  let event: {
+    event?: string;
+    data?: {
+      reference?: string;
+      status?: string;
+      amount?: number;
+      metadata?: Record<string, string>;
+    };
+  };
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  if (event.event !== 'charge.success' || String(event.data?.status || '').toLowerCase() !== 'success') {
+    return jsonResponse({ received: true, ignored: true });
+  }
+
+  const ref = String(event.data?.reference || '').trim();
+  const metaContribId = String(event.data?.metadata?.hoppic_contribution_id || '').trim();
+  const tx = ctx.db.storageContributions.find(
+    (c) =>
+      (ref && (c.paystackReference === ref || c.providerSessionId === ref)) ||
+      (metaContribId && c.id === metaContribId),
+  );
+  if (!tx) {
+    return jsonResponse({ received: true, unmatched: true });
+  }
+  const expectedMinor = tx.paystackExpectedMinor ?? tx.amountUsdCents;
+  if (typeof event.data?.amount === 'number' && event.data.amount < expectedMinor) {
+    return jsonResponse({ error: 'Paystack paid amount below expected total.' }, 400);
+  }
+
+  const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
+  if (!fulfilled.ok) {
+    return jsonResponse({ error: fulfilled.error || 'Fulfillment failed.' }, 400);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ received: true, fulfilled: true, contributionId: tx.id });
+});
+
+register('POST', '/api/webhooks/paypal', async (ctx) => {
+  if (!isPayPalConfigured(ctx.adapter.env)) {
+    return jsonResponse({ error: 'PayPal credentials are not configured.' }, 503);
+  }
+  const rawBody = await ctx.rawBodyText();
+  let event: {
+    event_type?: string;
+    resource?: {
+      id?: string;
+      custom_id?: string;
+      supplementary_data?: { related_ids?: { order_id?: string } };
+    };
+  };
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: 'Invalid PayPal webhook payload.' }, 400);
+  }
+
+  const orderId =
+    String(event.resource?.supplementary_data?.related_ids?.order_id || '').trim() ||
+    String(event.resource?.id || '').trim();
+  if (!orderId) {
+    return jsonResponse({ received: true, ignored: true });
+  }
+
+  // Always perform authoritative server-to-server verification against PayPal's Orders API
+  const verified = await captureOrVerifyPayPalOrder(orderId, ctx.adapter.env);
+  if (!verified.ok || verified.status.toUpperCase() !== 'COMPLETED') {
+    return jsonResponse({ received: true, awaitingCompletion: true });
+  }
+
+  const tx = ctx.db.storageContributions.find(
+    (c) =>
+      c.paypalOrderId === orderId ||
+      (verified.customId && c.id === verified.customId),
+  );
+  if (!tx) {
+    return jsonResponse({ received: true, unmatched: true });
+  }
+  if (typeof verified.capturedCents === 'number' && verified.capturedCents < tx.amountUsdCents) {
+    return jsonResponse({ error: 'PayPal paid amount mismatch.' }, 400);
+  }
+
+  const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
+  if (!fulfilled.ok) {
+    return jsonResponse({ error: fulfilled.error || 'Fulfillment failed.' }, 400);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ received: true, fulfilled: true, contributionId: tx.id });
+});
+
+register('POST', '/api/webhooks/kofi', async (ctx) => {
+  const token = getEnvVar('KOFI_VERIFICATION_TOKEN', ctx.adapter.env).trim();
+  if (!token) {
+    return jsonResponse({ error: 'KOFI_VERIFICATION_TOKEN is not configured.' }, 503);
+  }
+
+  const rawBody = await ctx.rawBodyText();
+  const params = new URLSearchParams(rawBody);
+  const rawData = params.get('data') || rawBody;
+  let payload: {
+    verification_token?: string;
+    email?: string;
+    amount?: string;
+    currency?: string;
+    message?: string;
+    is_public?: boolean;
+  };
+  try {
+    payload = JSON.parse(rawData);
+  } catch {
+    return jsonResponse({ error: 'Invalid Ko-fi webhook payload.' }, 400);
+  }
+
+  if (!timingSafeStringEquals(String(payload.verification_token || ''), token)) {
+    return jsonResponse({ error: 'Invalid Ko-fi verification token.' }, 403);
+  }
+
+  const paidCents = Math.round((Number(payload.amount) || 0) * 100);
+  const msgUpper = String(payload.message || '').toUpperCase();
+  const kofiEmail = String(payload.email || '').trim().toLowerCase();
+
+  let tx = ctx.db.storageContributions.find(
+    (c) =>
+      c.status === 'pending_checkout' &&
+      c.kofiClaimCode &&
+      msgUpper.includes(c.kofiClaimCode.toUpperCase()),
+  );
+  if (!tx && kofiEmail) {
+    const emailUser = ctx.db.users.find((u) => u.email.toLowerCase() === kofiEmail);
+    if (emailUser) {
+      tx = ctx.db.storageContributions.find(
+        (c) => c.status === 'pending_checkout' && c.userId === emailUser.id && paidCents >= c.amountUsdCents,
+      );
+    }
+  }
+  if (!tx) {
+    return jsonResponse({ received: true, unmatched: true });
+  }
+  if (paidCents < tx.amountUsdCents) {
+    return jsonResponse({ error: 'Ko-fi amount is less than selected storage pack price.' }, 400);
   }
 
   const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
@@ -3176,7 +3513,23 @@ register('POST', '/api/videos/upload', async (ctx) => {
   let provider: StorageProviderId = 'local_beta';
   const uploadErrors: string[] = [];
 
-  if (isCloudinaryConfigured(ctx.adapter.env)) {
+  if (isBunnyConfigured(ctx.adapter.env)) {
+    const bunnyRes = await uploadToBunnyStorage(
+      {
+        objectPath: `videos/${user.id}/${filename}`,
+        bytes: rawBytes,
+        contentType: mimeType,
+      },
+      ctx.adapter.env,
+    );
+    if (bunnyRes.ok) {
+      videoUrl = bunnyRes.publicUrl;
+      provider = 'bunny';
+    } else {
+      uploadErrors.push(`Bunny.net: ${bunnyRes.error}`);
+    }
+  }
+  if (!videoUrl && isCloudinaryConfigured(ctx.adapter.env)) {
     const cloudRes = await uploadToCloudinary(
       {
         bytes: rawBytes,
@@ -7107,6 +7460,7 @@ register('GET', '/api/staff/system-health', (ctx) => {
   const cacheStats = getCatalogTelemetryStats();
   const activeAssetBytes = db.mediaAssets.filter((a) => a.status === 'active').reduce((acc, a) => acc + (a.sizeBytes || 0), 0);
   const directUploadsCount = db.videos.filter((v) => resolveVideoStorageClass(v) === 'direct_upload').length;
+  const bunnyConfigured = isBunnyConfigured(ctx.adapter.env);
   const cloudinaryConfigured = isCloudinaryConfigured(ctx.adapter.env);
   const supabaseConfigured = isSupabaseConfigured(ctx.adapter.env);
   const failedCount = jobs.filter((j) => j.status === 'failed').length;
@@ -7121,10 +7475,10 @@ register('GET', '/api/staff/system-health', (ctx) => {
       schemaVersion: '004_scalable_video_and_edits',
     },
     objectStorage: {
-      activeProvider: cloudinaryConfigured ? 'cloudinary' : supabaseConfigured ? 'supabase_storage' : 'local_beta',
+      activeProvider: bunnyConfigured ? 'bunny_cdn' : cloudinaryConfigured ? 'cloudinary' : supabaseConfigured ? 'supabase_storage' : 'local_beta',
       cloudinaryConfigured,
       supabaseConfigured,
-      cdnDeliveryEnabled: cloudinaryConfigured,
+      cdnDeliveryEnabled: bunnyConfigured || cloudinaryConfigured,
       maxDirectUploadBytes: getMaxDirectUploadBytes(ctx.adapter.env),
       poolUsedBytes: Math.max(db.config.storageUsedBytes || 0, activeAssetBytes),
       poolQuotaBytes: db.config.storageQuotaBytes,

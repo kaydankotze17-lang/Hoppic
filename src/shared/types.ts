@@ -438,6 +438,7 @@ export type StorageCategory = 'videos' | 'images' | 'attachments';
 
 export type StorageProviderId =
   | 'local_beta'
+  | 'bunny'
   | 'supabase'
   | 'cloudinary'
   | 'firebase_storage'
@@ -1066,7 +1067,7 @@ export interface SystemHealthPayload {
     schemaVersion: string;
   };
   objectStorage: {
-    activeProvider: 'cloudinary' | 'supabase_storage' | 'local_beta';
+    activeProvider: 'bunny_cdn' | 'cloudinary' | 'supabase_storage' | 'local_beta';
     cloudinaryConfigured: boolean;
     supabaseConfigured: boolean;
     cdnDeliveryEnabled: boolean;
@@ -1101,15 +1102,26 @@ export interface SystemHealthPayload {
 }
 
 export interface ExternalStorageProviderBenchmark {
-  id: 'cloudflare_r2' | 'backblaze_b2' | 'supabase_pro' | 'cloudinary';
+  id: 'bunny_net' | 'backblaze_b2' | 'supabase_pro' | 'cloudinary' | 'cloudflare_r2';
   name: string;
   rateLabel: string;
   egressLabel: string;
+  cardRequired: boolean;
+  billingBadge: string;
   notes: string;
 }
 
+export type StoragePaymentRail =
+  | 'auto'
+  | 'paypal'
+  | 'paystack'
+  | 'kofi'
+  | 'stripe'
+  | 'external_checkout'
+  | 'preview_hmac';
+
 export interface StorageContributionPack {
-  id: 'pack_r2_100gb' | 'pack_cloudinary_50gb' | 'pack_supabase_250gb' | 'pack_b2_1tb';
+  id: 'pack_bunny_100gb' | 'pack_r2_100gb' | 'pack_cloudinary_50gb' | 'pack_supabase_250gb' | 'pack_b2_1tb';
   name: string;
   providerBenchmarkId: ExternalStorageProviderBenchmark['id'];
   providerLabel: string;
@@ -1133,21 +1145,33 @@ export interface StorageContributionRecord {
   packName: string;
   providerSessionId: string;
   stripeCheckoutSessionId?: string | null;
+  paypalOrderId?: string | null;
+  paystackReference?: string | null;
+  paystackExpectedMinor?: number | null;
+  paystackCurrency?: string | null;
+  kofiClaimCode?: string | null;
   idempotencyKey: string;
   amountUsdCents: number;
   currency: 'USD';
   platformStorageBytes: number;
   personalBonusBytes: number;
   plusDays: number;
-  billingMode: 'stripe' | 'external_checkout' | 'preview_hmac';
+  billingMode: Exclude<StoragePaymentRail, 'auto'>;
   status: 'pending_checkout' | 'verified_paid' | 'failed';
   createdAt: string;
   verifiedAt: string | null;
 }
 
 export interface StorageProvidersDiagnostics {
-  activeProvider: 'cloudinary' | 'supabase_storage' | 'local_beta' | 'unconfigured';
+  activeProvider: 'bunny_cdn' | 'cloudinary' | 'supabase_storage' | 'local_beta' | 'unconfigured';
   localPoolAvailable: boolean;
+  bunny: {
+    configured: boolean;
+    hasStorageZone: boolean;
+    hasApiKey: boolean;
+    hasPullZoneUrl: boolean;
+    missingKeys: string[];
+  };
   cloudinary: {
     configured: boolean;
     source: 'split_vars' | 'cloudinary_url' | 'none';

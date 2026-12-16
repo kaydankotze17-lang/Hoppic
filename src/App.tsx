@@ -141,7 +141,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<PrimaryTab>(() => {
     try {
       const p = new URLSearchParams(window.location.search);
-      if (p.has('storage_session_id') || p.has('storage_cancelled')) {
+      if (
+        p.has('storage_session_id') ||
+        p.has('storage_cancelled') ||
+        p.has('paypal_storage_order') ||
+        p.has('paystack_ref') ||
+        p.has('reference') ||
+        p.has('trxref')
+      ) {
         return 'plus';
       }
     } catch {

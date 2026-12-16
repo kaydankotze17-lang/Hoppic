@@ -800,6 +800,54 @@ test('External Storage Sponsorship pricing, Stripe webhook verification, and ide
   assert.equal(db.config.storageQuotaBytes, initialPoolQuota + starter!.platformStorageBytes);
 });
 
+test('17. Bunny.net no-card storage, Paystack HMAC-SHA512, and Ko-fi helpers verify cleanly', async () => {
+  const {
+    getBunnyConfig,
+    getBunnyDiagnostics,
+    normalizeBunnyPullZoneUrl,
+  } = await import('../server/bunnyStorage');
+  const {
+    computePaystackExpectedAmount,
+    normalizeKofiPageUrl,
+    verifyPaystackWebhookSignature,
+  } = await import('../server/billingHelpers');
+
+  assert.equal(normalizeBunnyPullZoneUrl('hoppic-media'), 'https://hoppic-media.b-cdn.net');
+  assert.equal(normalizeBunnyPullZoneUrl('https://cdn.hoppic.tv/'), 'https://cdn.hoppic.tv');
+
+  const bunnyEnv = {
+    BUNNY_STORAGE_ZONE: 'hoppic-zone',
+    BUNNY_STORAGE_PASSWORD: 'bunny-zone-secret-password',
+    BUNNY_PULL_ZONE: 'hoppic-edge',
+  };
+  const cfg = getBunnyConfig(bunnyEnv);
+  assert.ok(cfg);
+  assert.equal(cfg.storageZone, 'hoppic-zone');
+  assert.equal(cfg.apiKey, 'bunny-zone-secret-password');
+  assert.equal(cfg.pullZoneUrl, 'https://hoppic-edge.b-cdn.net');
+  assert.equal(getBunnyDiagnostics(bunnyEnv).configured, true);
+
+  const bunnyPack = getStorageContributionPack('pack_bunny_100gb');
+  assert.ok(bunnyPack);
+  assert.equal(bunnyPack.totalUsdCents, 499);
+  assert.equal(bunnyPack.platformStorageGb, 100);
+
+  // Paystack HMAC-SHA512 signature check
+  const rawBody = JSON.stringify({ event: 'charge.success', data: { reference: 'stor_chk_1', amount: 9232 } });
+  const secretKey = 'sk_test_paystack_hmac_key';
+  const validSig = crypto.createHmac('sha512', secretKey).update(rawBody).digest('hex');
+  assert.equal(verifyPaystackWebhookSignature({ rawBody, signatureHeader: validSig, secretKey }), true);
+  assert.equal(verifyPaystackWebhookSignature({ rawBody: `${rawBody} `, signatureHeader: validSig, secretKey }), false);
+
+  const zarAmount = computePaystackExpectedAmount(499, { PAYSTACK_CURRENCY: 'ZAR', PAYSTACK_USD_RATE: '18.5' });
+  assert.equal(zarAmount.currency, 'ZAR');
+  assert.equal(zarAmount.minorAmount, Math.round(499 * 18.5));
+
+  assert.equal(normalizeKofiPageUrl('hoppiccreator'), 'https://ko-fi.com/hoppiccreator');
+  assert.equal(normalizeKofiPageUrl('https://ko-fi.com/hoppic/'), 'https://ko-fi.com/hoppic');
+});
+
+
 
 
 

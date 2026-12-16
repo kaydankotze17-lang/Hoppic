@@ -1,20 +1,24 @@
 /**
  * @file src/components/HopPicPlusView.tsx
- * @description HopPic Plus overview, real-priced External Storage Sponsorship Packs,
- * interactive Payment Window (Stripe Checkout / signed webhook), and Free vs Plus matrix.
+ * @description HopPic Plus overview, No-Credit-Card & standard External Storage Sponsorship Packs
+ * (Bunny.net Storage, Cloudinary, Supabase, Backblaze B2, Cloudflare R2),
+ * and multi-rail Secure HopPic Payment Window (PayPal, Paystack EFT/Bank, Ko-fi, Stripe, HMAC preview).
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
+  Copy,
   CreditCard,
   Database,
   ExternalLink,
   HardDrive,
   Lock,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
+  Wallet,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
@@ -28,6 +32,7 @@ import type {
   PlusPlanId,
   PrivateAccountDetails,
   StorageContributionPack,
+  StoragePaymentRail,
 } from '../shared/types';
 
 export interface HopPicPlusViewProps {
@@ -36,6 +41,8 @@ export interface HopPicPlusViewProps {
   onRequireAuth: () => void;
   onOpenAppearance: () => void;
 }
+
+type ActiveBillingRail = Exclude<StoragePaymentRail, 'auto'>;
 
 interface StoragePacksResponse {
   packs: StorageContributionPack[];
@@ -47,9 +54,15 @@ interface StoragePacksResponse {
     contributionsCount: number;
   };
   billing: {
+    paypalEnabled: boolean;
+    paystackEnabled: boolean;
+    paystackCurrency: string;
+    kofiEnabled: boolean;
+    kofiPageUrl: string | null;
     stripeEnabled: boolean;
     stripeWebhookConfigured: boolean;
     externalCheckoutConfigured: boolean;
+    enabledRails: Array<'paypal' | 'paystack' | 'kofi' | 'stripe' | 'external_checkout'>;
     previewMode: boolean;
   };
   recentContributions: Array<{
@@ -72,6 +85,15 @@ function formatUsd(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+function railDisplayLabel(rail: string, paystackCurrency = 'USD'): string {
+  if (rail === 'paypal') return 'PayPal (No Card Needed)';
+  if (rail === 'paystack') return `Paystack Bank / EFT (${paystackCurrency})`;
+  if (rail === 'kofi') return 'Ko-fi Creator Support';
+  if (rail === 'stripe') return 'Stripe Card Checkout';
+  if (rail === 'external_checkout') return 'External Payment Checkout';
+  return 'Signed Preview Webhook';
+}
+
 export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
   currentUser,
   onUserUpdated,
@@ -91,15 +113,20 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
 
   // Storage Sponsorship Payment Window state
   const [packsData, setPacksData] = useState<StoragePacksResponse | null>(null);
-  const [selectedPackId, setSelectedPackId] = useState<StorageContributionPack['id']>('pack_r2_100gb');
+  const [selectedPackId, setSelectedPackId] = useState<StorageContributionPack['id']>('pack_bunny_100gb');
+  const [selectedRail, setSelectedRail] = useState<StoragePaymentRail>('auto');
   const [paymentWindowOpen, setPaymentWindowOpen] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [storagePendingTx, setStoragePendingTx] = useState<{
     contributionId: string;
     sessionId: string;
     idempotencyKey: string;
     pack: StorageContributionPack;
-    billingMode: 'stripe' | 'external_checkout' | 'preview_hmac';
+    billingMode: ActiveBillingRail;
     checkoutUrl: string | null;
+    kofiClaimCode?: string | null;
+    paystackCurrency?: string | null;
+    paystackExpectedMinor?: number | null;
     previewSignature?: string;
   } | null>(null);
   const [storageCheckoutBusy, setStorageCheckoutBusy] = useState(false);
@@ -126,43 +153,66 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
     void loadStoragePacks();
   }, [refreshStatus, loadStoragePacks]);
 
-  // Verify returning Stripe Checkout sessions securely via server-to-server lookup
+  // Verify returning Stripe / PayPal / Paystack Checkout sessions securely via server-to-server lookup
   useEffect(() => {
     if (!currentUser || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const stripeSessionId = params.get('storage_session_id');
+    const paypalOrderId = params.has('paypal_storage_order') ? params.get('token') : null;
+    const paystackRef = params.get('paystack_ref') || params.get('reference') || params.get('trxref');
     const cancelled = params.get('storage_cancelled');
+
+    const cleanReturnParams = () => {
+      const cleanUrl = new URL(window.location.href);
+      for (const k of [
+        'storage_session_id',
+        'storage_cancelled',
+        'paypal_storage_order',
+        'token',
+        'PayerID',
+        'paystack_ref',
+        'reference',
+        'trxref',
+      ]) {
+        cleanUrl.searchParams.delete(k);
+      }
+      window.history.replaceState({}, '', cleanUrl.toString());
+    };
+
     if (cancelled === '1') {
       setError('Storage checkout was cancelled before payment completed.');
-      const cleanUrl = new URL(window.location.href);
-      cleanUrl.searchParams.delete('storage_cancelled');
-      window.history.replaceState({}, '', cleanUrl.toString());
+      cleanReturnParams();
       return;
     }
-    if (!stripeSessionId) return;
+
+    if (!stripeSessionId && !paypalOrderId && !paystackRef) return;
 
     let active = true;
     setStorageCheckoutBusy(true);
     apiRequest<{ ok: boolean; user?: PrivateAccountDetails }>('/api/storage/verify-session', {
       method: 'POST',
-      body: JSON.stringify({ stripeSessionId }),
+      body: JSON.stringify(
+        stripeSessionId
+          ? { stripeSessionId }
+          : paypalOrderId
+          ? { paypalOrderId }
+          : { paystackReference: paystackRef },
+      ),
     })
       .then((res) => {
         if (!active) return;
         if (res.user) onUserUpdated(res.user);
-        setMessage('Stripe payment verified! Platform storage pool expanded and HopPic Plus activated.');
+        setMessage('Payment verified! Platform storage pool expanded and HopPic Plus activated.');
         void loadStoragePacks();
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Could not verify Stripe payment session.');
+        setError(err instanceof Error ? err.message : 'Could not verify payment session.');
       })
       .finally(() => {
         if (!active) return;
         setStorageCheckoutBusy(false);
-        const cleanUrl = new URL(window.location.href);
-        cleanUrl.searchParams.delete('storage_session_id');
-        window.history.replaceState({}, '', cleanUrl.toString());
+        cleanReturnParams();
       });
     return () => {
       active = false;
@@ -172,27 +222,36 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
   const packs = packsData?.packs || STORAGE_CONTRIBUTION_PACKS;
   const benchmarks = packsData?.benchmarks || EXTERNAL_STORAGE_BENCHMARKS;
   const activePack = packs.find((p) => p.id === selectedPackId) || packs[0];
+  const enabledRails = packsData?.billing.enabledRails || [];
 
-  const handleOpenStoragePaymentWindow = async (pack: StorageContributionPack) => {
+  const handleOpenStoragePaymentWindow = async (
+    pack: StorageContributionPack,
+    railOverride?: StoragePaymentRail,
+  ) => {
     if (!currentUser) {
       onRequireAuth();
       return;
     }
+    const rail = railOverride || selectedRail;
     setSelectedPackId(pack.id);
     setError(null);
     setMessage(null);
+    setCopiedCode(false);
     setStorageCheckoutBusy(true);
     try {
       const res = await apiRequest<{
         contributionId: string;
         sessionId: string;
         idempotencyKey: string;
-        billingMode: 'stripe' | 'external_checkout' | 'preview_hmac';
+        billingMode: ActiveBillingRail;
         checkoutUrl: string | null;
+        kofiClaimCode?: string | null;
+        paystackCurrency?: string | null;
+        paystackExpectedMinor?: number | null;
         previewSignature?: string;
       }>('/api/storage/checkout', {
         method: 'POST',
-        body: JSON.stringify({ packId: pack.id }),
+        body: JSON.stringify({ packId: pack.id, paymentRail: rail }),
       });
       setStoragePendingTx({
         contributionId: res.contributionId,
@@ -201,6 +260,9 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
         pack,
         billingMode: res.billingMode,
         checkoutUrl: res.checkoutUrl,
+        kofiClaimCode: res.kofiClaimCode,
+        paystackCurrency: res.paystackCurrency,
+        paystackExpectedMinor: res.paystackExpectedMinor,
         previewSignature: res.previewSignature,
       });
       setPaymentWindowOpen(true);
@@ -233,6 +295,29 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
       await loadStoragePacks();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Storage webhook verification failed.');
+    } finally {
+      setStorageCheckoutBusy(false);
+    }
+  };
+
+  const handlePollContributionStatus = async () => {
+    if (!storagePendingTx) return;
+    setStorageCheckoutBusy(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; user?: PrivateAccountDetails }>('/api/storage/verify-session', {
+        method: 'POST',
+        body: JSON.stringify({ contributionId: storagePendingTx.contributionId }),
+      });
+      if (res.user) onUserUpdated(res.user);
+      setMessage(
+        `Verified! +${storagePendingTx.pack.platformStorageGb} GB added to HopPic's central pool and +${storagePendingTx.pack.plusDays} days HopPic Plus activated.`,
+      );
+      setPaymentWindowOpen(false);
+      setStoragePendingTx(null);
+      await loadStoragePacks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Still awaiting payment webhook confirmation.');
     } finally {
       setStorageCheckoutBusy(false);
     }
@@ -300,7 +385,7 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
             HopPic Plus &amp; Platform Storage Pool
           </h1>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            Sponsor real external object storage capacity for HopPic uploads and unlock HopPic Plus + bonus creator upload quota — with zero organic ranking bias.
+            Sponsor real external object storage capacity (with No-Credit-Card providers like Bunny.net) and unlock HopPic Plus + bonus creator upload quota.
           </p>
         </div>
         {currentUser?.isPlus && (
@@ -326,7 +411,7 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
         </div>
       )}
 
-      {/* PLATFORM STORAGE POOL + REAL EXTERNAL PROVIDER BENCHMARKS */}
+      {/* PLATFORM STORAGE POOL + NO-CREDIT-CARD EXTERNAL PROVIDER BENCHMARKS */}
       <section className="mb-8 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -338,7 +423,7 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
               Buy Storage Capacity for HopPic&apos;s Central Pool
             </h2>
             <p className="mt-1 max-w-2xl text-xs text-[var(--hp-muted)]">
-              Every pack directly expands HopPic&apos;s central video storage quota so creators can upload more clips, priced transparently against real external storage provider rates (Cloudflare R2, Backblaze B2, Supabase Storage Pro, and Cloudinary CDN) plus standard card processing.
+              No credit card required to run HopPic storage: use Bunny.net (14-day free trial + PayPal or Crypto top-up at $0.01/GB) and accept user contributions via PayPal, Paystack Bank/EFT, Ko-fi, or Stripe.
             </p>
           </div>
           <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-2.5 text-right">
@@ -359,16 +444,57 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
           />
         </div>
 
-        {/* Real Provider Pricing Benchmarks */}
-        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Payment Rail selector when multiple live no-card/card rails are active */}
+        {enabledRails.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-2.5 text-xs">
+            <span className="flex items-center gap-1.5 font-semibold text-[var(--hp-text)]">
+              <Wallet className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
+              <span>Checkout Method:</span>
+            </span>
+            {enabledRails.map((rail) => {
+              const active =
+                selectedRail === rail || (selectedRail === 'auto' && enabledRails[0] === rail);
+              return (
+                <button
+                  key={rail}
+                  type="button"
+                  onClick={() => setSelectedRail(rail)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'border-[var(--hp-brand)] bg-[var(--hp-brand-soft)] text-[var(--hp-brand)]'
+                      : 'border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  {railDisplayLabel(rail, packsData?.billing.paystackCurrency)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Real Provider Pricing Benchmarks (Highlighting No-Credit-Card Providers First) */}
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           {benchmarks.map((b) => (
             <div
               key={b.id}
-              className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs"
+              className={`rounded-xl border p-3 text-xs ${
+                !b.cardRequired
+                  ? 'border-[var(--hp-brand)]/40 bg-[var(--hp-bg)]'
+                  : 'border-[var(--hp-border)] bg-[var(--hp-bg)] opacity-80'
+              }`}
             >
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--hp-text)]">
-                <Cloud className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
-                <span>{b.name}</span>
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 font-semibold leading-snug text-[var(--hp-text)]">
+                  <Cloud className="h-3.5 w-3.5 shrink-0 text-[var(--hp-brand)]" />
+                  <span>{b.name}</span>
+                </div>
+              </div>
+              <div
+                className={`mt-1 inline-block text-[10px] font-bold uppercase tracking-wide ${
+                  !b.cardRequired ? 'text-emerald-400' : 'text-[var(--hp-muted)]'
+                }`}
+              >
+                {b.billingBadge}
               </div>
               <div className="mt-1 font-mono-nums text-[12px] font-semibold text-[var(--hp-brand)]">
                 {b.rateLabel}
@@ -576,6 +702,9 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
                 >
                   {storagePendingTx.pack.name}
                 </h3>
+                <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                  Rail: {railDisplayLabel(storagePendingTx.billingMode, storagePendingTx.paystackCurrency || 'USD')}
+                </div>
               </div>
               <button
                 type="button"
@@ -587,7 +716,30 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
               </button>
             </div>
 
-            <div className="mt-4 space-y-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 text-xs">
+            {enabledRails.length > 1 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {enabledRails.map((rail) => (
+                  <button
+                    key={rail}
+                    type="button"
+                    disabled={storageCheckoutBusy}
+                    onClick={() => {
+                      setSelectedRail(rail);
+                      void handleOpenStoragePaymentWindow(storagePendingTx.pack, rail);
+                    }}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-medium ${
+                      storagePendingTx.billingMode === rail
+                        ? 'border-[var(--hp-brand)] bg-[var(--hp-brand-soft)] text-[var(--hp-brand)]'
+                        : 'border-[var(--hp-border)] text-[var(--hp-muted)]'
+                    }`}
+                  >
+                    {railDisplayLabel(rail, packsData?.billing.paystackCurrency)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 text-xs">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-[var(--hp-muted)]">
                   <HardDrive className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
@@ -622,7 +774,7 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-[var(--hp-muted)]">
-                <span>Card processing reserve (2.9% + $0.30)</span>
+                <span>Processing &amp; payout reserve</span>
                 <span className="font-mono-nums">
                   {formatUsd(storagePendingTx.pack.estimatedProcessingFeeCents)}
                 </span>
@@ -635,29 +787,72 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
               </div>
             </div>
 
+            {storagePendingTx.billingMode === 'kofi' && storagePendingTx.kofiClaimCode && (
+              <div className="mt-3 rounded-xl border border-[var(--hp-brand)]/50 bg-[var(--hp-brand-soft)] p-3 text-xs">
+                <div className="font-semibold text-[var(--hp-text)]">
+                  Include this Claim Code in your Ko-fi message:
+                </div>
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2">
+                  <code className="font-mono-nums text-sm font-bold text-[var(--hp-brand)]">
+                    {storagePendingTx.kofiClaimCode}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(storagePendingTx.kofiClaimCode || '');
+                      setCopiedCode(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--hp-border)] px-2 py-1 text-[11px] text-[var(--hp-text)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>{copiedCode ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-[11px] text-[var(--hp-muted)]">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hp-brand)]" />
               <span>
-                Pricing is enforced on the server. Capacity and HopPic Plus unlock only after cryptographic webhook or Stripe session verification.
+                Pricing is enforced on the server. Capacity and HopPic Plus unlock only after verified PayPal, Paystack, Ko-fi, or Stripe settlement.
               </span>
             </div>
 
             <div className="mt-4 flex flex-col gap-2">
               {storagePendingTx.checkoutUrl ? (
-                <a
-                  href={storagePendingTx.checkoutUrl}
-                  target="_top"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-sm font-semibold text-white hover:opacity-90"
-                >
-                  <CreditCard className="h-4 w-4" />
-                  <span>
-                    {storagePendingTx.billingMode === 'stripe'
-                      ? `Continue to Stripe Checkout (${formatUsd(storagePendingTx.pack.totalUsdCents)})`
-                      : `Open Payment Checkout (${formatUsd(storagePendingTx.pack.totalUsdCents)})`}
-                  </span>
-                  <ExternalLink className="h-4 w-4" />
-                </a>
+                <>
+                  <a
+                    href={storagePendingTx.checkoutUrl}
+                    target={storagePendingTx.billingMode === 'kofi' ? '_blank' : '_top'}
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-sm font-semibold text-white hover:opacity-90"
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    <span>
+                      {storagePendingTx.billingMode === 'paypal'
+                        ? `Pay ${formatUsd(storagePendingTx.pack.totalUsdCents)} with PayPal`
+                        : storagePendingTx.billingMode === 'paystack'
+                        ? `Pay via Paystack EFT / Bank (${formatUsd(storagePendingTx.pack.totalUsdCents)})`
+                        : storagePendingTx.billingMode === 'kofi'
+                        ? `Open Ko-fi Checkout (${formatUsd(storagePendingTx.pack.totalUsdCents)})`
+                        : storagePendingTx.billingMode === 'stripe'
+                        ? `Continue to Stripe Checkout (${formatUsd(storagePendingTx.pack.totalUsdCents)})`
+                        : `Open Payment Checkout (${formatUsd(storagePendingTx.pack.totalUsdCents)})`}
+                    </span>
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                  {storagePendingTx.billingMode === 'kofi' && (
+                    <button
+                      type="button"
+                      disabled={storageCheckoutBusy}
+                      onClick={() => void handlePollContributionStatus()}
+                      className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-brand)] hover:bg-[var(--hp-brand-soft)]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>I Completed Payment — Check Status</span>
+                    </button>
+                  )}
+                </>
               ) : storagePendingTx.previewSignature ? (
                 <button
                   type="button"
@@ -674,7 +869,7 @@ export const HopPicPlusView: React.FC<HopPicPlusViewProps> = ({
                 </button>
               ) : (
                 <div className="rounded-lg border border-[var(--hp-warn-border)] bg-[var(--hp-warn-bg)] px-3 py-2 text-xs text-[var(--hp-warn-text)]">
-                  Live billing secrets are configured — awaiting server webhook from your payment provider.
+                  Live billing secrets are configured — awaiting verified checkout or webhook confirmation.
                 </div>
               )}
               <button
