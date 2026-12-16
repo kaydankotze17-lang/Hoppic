@@ -27,6 +27,7 @@ import {
   User,
   UserPlus,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
@@ -35,6 +36,7 @@ import { RegionalNoticeCard } from './components/RegionalNoticeCard';
 import { StaffRecruitmentPopup } from './components/StaffRecruitmentPopup';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest, getStoredSessionToken, setStoredSessionToken } from './lib/api';
+import { getSavedPublicShareOrigin, rememberLivePublicOrigin } from './lib/share';
 
 const DiscoverView = lazy(() =>
   import('./components/DiscoverView').then((m) => ({ default: m.DiscoverView })),
@@ -136,7 +138,17 @@ function readStoredList(key: string): string[] {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
+  const [activeTab, setActiveTab] = useState<PrimaryTab>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (p.has('storage_session_id') || p.has('storage_cancelled')) {
+        return 'plus';
+      }
+    } catch {
+      // ignore
+    }
+    return 'home';
+  });
   const [feedTab, setFeedTab] = useState<'for_you' | 'following' | 'trending'>('for_you');
   const [feedTopic, setFeedTopic] = useState<DiscoveryTopic | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -147,8 +159,18 @@ export default function App() {
     slug: string;
     title: string;
   } | null>(null);
-  const [selectedFeedVideoId, setSelectedFeedVideoId] = useState<string | null>(null);
+  const [selectedFeedVideoId, setSelectedFeedVideoId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('video');
+    } catch {
+      return null;
+    }
+  });
   const [legalDocId, setLegalDocId] = useState<'terms' | 'privacy' | 'guidelines' | 'enforcement'>('terms');
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [publicShareOrigin, setPublicShareOrigin] = useState<string | null>(() => rememberLivePublicOrigin());
 
   const [guestTheme, setGuestTheme] = useState<ThemeId>(() => {
     try {
@@ -214,6 +236,7 @@ export default function App() {
       const res = await apiRequest<{
         user: PrivateAccountDetails | null;
         sessionToken?: string;
+        publicAppUrl?: string;
         config?: PlatformConfigState;
       }>('/api/auth/me');
       if (res.sessionToken) {
@@ -225,6 +248,13 @@ export default function App() {
       setCurrentUser(res.user);
       setPreviewAppearance(null);
       if (res.config) setPlatformConfig(res.config);
+      const remembered = rememberLivePublicOrigin();
+      const serverConfigured = res.config?.publicAppUrl || res.publicAppUrl || null;
+      if (remembered) {
+        setPublicShareOrigin(remembered);
+      } else if (serverConfigured) {
+        setPublicShareOrigin(serverConfigured);
+      }
       setBootError(null);
       return res.user;
     } catch (err) {
@@ -276,6 +306,14 @@ export default function App() {
     const guestDemotedTags = readStoredList(NOT_INTERESTED_TAGS_KEY);
     if (guestHiddenIds.length > 0) params.set('excludeIds', guestHiddenIds.join(','));
     if (guestDemotedTags.length > 0) params.set('deprioritizeTags', guestDemotedTags.join(','));
+    if (offset === 0 && !q && tab === 'for_you' && (!topic || topic === 'All')) {
+      try {
+        const deepVideo = new URLSearchParams(window.location.search).get('video');
+        if (deepVideo) params.set('videoId', deepVideo);
+      } catch {
+        // ignore URL parse error
+      }
+    }
     return params;
   }
 
@@ -364,7 +402,32 @@ export default function App() {
   useEffect(() => {
     void refreshAuth();
     void refreshStatuses();
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const creatorId = qs.get('creator');
+      const soundTitle = qs.get('sound');
+      if (creatorId) {
+        setViewingProfileId(creatorId);
+        setActiveTab('profile');
+      } else if (soundTitle) {
+        setSoundLibraryTargetTitle(soundTitle);
+        setSoundLibraryOpen(true);
+      }
+    } catch {
+      // ignore deep link parse error
+    }
   }, [refreshAuth, refreshStatuses]);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     void refreshRegionStatus();
@@ -699,6 +762,18 @@ export default function App() {
           !soundLibraryOpen && activeTab === 'home' ? '' : 'pb-16 lg:pb-0'
         }`}
       >
+        {!isOnline && (
+          <div
+            role="status"
+            className="sticky top-0 z-30 flex items-center justify-center gap-2 border-b border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 py-2 text-xs text-[var(--hp-warn-text)]"
+          >
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>Offline:</strong> You can browse cached views and saved drafts; uploads and publishing require an internet connection.
+            </span>
+          </div>
+        )}
+
         {platformConfig?.maintenanceMode && (
           <div
             role="status"
@@ -767,6 +842,7 @@ export default function App() {
           >
             <SoundLibraryView
               initialSoundTitle={soundLibraryTargetTitle}
+              publicShareOrigin={publicShareOrigin || getSavedPublicShareOrigin()}
               onBack={() => setSoundLibraryOpen(false)}
               onUseSound={(sound) => {
                 setPreselectedSoundForUpload(sound);
@@ -816,6 +892,8 @@ export default function App() {
                   onOpenSoundLibrary={openSoundLibrary}
                   statuses={statuses}
                   currentUser={currentUser}
+                  publicShareOrigin={publicShareOrigin || getSavedPublicShareOrigin()}
+                  onPublicOriginUpdated={(next) => setPublicShareOrigin(next)}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onOpenUploadTab={() => setActiveTab('upload')}
                   onVideoUpdated={handleVideoUpdated}
@@ -908,6 +986,7 @@ export default function App() {
                   onVideoCreated={handleVideoCreated}
                   onVideoUpdated={handleVideoUpdated}
                   onVideoDeleted={handleVideoDeleted}
+                  onOpenPlus={() => setActiveTab('plus')}
                 />
               )}
 
@@ -931,6 +1010,7 @@ export default function App() {
                 <ProfileView
                   currentUser={currentUser}
                   viewingUserId={viewingProfileId}
+                  publicShareOrigin={publicShareOrigin || getSavedPublicShareOrigin()}
                   statuses={statuses}
                   activeTheme={activeTheme}
                   activeTextSize={activeTextSize}
@@ -976,7 +1056,11 @@ export default function App() {
               {activeTab === 'staff' && (
                 <StaffDashboardView
                   currentUser={currentUser}
-                  onConfigUpdated={(cfg) => setPlatformConfig(cfg)}
+                  onConfigUpdated={(cfg) => {
+                    setPlatformConfig(cfg);
+                    const live = rememberLivePublicOrigin() || cfg.publicAppUrl || null;
+                    if (live) setPublicShareOrigin(live);
+                  }}
                   onOpenVideoInFeed={openVideoInFeed}
                   onVideoUpdated={handleVideoUpdated}
                 />
@@ -1107,19 +1191,23 @@ export default function App() {
         })}
       </nav>
 
-      <AndroidAppPopup
-        modalOpen={androidModalOpen}
-        onOpenModal={() => setAndroidModalOpen(true)}
-        onCloseModal={() => setAndroidModalOpen(false)}
-      />
+      {(androidModalOpen || !['plus', 'upload', 'staff-apply', 'appearance', 'promote'].includes(activeTab)) && (
+        <AndroidAppPopup
+          modalOpen={androidModalOpen}
+          onOpenModal={() => setAndroidModalOpen(true)}
+          onCloseModal={() => setAndroidModalOpen(false)}
+        />
+      )}
 
-      <StaffRecruitmentPopup
-        isAlreadyStaff={canSeeStaff}
-        onApply={() => {
-          setSoundLibraryOpen(false);
-          setActiveTab('staff-apply');
-        }}
-      />
+      {!['plus', 'upload', 'staff-apply', 'appearance', 'promote'].includes(activeTab) && (
+        <StaffRecruitmentPopup
+          isAlreadyStaff={canSeeStaff}
+          onApply={() => {
+            setSoundLibraryOpen(false);
+            setActiveTab('staff-apply');
+          }}
+        />
+      )}
 
       <AuthModal
         isOpen={authModalOpen}

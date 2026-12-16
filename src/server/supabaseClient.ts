@@ -11,18 +11,56 @@ export interface SupabaseServerConfig {
   serviceRoleKey: string;
 }
 
-export function getSupabaseServerConfig(env?: RuntimeEnv): SupabaseServerConfig | null {
-  const rawUrl = getEnvVar('VITE_SUPABASE_URL', env).trim().replace(/\/+$/, '');
-  const serviceRoleKey = getEnvVar('SUPABASE_SERVICE_ROLE_KEY', env).trim();
-  if (!rawUrl || !serviceRoleKey) return null;
-  if (!rawUrl.startsWith('https://') && !rawUrl.startsWith('http://localhost')) {
-    return null;
+export function normalizeSupabaseOrigin(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') return '';
+    return parsed.origin;
+  } catch {
+    return '';
   }
-  return { url: rawUrl, serviceRoleKey };
+}
+
+export function getSupabaseStorageBucket(env?: RuntimeEnv): string {
+  const configured = getEnvVar('SUPABASE_STORAGE_BUCKET', env).trim();
+  return configured || 'hoppic-media';
+}
+
+export function getSupabaseServerConfig(env?: RuntimeEnv): SupabaseServerConfig | null {
+  const url = normalizeSupabaseOrigin(getEnvVar('VITE_SUPABASE_URL', env));
+  const serviceRoleKey = getEnvVar('SUPABASE_SERVICE_ROLE_KEY', env).trim();
+  if (!url || !serviceRoleKey) return null;
+  return { url, serviceRoleKey };
 }
 
 export function isSupabaseConfigured(env?: RuntimeEnv): boolean {
   return getSupabaseServerConfig(env) !== null;
+}
+
+export function getSupabaseDiagnostics(env?: RuntimeEnv): {
+  configured: boolean;
+  hasUrl: boolean;
+  hasAnonKey: boolean;
+  hasServiceRoleKey: boolean;
+  bucket: string;
+  missingKeys: string[];
+} {
+  const hasUrl = Boolean(normalizeSupabaseOrigin(getEnvVar('VITE_SUPABASE_URL', env)));
+  const hasAnonKey = Boolean(getEnvVar('VITE_SUPABASE_ANON_KEY', env).trim());
+  const hasServiceRoleKey = Boolean(getEnvVar('SUPABASE_SERVICE_ROLE_KEY', env).trim());
+  const missingKeys: string[] = [];
+  if (!hasUrl) missingKeys.push('SUPABASE_URL (or VITE_SUPABASE_URL)');
+  if (!hasServiceRoleKey) missingKeys.push('SUPABASE_SERVICE_ROLE_KEY');
+  return {
+    configured: hasUrl && hasServiceRoleKey,
+    hasUrl,
+    hasAnonKey,
+    hasServiceRoleKey,
+    bucket: getSupabaseStorageBucket(env),
+    missingKeys,
+  };
 }
 
 function buildSupabaseHeaders(cfg: SupabaseServerConfig, extra?: Record<string, string>): Headers {
@@ -97,6 +135,29 @@ export async function savePlatformStateToSupabase<T>(
   }
 }
 
+async function ensureSupabasePublicBucket(
+  cfg: SupabaseServerConfig,
+  bucket: string,
+): Promise<boolean> {
+  try {
+    const createResp = await fetch(`${cfg.url}/storage/v1/bucket`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(cfg, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        id: bucket,
+        name: bucket,
+        public: true,
+      }),
+    });
+    if (createResp.ok || createResp.status === 409) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadToSupabaseStorage(
   options: {
     bucket?: string;
@@ -108,28 +169,58 @@ export async function uploadToSupabaseStorage(
 ): Promise<{ ok: true; publicUrl: string } | { ok: false; error: string }> {
   const cfg = getSupabaseServerConfig(env);
   if (!cfg) {
-    return { ok: false, error: 'Supabase storage credentials not configured.' };
+    const diag = getSupabaseDiagnostics(env);
+    return {
+      ok: false,
+      error: `Supabase storage credentials incomplete (${diag.missingKeys.join(', ')} missing).`,
+    };
   }
-  const bucket = options.bucket || 'hoppic-media';
+  const bucket = options.bucket || getSupabaseStorageBucket(env);
   const cleanPath = options.objectPath.replace(/^\/+/, '');
   const copy = new Uint8Array(options.bytes.byteLength);
   copy.set(options.bytes);
 
+  const attemptUpload = () =>
+    fetch(`${cfg.url}/storage/v1/object/${encodeURIComponent(bucket)}/${cleanPath}`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(cfg, {
+        'Content-Type': options.contentType,
+        'x-upsert': 'true',
+      }),
+      body: copy,
+    });
+
   try {
-    const resp = await fetch(
-      `${cfg.url}/storage/v1/object/${encodeURIComponent(bucket)}/${cleanPath}`,
-      {
-        method: 'POST',
-        headers: buildSupabaseHeaders(cfg, {
-          'Content-Type': options.contentType,
-          'x-upsert': 'true',
-        }),
-        body: copy,
-      },
-    );
+    let resp = await attemptUpload();
     if (!resp.ok) {
-      const txt = await resp.text().catch(() => '');
-      return { ok: false, error: `Supabase upload failed (${resp.status}): ${txt.slice(0, 140)}` };
+      const firstErrTxt = await resp.text().catch(() => '');
+      const bucketMissing =
+        resp.status === 404 ||
+        /bucket/i.test(firstErrTxt) ||
+        /not\s*found/i.test(firstErrTxt);
+      if (bucketMissing) {
+        const created = await ensureSupabasePublicBucket(cfg, bucket);
+        if (created) {
+          resp = await attemptUpload();
+        } else {
+          return {
+            ok: false,
+            error: `Supabase bucket "${bucket}" was missing and could not be auto-created (${resp.status}): ${firstErrTxt.slice(0, 140)}`,
+          };
+        }
+      } else {
+        return {
+          ok: false,
+          error: `Supabase upload failed (${resp.status}): ${firstErrTxt.slice(0, 140)}`,
+        };
+      }
+    }
+    if (!resp.ok) {
+      const retryTxt = await resp.text().catch(() => '');
+      return {
+        ok: false,
+        error: `Supabase upload failed (${resp.status}): ${retryTxt.slice(0, 140)}`,
+      };
     }
     const publicUrl = `${cfg.url}/storage/v1/object/public/${encodeURIComponent(bucket)}/${cleanPath}`;
     return { ok: true, publicUrl };
@@ -147,7 +238,7 @@ export async function deleteFromSupabaseStorage(
 ): Promise<{ ok: boolean; error?: string }> {
   const cfg = getSupabaseServerConfig(env);
   if (!cfg) return { ok: false, error: 'Supabase not configured.' };
-  const bucket = options.bucket || 'hoppic-media';
+  const bucket = options.bucket || getSupabaseStorageBucket(env);
   const marker = `/storage/v1/object/public/${bucket}/`;
   const idx = options.assetUrl.indexOf(marker);
   if (idx === -1) return { ok: false, error: 'Not a matching Supabase Storage URL.' };

@@ -44,9 +44,10 @@ let cachedDb: StoredDatabase | null = null;
 
 export function loadDb(): StoredDatabase {
   ensureDirs();
+  const baseQuota = getConfiguredStorageQuotaBytes();
   if (cachedDb) {
     cachedDb.config.storageUsedBytes = computeActualStorageUsedBytes();
-    cachedDb.config.storageQuotaBytes = getConfiguredStorageQuotaBytes();
+    cachedDb.config.storageQuotaBytes = Math.max(Number(cachedDb.config.storageQuotaBytes) || 0, baseQuota);
     return cachedDb;
   }
   if (!fs.existsSync(DB_PATH)) {
@@ -72,14 +73,15 @@ export function loadDb(): StoredDatabase {
   }
   cachedDb = normalizeExistingDb(parsed);
   cachedDb.config.storageUsedBytes = computeActualStorageUsedBytes();
-  cachedDb.config.storageQuotaBytes = getConfiguredStorageQuotaBytes();
+  cachedDb.config.storageQuotaBytes = Math.max(Number(cachedDb.config.storageQuotaBytes) || 0, baseQuota);
   return cachedDb;
 }
 
 export function saveDb(db: StoredDatabase): void {
   ensureDirs();
+  const baseQuota = getConfiguredStorageQuotaBytes();
   db.config.storageUsedBytes = computeActualStorageUsedBytes();
-  db.config.storageQuotaBytes = getConfiguredStorageQuotaBytes();
+  db.config.storageQuotaBytes = Math.max(Number(db.config.storageQuotaBytes) || 0, baseQuota);
   const payload = db.videos.length > 300 ? JSON.stringify(db) : JSON.stringify(db, null, 2);
   const tmpPath = `${DB_PATH}.tmp`;
   fs.writeFileSync(tmpPath, payload, 'utf8');

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Copy,
   Download,
   Edit3,
   EyeOff,
@@ -17,6 +18,7 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Info,
+  Link2,
   MessageCircle,
   MoreVertical,
   Music2,
@@ -36,12 +38,21 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
+import { copyTextToClipboard, getSavedPublicShareOrigin, savePublicShareOrigin } from '../lib/share';
 import {
   canTeamPushViralVideo,
   scanForSecrets,
   validateCommentAttachmentMime,
   type SecretFinding,
 } from '../shared/security';
+import { buildHopPicShareUrl, isAiStudioOrigin, normalizeOriginUrl } from '../shared/shareUrl';
+import {
+  evaluatePlaybackStall,
+  getVideoPreloadLevel,
+  shouldManualTrimSeek,
+  shouldSyncAudioDrift,
+  shouldUseAudioPreload,
+} from '../shared/videoPlayback';
 import {
   canDownloadHopPicVideo,
   formatDownloadWatermarkLabel,
@@ -54,6 +65,7 @@ import type {
   CommentPanelHeightMode,
   CommentRecord,
   DiscoveryTopic,
+  PlatformConfigState,
   PrivateAccountDetails,
   PromotionCampaignRecord,
   RecommendationExplanation,
@@ -66,6 +78,21 @@ import { SearchRestrictedCard } from './SearchRestrictedCard';
 import { SecretWarningDialog } from './SecretWarningDialog';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
+
+function formatRelativeCommentTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 45) return 'Just now';
+  if (diffSec < 3600) return `${Math.max(1, Math.floor(diffSec / 60))}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  if (diffSec < 172800) return 'Yesterday';
+  return new Date(ts).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 interface VideoFeedViewProps {
   videos: VideoRecord[];
@@ -95,6 +122,8 @@ interface VideoFeedViewProps {
   onOpenSoundLibrary?: (soundTitle: string) => void;
   statuses?: UserStatusStory[];
   currentUser: PrivateAccountDetails | null;
+  publicShareOrigin?: string | null;
+  onPublicOriginUpdated?: (nextOrigin: string) => void;
   onRequireAuth: () => void;
   onOpenUploadTab: () => void;
   onVideoUpdated: (updated: VideoRecord) => void;
@@ -133,6 +162,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onOpenSoundLibrary,
   statuses = [],
   currentUser,
+  publicShareOrigin = null,
+  onPublicOriginUpdated,
   onRequireAuth,
   onOpenUploadTab,
   onVideoUpdated,
@@ -168,6 +199,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [replyTo, setReplyTo] = useState<CommentRecord | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const [shareModalVideo, setShareModalVideo] = useState<VideoRecord | null>(null);
+  const [shareUrlCopied, setShareUrlCopied] = useState(false);
+  const [customLiveUrlInput, setCustomLiveUrlInput] = useState('');
+  const [customLiveUrlError, setCustomLiveUrlError] = useState<string | null>(null);
+  const [savingCustomLiveUrl, setSavingCustomLiveUrl] = useState(false);
 
   // Three-dot video menu & downloads state
   const [menuVideoId, setMenuVideoId] = useState<string | null>(null);
@@ -206,6 +242,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
+  const videosRef = useRef<VideoRecord[]>(videos);
+  videosRef.current = videos;
+  const lastPlaybackSampleRef = useRef<Record<string, number>>({});
+  const stallSinceRef = useRef<Record<string, number | null>>({});
+  const retryCountRef = useRef<Record<string, number>>({});
+  const pendingSeekRestoreRef = useRef<Record<string, number | null>>({});
   const isUserHoldingRef = useRef(false);
   const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeIndexRef = useRef(0);
@@ -456,6 +498,13 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
       if (
         ytState === 1 ||
+        payload.event === 'onReady' ||
+        payload.event === 'ready' ||
+        payload.event === 'loaded' ||
+        payload.event === 'playProgress' ||
+        payload.event === 'timeupdate' ||
+        payload.event === 'apiready' ||
+        payload.event === 'start' ||
         payload.event === 'play' ||
         payload.event === 'playing' ||
         payload.event === 'video_start' ||
@@ -473,31 +522,35 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  // If an active upgraded embed has not confirmed playback within 2.2s, keep native HopPic poster + Watch button
-  // so third-party sign-in / bot walls are never exposed inside the feed stage.
+  // Give upgraded embeds up to 6.5s to handshake before falling back to native HopPic poster + Tap to reload
   useEffect(() => {
     if (!currentVideo || currentVideo.playbackMode !== 'upgraded_embed' || !currentVideo.externalEmbedUrl) return;
     if (embedPlayingById[currentVideo.id]) return;
+    const targetId = currentVideo.id;
     const timer = setTimeout(() => {
       setEmbedPlayingById((prev) => {
-        if (!prev[currentVideo.id]) {
-          setEmbedBlockedById((b) => ({ ...b, [currentVideo.id]: true }));
+        if (!prev[targetId]) {
+          setEmbedBlockedById((b) => ({ ...b, [targetId]: true }));
         }
         return prev;
       });
-    }, 2200);
+    }, 6500);
     return () => clearTimeout(timer);
   }, [currentVideo?.id, embedPlayingById]);
 
-  // Auto-play active video slide (plus paired Coub audio) and pause off-screen slides
+  // Auto-play active video slide (plus paired Coub audio) and pause off-screen slides.
+  // Intentionally decoupled from full `videos` array reference so likes/comments/pagination never interrupt playback.
   useEffect(() => {
-    videos.forEach((v, idx) => {
+    const list = videosRef.current;
+    list.forEach((v, idx) => {
       const isActive = idx === clampedIndex && !pausedById[v.id];
       const el = videoRefs.current[v.id];
       const audioEl = audioRefs.current[v.id];
       if (el) {
         if (isActive) {
-          el.play().catch(() => {});
+          if (el.paused) {
+            el.play().catch(() => {});
+          }
         } else {
           el.pause();
         }
@@ -505,7 +558,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       if (audioEl) {
         audioEl.muted = isMuted;
         if (isActive) {
-          audioEl.play().catch(() => {});
+          if (audioEl.paused) {
+            audioEl.play().catch(() => {});
+          }
         } else {
           audioEl.pause();
         }
@@ -517,7 +572,99 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         }
       }
     });
-  }, [clampedIndex, videos, pausedById, isMuted]);
+  }, [clampedIndex, currentVideo?.id, videos.length, pausedById, isMuted]);
+
+  // Mid-video stall & buffer-freeze recovery watchdog for active native video clips
+  useEffect(() => {
+    if (!currentVideo) return;
+    const mode =
+      currentVideo.playbackMode === 'upgraded_embed' && currentVideo.externalEmbedUrl
+        ? 'upgraded_embed'
+        : currentVideo.playbackMode === 'poster_link' || (!currentVideo.videoUrl && !currentVideo.externalEmbedUrl)
+        ? 'poster_link'
+        : 'native_video';
+    if (mode !== 'native_video') return;
+
+    const vidId = currentVideo.id;
+    const interval = window.setInterval(() => {
+      const el = videoRefs.current[vidId];
+      if (!el) return;
+      const now = Date.now();
+      const prevTime = lastPlaybackSampleRef.current[vidId] ?? el.currentTime;
+      const since = stallSinceRef.current[vidId] ?? now;
+      const stalledForMs = el.currentTime > prevTime + 0.03 ? 0 : now - since;
+
+      const action = evaluatePlaybackStall({
+        userPaused: Boolean(pausedById[vidId]),
+        ended: el.ended,
+        paused: el.paused,
+        currentTime: el.currentTime,
+        lastObservedTime: prevTime,
+        stalledForMs,
+        readyState: el.readyState,
+        retryCount: retryCountRef.current[vidId] || 0,
+      });
+
+      lastPlaybackSampleRef.current[vidId] = el.currentTime;
+
+      if (action === 'playing') {
+        stallSinceRef.current[vidId] = null;
+        setBufferingById((prev) => (prev[vidId] ? { ...prev, [vidId]: false } : prev));
+        return;
+      }
+
+      if (action === 'none') {
+        if (!pausedById[vidId] && stallSinceRef.current[vidId] == null) {
+          stallSinceRef.current[vidId] = now;
+        }
+        return;
+      }
+
+      if (action === 'resume_play') {
+        el.play().catch(() => {});
+        const audioEl = audioRefs.current[vidId];
+        if (audioEl) {
+          audioEl.muted = isMuted;
+          audioEl.play().catch(() => {});
+        }
+        return;
+      }
+
+      if (action === 'nudge_play') {
+        setBufferingById((prev) => (prev[vidId] ? prev : { ...prev, [vidId]: true }));
+        if (el.readyState >= 2 && Number.isFinite(el.duration) && el.currentTime + 0.05 < el.duration) {
+          el.currentTime = el.currentTime + 0.02;
+        }
+        el.play().catch(() => {});
+        return;
+      }
+
+      if (action === 'reload_at_time') {
+        retryCountRef.current[vidId] = (retryCountRef.current[vidId] || 0) + 1;
+        stallSinceRef.current[vidId] = now;
+        pendingSeekRestoreRef.current[vidId] = el.currentTime > 0.25 ? el.currentTime : null;
+        setBufferingById((prev) => (prev[vidId] ? prev : { ...prev, [vidId]: true }));
+        el.load();
+        el.play().catch(() => {});
+        const audioEl = audioRefs.current[vidId];
+        if (audioEl) {
+          audioEl.load();
+          audioEl.muted = isMuted;
+          audioEl.play().catch(() => {});
+        }
+        return;
+      }
+
+      if (action === 'show_error') {
+        setBufferingById((prev) => (prev[vidId] ? { ...prev, [vidId]: false } : prev));
+        setErrorById((prev) =>
+          prev[vidId] ? prev : { ...prev, [vidId]: 'Playback stalled on slow connection.' },
+        );
+      }
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [currentVideo?.id, pausedById, isMuted]);
 
   useEffect(() => {
     const prevWatch = watchStartRef.current;
@@ -664,23 +811,68 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     apiRequest(`/api/statuses/${story.id}/view`, { method: 'POST' }).catch(() => {});
   }
 
+  function getResolvedVideoShareUrl(video: VideoRecord): string {
+    return buildHopPicShareUrl(
+      { videoId: video.id },
+      {
+        currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+        configuredPublicUrl: publicShareOrigin,
+        savedShareOrigin: getSavedPublicShareOrigin(),
+      },
+    );
+  }
+
   async function handleShare(video: VideoRecord) {
-    const shareUrl = `${window.location.origin}/?video=${encodeURIComponent(video.id)}`;
+    const shareUrl = getResolvedVideoShareUrl(video);
+    const copied = await copyTextToClipboard(shareUrl);
+    setShareUrlCopied(copied);
+    setCustomLiveUrlError(null);
+    setCustomLiveUrlInput(getSavedPublicShareOrigin() || '');
+    setShareModalVideo(video);
+    if (copied) {
+      setShareNotice('Share link copied');
+      setTimeout(() => setShareNotice(null), 2600);
+    }
+  }
+
+  async function handleSaveCustomLiveOrigin(e: React.FormEvent) {
+    e.preventDefault();
+    setCustomLiveUrlError(null);
+    const normalized = normalizeOriginUrl(customLiveUrlInput);
+    if (!normalized) {
+      setCustomLiveUrlError('Enter a valid live http(s) site URL (e.g. https://hoppic.workers.dev).');
+      return;
+    }
+    if (isAiStudioOrigin(normalized)) {
+      setCustomLiveUrlError('Please enter your live HopPic site domain, not an AI Studio preview link.');
+      return;
+    }
+    setSavingCustomLiveUrl(true);
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `${video.title} · HopPic`,
-          text: `${video.caption} (@${video.creatorUsername})`,
-          url: shareUrl,
-        });
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(shareUrl);
-        setShareNotice('Link copied');
-        setTimeout(() => setShareNotice(null), 2500);
+      savePublicShareOrigin(normalized);
+      onPublicOriginUpdated?.(normalized);
+      if (currentUser?.role === 'founder') {
+        await apiRequest<{ config: PlatformConfigState }>('/api/admin/config', {
+          method: 'POST',
+          body: JSON.stringify({ publicAppUrl: normalized }),
+        }).catch(() => {});
       }
-    } catch {
-      setShareNotice('Share cancelled');
-      setTimeout(() => setShareNotice(null), 2000);
+      if (shareModalVideo) {
+        const updatedUrl = buildHopPicShareUrl(
+          { videoId: shareModalVideo.id },
+          {
+            currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+            configuredPublicUrl: normalized,
+            savedShareOrigin: normalized,
+          },
+        );
+        const copied = await copyTextToClipboard(updatedUrl);
+        setShareUrlCopied(copied);
+      }
+      setShareNotice(`Share domain updated to ${normalized}`);
+      setTimeout(() => setShareNotice(null), 2600);
+    } finally {
+      setSavingCustomLiveUrl(false);
     }
   }
 
@@ -1099,6 +1291,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         )}
         {displayedComments.map((c) => {
           const isReply = Boolean(c.parentId);
+          const isVideoCreator = Boolean(currentVideo && c.authorId === currentVideo.creatorId);
+          const relativeTime = formatRelativeCommentTime(c.createdAt);
+          const avatarInitials = (c.authorDisplayName || c.authorUsername || 'HP')
+            .trim()
+            .slice(0, 2)
+            .toUpperCase();
           return (
             <div
               key={c.id}
@@ -1106,29 +1304,68 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 isReply ? 'ml-5' : ''
               }`}
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-[var(--hp-text)] truncate">
-                    @{c.authorUsername}
-                  </span>
-                  {c.isCreatorPick && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hp-text)]">
-                      <Pin className="h-3 w-3" />
-                      Creator Pick
+              <div className="flex items-start gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommentsOpenMobile(false);
+                    onOpenCreatorProfile(c.authorId);
+                  }}
+                  aria-label={`Open @${c.authorUsername} profile`}
+                  className="mt-0.5 shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-[var(--hp-brand)]"
+                >
+                  {c.authorAvatarUrl ? (
+                    <img
+                      src={c.authorAvatarUrl}
+                      alt={c.authorDisplayName || c.authorUsername}
+                      referrerPolicy="no-referrer"
+                      className="h-7 w-7 rounded-full border border-[var(--hp-border-strong)] object-cover bg-[var(--hp-surface)]"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[10px] font-bold text-[var(--hp-text)]">
+                      {avatarInitials}
                     </span>
                   )}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCommentsOpenMobile(false);
+                        onOpenCreatorProfile(c.authorId);
+                      }}
+                      className="font-semibold text-[var(--hp-text)] hover:underline truncate"
+                    >
+                      @{c.authorUsername}
+                    </button>
+                    {isVideoCreator && (
+                      <span className="rounded bg-[var(--hp-brand)]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--hp-brand)]">
+                        Creator
+                      </span>
+                    )}
+                    {c.isCreatorPick && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--hp-text)]">
+                        <Pin className="h-3 w-3" />
+                        Creator Pick
+                      </span>
+                    )}
+                    {relativeTime && (
+                      <span className="ml-auto text-[11px] text-[var(--hp-muted)]">{relativeTime}</span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm text-[var(--hp-text)] break-words leading-relaxed">
+                    {c.body}
+                  </p>
+                  {c.imageAttachmentUrl && (
+                    <img
+                      src={c.imageAttachmentUrl}
+                      alt="Comment attachment"
+                      referrerPolicy="no-referrer"
+                      className="mt-2 max-h-40 rounded-md border border-[var(--hp-border)] object-cover"
+                    />
+                  )}
                 </div>
-                <p className="mt-1 text-sm text-[var(--hp-text)] break-words leading-relaxed">
-                  {c.body}
-                </p>
-                {c.imageAttachmentUrl && (
-                  <img
-                    src={c.imageAttachmentUrl}
-                    alt="Comment attachment"
-                    referrerPolicy="no-referrer"
-                    className="mt-2 max-h-40 rounded-md border border-[var(--hp-border)] object-cover"
-                  />
-                )}
               </div>
               <div className="mt-2 flex items-center gap-3 text-xs text-[var(--hp-muted)]">
                 <button
@@ -1535,6 +1772,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             referrerPolicy="strict-origin-when-cross-origin"
                             onLoad={() => {
                               sendEmbedCommand(video, 'handshake');
+                              setTimeout(() => sendEmbedCommand(video, 'handshake'), 600);
                               sendEmbedCommand(video, !isPaused ? 'play' : 'pause');
                               sendEmbedCommand(video, isMuted ? 'mute' : 'unmute');
                             }}
@@ -1620,33 +1858,88 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           loop
                           muted={isMuted}
                           style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
-                          preload={
-                            idx === clampedIndex
-                              ? currentUser?.dataSaverMode
-                                ? 'metadata'
-                                : 'auto'
-                              : idx === clampedIndex + 1 && !currentUser?.dataSaverMode
-                              ? 'metadata'
-                              : 'none'
-                          }
+                          preload={getVideoPreloadLevel({
+                            index: idx,
+                            activeIndex: clampedIndex,
+                            dataSaverMode: Boolean(currentUser?.dataSaverMode),
+                          })}
                           onClick={() => togglePlayPause(video)}
-                          onTimeUpdate={(e) => {
-                            const el = e.currentTarget;
-                            if (video.trimEndSec > video.trimStartSec && el.currentTime >= video.trimEndSec) {
-                              el.currentTime = video.trimStartSec;
+                          onLoadedMetadata={(e) => {
+                            const restoreAt = pendingSeekRestoreRef.current[video.id];
+                            if (restoreAt != null && restoreAt > 0.25 && Number.isFinite(e.currentTarget.duration)) {
+                              pendingSeekRestoreRef.current[video.id] = null;
+                              e.currentTarget.currentTime = Math.min(restoreAt, Math.max(0, e.currentTarget.duration - 0.5));
                             }
                           }}
-                          onWaiting={() => setBufferingById((prev) => ({ ...prev, [video.id]: true }))}
+                          onLoadedData={() => {
+                            setBufferingById((prev) => (prev[video.id] ? { ...prev, [video.id]: false } : prev));
+                          }}
+                          onTimeUpdate={(e) => {
+                            const el = e.currentTarget;
+                            lastPlaybackSampleRef.current[video.id] = el.currentTime;
+                            stallSinceRef.current[video.id] = null;
+                            const trimCheck = shouldManualTrimSeek({
+                              currentTime: el.currentTime,
+                              mediaDuration: el.duration,
+                              trimStartSec: video.trimStartSec,
+                              trimEndSec: video.trimEndSec,
+                            });
+                            if (trimCheck.shouldSeek) {
+                              el.currentTime = trimCheck.targetTime;
+                            }
+                            const audioEl = audioRefs.current[video.id];
+                            if (audioEl && !audioEl.paused) {
+                              const drift = shouldSyncAudioDrift({
+                                videoTime: el.currentTime,
+                                audioTime: audioEl.currentTime,
+                                audioDuration: audioEl.duration,
+                              });
+                              if (drift.shouldSeek) {
+                                audioEl.currentTime = drift.targetTime;
+                              }
+                            }
+                          }}
+                          onWaiting={() => {
+                            if (idx === clampedIndex && !pausedById[video.id]) {
+                              stallSinceRef.current[video.id] = stallSinceRef.current[video.id] ?? Date.now();
+                              setBufferingById((prev) => (prev[video.id] ? prev : { ...prev, [video.id]: true }));
+                              audioRefs.current[video.id]?.pause();
+                            }
+                          }}
+                          onStalled={() => {
+                            if (idx === clampedIndex && !pausedById[video.id]) {
+                              stallSinceRef.current[video.id] = stallSinceRef.current[video.id] ?? Date.now();
+                              setBufferingById((prev) => (prev[video.id] ? prev : { ...prev, [video.id]: true }));
+                              audioRefs.current[video.id]?.pause();
+                            }
+                          }}
+                          onCanPlayThrough={() => {
+                            setBufferingById((prev) => (prev[video.id] ? { ...prev, [video.id]: false } : prev));
+                            if (idx === clampedIndex && !pausedById[video.id]) {
+                              const el = videoRefs.current[video.id];
+                              if (el?.paused) el.play().catch(() => {});
+                            }
+                          }}
                           onPlaying={() => {
-                            setBufferingById((prev) => ({ ...prev, [video.id]: false }));
-                            setErrorById((prev) => ({ ...prev, [video.id]: null }));
+                            stallSinceRef.current[video.id] = null;
+                            retryCountRef.current[video.id] = 0;
+                            setBufferingById((prev) => (prev[video.id] ? { ...prev, [video.id]: false } : prev));
+                            setErrorById((prev) => (prev[video.id] ? { ...prev, [video.id]: null } : prev));
                             const audioEl = audioRefs.current[video.id];
                             if (audioEl && idx === clampedIndex && !pausedById[video.id]) {
                               audioEl.muted = isMuted;
                               audioEl.play().catch(() => {});
                             }
                           }}
-                          onCanPlay={() => setBufferingById((prev) => ({ ...prev, [video.id]: false }))}
+                          onEnded={(e) => {
+                            if (idx === clampedIndex && !pausedById[video.id]) {
+                              e.currentTarget.currentTime = video.trimStartSec > 0.05 ? video.trimStartSec : 0;
+                              e.currentTarget.play().catch(() => {});
+                            }
+                          }}
+                          onCanPlay={() =>
+                            setBufferingById((prev) => (prev[video.id] ? { ...prev, [video.id]: false } : prev))
+                          }
                           onError={() => {
                             setBufferingById((prev) => ({ ...prev, [video.id]: false }));
                             setErrorById((prev) => ({
@@ -1664,7 +1957,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             src={isNearActive ? video.externalAudioUrl : undefined}
                             loop
                             muted={isMuted}
-                            preload={idx === clampedIndex ? 'auto' : 'none'}
+                            preload={shouldUseAudioPreload({
+                              index: idx,
+                              activeIndex: clampedIndex,
+                              dataSaverMode: Boolean(currentUser?.dataSaverMode),
+                            })}
+                            onError={(e) => {
+                              // Keep video playing silently if external paired audio track drops
+                              e.currentTarget.pause();
+                            }}
                             className="hidden"
                           />
                         )}
@@ -1672,8 +1973,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     )}
 
                     {isBuffering && !playbackError && resolvedMode === 'native_video' && (
-                      <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-md bg-black/60 px-3 py-1 text-xs text-white backdrop-blur-sm">
-                        Loading...
+                      <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 rounded-md bg-black/65 px-3 py-1 text-xs text-white backdrop-blur-sm">
+                        Buffering...
                       </div>
                     )}
 
@@ -1684,7 +1985,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              retryCountRef.current[video.id] = 0;
+                              stallSinceRef.current[video.id] = null;
                               setErrorById((prev) => ({ ...prev, [video.id]: null }));
+                              setBufferingById((prev) => ({ ...prev, [video.id]: true }));
                               videoRefs.current[video.id]?.load();
                               videoRefs.current[video.id]?.play().catch(() => {});
                             }}
@@ -2723,6 +3027,129 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           </div>
         </div>
       )}
+
+      {shareModalVideo && (() => {
+        const shareUrl = getResolvedVideoShareUrl(shareModalVideo);
+        const showingAiStudioHost = isAiStudioOrigin(shareUrl);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="share-clip-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShareModalVideo(null);
+            }}
+          >
+            <div className="w-full max-w-md rounded-t-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-5 text-[var(--hp-text)] shadow-2xl sm:rounded-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 id="share-clip-title" className="text-base font-bold">
+                    Share Clip
+                  </h2>
+                  <p className="mt-0.5 truncate text-xs text-[var(--hp-muted)]">
+                    {shareModalVideo.title} · @{shareModalVideo.creatorUsername}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShareModalVideo(null)}
+                  aria-label="Close share dialog"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="hoppic-share-url-input" className="block text-xs font-medium text-[var(--hp-muted)]">
+                  Direct HopPic link
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="hoppic-share-url-input"
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="min-h-[42px] flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-mono text-[var(--hp-text)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextToClipboard(shareUrl);
+                      setShareUrlCopied(ok);
+                      if (ok) {
+                        setShareNotice('Link copied');
+                        setTimeout(() => setShareNotice(null), 2200);
+                      }
+                    }}
+                    className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
+                  >
+                    {shareUrlCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    <span>{shareUrlCopied ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator
+                        .share({
+                          title: `${shareModalVideo.title} · HopPic`,
+                          text: `${shareModalVideo.caption} (@${shareModalVideo.creatorUsername})`,
+                          url: shareUrl,
+                        })
+                        .catch(() => {});
+                    }}
+                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  >
+                    <Share2 className="h-4 w-4" />
+                    <span>Share via Device Apps</span>
+                  </button>
+                )}
+              </div>
+
+              {showingAiStudioHost && (
+                <form
+                  onSubmit={(e) => void handleSaveCustomLiveOrigin(e)}
+                  className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 space-y-2"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hp-text)]">
+                    <Link2 className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
+                    <span>Use your real live HopPic domain instead</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--hp-muted)]">
+                    You are currently previewing inside AI Studio. Enter your live site URL (e.g. Cloudflare Workers or custom domain) so shared links always point there.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      value={customLiveUrlInput}
+                      onChange={(e) => setCustomLiveUrlInput(e.target.value)}
+                      placeholder="https://hoppic.your-name.workers.dev"
+                      className="min-h-[38px] flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingCustomLiveUrl}
+                      className="min-h-[38px] shrink-0 rounded-lg bg-[var(--hp-brand)] px-3 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {savingCustomLiveUrl ? 'Saving...' : 'Save URL'}
+                    </button>
+                  </div>
+                  {customLiveUrlError && (
+                    <p style={{ color: 'var(--hp-danger-text)' }} className="text-[11px]">
+                      {customLiveUrlError}
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       <SecretWarningDialog
         isOpen={secretWarningOpen}

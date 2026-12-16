@@ -12,6 +12,7 @@ export interface RuntimeEnv {
   NODE_ENV?: string;
   APP_URL?: string;
   HOPPIC_APP_URL?: string;
+  HOPPIC_PUBLIC_URL?: string;
   HOPPIC_ENVIRONMENT?: string;
   HOPPIC_FOUNDER_EMAIL?: string;
   HOPPIC_SESSION_SECRET?: string;
@@ -44,13 +45,26 @@ export interface RuntimeEnv {
   MAIL_FROM?: string;
   VITE_SUPABASE_URL?: string;
   SUPABASE_URL?: string;
+  NEXT_PUBLIC_SUPABASE_URL?: string;
+  SUPABASE_PROJECT_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
   SUPABASE_ANON_KEY?: string;
+  NEXT_PUBLIC_SUPABASE_ANON_KEY?: string;
+  SUPABASE_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   SUPABASE_SERVICE_KEY?: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_STORAGE_BUCKET?: string;
+  CLOUDINARY_URL?: string;
   CLOUDINARY_CLOUD_NAME?: string;
+  VITE_CLOUDINARY_CLOUD_NAME?: string;
+  NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME?: string;
   CLOUDINARY_API_KEY?: string;
+  VITE_CLOUDINARY_API_KEY?: string;
   CLOUDINARY_API_SECRET?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_PUBLISHABLE_KEY?: string;
   GEMINI_API_KEY?: string;
 }
 
@@ -73,6 +87,7 @@ export function cleanEnvValue(raw: unknown): string {
   ) {
     val = val.slice(1, -1).trim();
   }
+  val = val.replace(/\\n$/g, '').trim();
   if (!val) return '';
   const upper = val.toUpperCase();
   if (
@@ -144,9 +159,29 @@ const KEY_ALIASES: Partial<Record<keyof RuntimeEnv, string[]>> = {
     'MAIL_FROM',
   ],
   HOPPIC_SESSION_SECRET: ['HOPPIC_SESSION_SECRET', 'SESSION_SECRET'],
-  VITE_SUPABASE_URL: ['VITE_SUPABASE_URL', 'SUPABASE_URL'],
-  VITE_SUPABASE_ANON_KEY: ['VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY'],
-  SUPABASE_SERVICE_ROLE_KEY: ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY'],
+  VITE_SUPABASE_URL: [
+    'VITE_SUPABASE_URL',
+    'SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'SUPABASE_PROJECT_URL',
+  ],
+  VITE_SUPABASE_ANON_KEY: [
+    'VITE_SUPABASE_ANON_KEY',
+    'SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+    'SUPABASE_KEY',
+  ],
+  SUPABASE_SERVICE_ROLE_KEY: [
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_SERVICE_KEY',
+    'SUPABASE_SECRET_KEY',
+  ],
+  CLOUDINARY_CLOUD_NAME: [
+    'CLOUDINARY_CLOUD_NAME',
+    'VITE_CLOUDINARY_CLOUD_NAME',
+    'NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME',
+  ],
+  CLOUDINARY_API_KEY: ['CLOUDINARY_API_KEY', 'VITE_CLOUDINARY_API_KEY'],
 };
 
 export function getEnvVar(key: keyof RuntimeEnv, explicitEnv?: RuntimeEnv): string {

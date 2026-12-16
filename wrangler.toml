@@ -16,7 +16,7 @@ HOPPIC_STORAGE_QUOTA_BYTES = "1073741824"
 # Optional verified sender (if unset, HopPic uses Resend's verified onboarding@resend.dev fallback):
 # EMAIL_FROM_ADDRESS = "HopPic <no-reply@your-verified-domain.com>"
 #
-# Set APP_URL (e.g. "https://hoppic.<subdomain>.workers.dev" or your custom domain)
+# Set APP_URL and/or HOPPIC_PUBLIC_URL (e.g. "https://hoppic.<subdomain>.workers.dev" or your custom domain)
 # plus VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY / CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY
 # via `wrangler.toml` or Cloudflare Dashboard -> Workers -> Settings -> Variables & Secrets.
 #
@@ -26,5 +26,8 @@ HOPPIC_STORAGE_QUOTA_BYTES = "1073741824"
 #   npx wrangler secret put HOPPIC_SESSION_SECRET
 #   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 #   npx wrangler secret put EMAIL_PROVIDER_API_KEY   # or RESEND_API_KEY / SENDGRID_API_KEY / BREVO_API_KEY
-#   npx wrangler secret put CLOUDINARY_API_SECRET
+#   npx wrangler secret put CLOUDINARY_API_SECRET    # or CLOUDINARY_URL
+#   npx wrangler secret put STRIPE_SECRET_KEY
+#   npx wrangler secret put STRIPE_WEBHOOK_SECRET
 #   npx wrangler secret put HOPPIC_BILLING_WEBHOOK_SECRET
+#   (Optional var) SUPABASE_STORAGE_BUCKET = "hoppic-media"

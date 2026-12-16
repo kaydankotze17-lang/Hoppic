@@ -215,3 +215,133 @@ export function computeAccountStorageInsights(options: {
     inactiveRecommendations: buildInactiveMediaRecommendations(ownerVideos, options.nowMs),
   };
 }
+
+const GB_BYTES = 1024 * 1024 * 1024;
+
+export const EXTERNAL_STORAGE_BENCHMARKS = [
+  {
+    id: 'cloudflare_r2',
+    name: 'Cloudflare R2',
+    rateLabel: '$0.015 / GB-month',
+    egressLabel: '$0.00 egress (10 GB free)',
+    notes: 'Object storage benchmark for video delivery with zero egress bandwidth fees.',
+  },
+  {
+    id: 'backblaze_b2',
+    name: 'Backblaze B2',
+    rateLabel: '$6.95 / TB-month (~$0.00695/GB)',
+    egressLabel: 'Free up to 3x stored (CDN partner)',
+    notes: 'High-capacity archive tier for creator originals and redundant video backups.',
+  },
+  {
+    id: 'supabase_pro',
+    name: 'Supabase Storage Pro',
+    rateLabel: '$25/mo base (100 GB) + $0.0213/GB',
+    egressLabel: '250 GB included egress',
+    notes: 'Managed bucket storage and Postgres metadata scaling.',
+  },
+  {
+    id: 'cloudinary',
+    name: 'Cloudinary Media CDN',
+    rateLabel: '1 credit = 1 GB storage or bandwidth',
+    egressLabel: '1,000 video/image transforms/credit',
+    notes: 'Adaptive mobile bitrate optimization and automatic poster generation.',
+  },
+] as const;
+
+export const STORAGE_CONTRIBUTION_PACKS: Array<{
+  id: 'pack_r2_100gb' | 'pack_cloudinary_50gb' | 'pack_supabase_250gb' | 'pack_b2_1tb';
+  name: string;
+  providerBenchmarkId: 'cloudflare_r2' | 'backblaze_b2' | 'supabase_pro' | 'cloudinary';
+  providerLabel: string;
+  platformStorageGb: number;
+  platformStorageBytes: number;
+  personalBonusGb: number;
+  personalBonusBytes: number;
+  plusDays: number;
+  plusPlanGranted: 'plus_monthly' | 'plus_annual';
+  totalUsdCents: number;
+  estimatedProviderCostCents: number;
+  estimatedProcessingFeeCents: number;
+  description: string;
+}> = [
+  {
+    id: 'pack_r2_100gb',
+    name: 'Starter Pool · +100 GB + 1 Mo Plus',
+    providerBenchmarkId: 'cloudflare_r2',
+    providerLabel: 'Cloudflare R2 ($0.015/GB)',
+    platformStorageGb: 100,
+    platformStorageBytes: 100 * GB_BYTES,
+    personalBonusGb: 5,
+    personalBonusBytes: 5 * GB_BYTES,
+    plusDays: 30,
+    plusPlanGranted: 'plus_monthly',
+    totalUsdCents: 699,
+    estimatedProviderCostCents: 150, // 100 GB * $0.015/GB
+    estimatedProcessingFeeCents: 50, // 2.9% + $0.30 Stripe fee
+    description: 'Funds +100 GB of central HopPic object storage capacity (at R2 $0.015/GB benchmark), adds +5 GB to your creator quota, and unlocks 30 days of HopPic Plus.',
+  },
+  {
+    id: 'pack_cloudinary_50gb',
+    name: 'Media CDN Pool · +50 GB + 2 Mo Plus',
+    providerBenchmarkId: 'cloudinary',
+    providerLabel: 'Cloudinary CDN (1 credit/GB)',
+    platformStorageGb: 50,
+    platformStorageBytes: 50 * GB_BYTES,
+    personalBonusGb: 5,
+    personalBonusBytes: 5 * GB_BYTES,
+    plusDays: 60,
+    plusPlanGranted: 'plus_monthly',
+    totalUsdCents: 1499,
+    estimatedProviderCostCents: 550, // ~50 CDN media/bandwidth credits reserve
+    estimatedProcessingFeeCents: 73,
+    description: 'Funds +50 GB of managed media delivery & thumbnail transcoding capacity, adds +5 GB personal upload quota, and unlocks 60 days of HopPic Plus.',
+  },
+  {
+    id: 'pack_supabase_250gb',
+    name: 'Creator Pool · +250 GB + 3 Mo Plus',
+    providerBenchmarkId: 'supabase_pro',
+    providerLabel: 'Supabase Pro ($0.0213/GB)',
+    platformStorageGb: 250,
+    platformStorageBytes: 250 * GB_BYTES,
+    personalBonusGb: 20,
+    personalBonusBytes: 20 * GB_BYTES,
+    plusDays: 90,
+    plusPlanGranted: 'plus_monthly',
+    totalUsdCents: 1899,
+    estimatedProviderCostCents: 533, // 250 GB * $0.0213/GB
+    estimatedProcessingFeeCents: 85,
+    description: 'Funds +250 GB of platform storage pool expansion (at Supabase Pro $0.0213/GB rate), adds +20 GB personal upload quota, and unlocks 90 days of HopPic Plus.',
+  },
+  {
+    id: 'pack_b2_1tb',
+    name: 'Studio Pool · +1 TB + 12 Mo Plus',
+    providerBenchmarkId: 'backblaze_b2',
+    providerLabel: 'Backblaze B2 / R2 ($6.95–$15/TB)',
+    platformStorageGb: 1000,
+    platformStorageBytes: 1000 * GB_BYTES,
+    personalBonusGb: 50,
+    personalBonusBytes: 50 * GB_BYTES,
+    plusDays: 365,
+    plusPlanGranted: 'plus_annual',
+    totalUsdCents: 4990,
+    estimatedProviderCostCents: 1500, // 1 TB reserve ($6.95 B2 + $8.05 egress/R2 buffer)
+    estimatedProcessingFeeCents: 175,
+    description: 'Funds a full +1 TB (1,000 GB) expansion to HopPic’s central storage pool, boosts your personal creator quota by +50 GB, and unlocks a full year of HopPic Plus.',
+  },
+];
+
+export function getStorageContributionPack(packId: string | null | undefined) {
+  return STORAGE_CONTRIBUTION_PACKS.find((p) => p.id === packId) || null;
+}
+
+export function computePlusExpirationIso(
+  currentExpiresAt: string | null | undefined,
+  addDays: number,
+  nowMs = Date.now(),
+): string {
+  const existingMs = currentExpiresAt ? Date.parse(currentExpiresAt) : 0;
+  const baseMs = Number.isFinite(existingMs) && existingMs > nowMs ? existingMs : nowMs;
+  return new Date(baseMs + Math.max(1, addDays) * 86_400_000).toISOString();
+}
+

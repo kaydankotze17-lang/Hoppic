@@ -36,6 +36,7 @@ import type {
   PrivateAccountDetails,
   RightsBasis,
   SoundSummary,
+  StorageProvidersDiagnostics,
   VideoRecord,
   VideoVisibility,
 } from '../shared/types';
@@ -53,6 +54,7 @@ interface UploadStudioViewProps {
   onVideoCreated: (video: VideoRecord) => void;
   onVideoUpdated: (video: VideoRecord) => void;
   onVideoDeleted: (videoId: string) => void;
+  onOpenPlus?: () => void;
 }
 
 function formatMb(bytes: number): string {
@@ -69,6 +71,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   onVideoCreated,
   onVideoUpdated,
   onVideoDeleted,
+  onOpenPlus,
 }) => {
   const [contentFocus, setContentFocus] = useState('');
   const [portfolioNote, setPortfolioNote] = useState('');
@@ -109,6 +112,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     maxDirectUploadBytes: number;
     maxDirectUploadMb: number;
     storageMode: string;
+    storageProviders?: StorageProvidersDiagnostics;
   }>({
     maxDirectUploadBytes: 50 * 1024 * 1024,
     maxDirectUploadMb: 50,
@@ -152,6 +156,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       maxDirectUploadBytes: number;
       maxDirectUploadMb: number;
       storageMode: string;
+      storageProviders?: StorageProvidersDiagnostics;
     }>('/api/videos/limits')
       .then((res) => {
         if (active && res.maxDirectUploadBytes > 0) {
@@ -809,6 +814,43 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
             </div>
           </div>
 
+          {uploadLimits.storageProviders && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2.5 text-xs">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-[var(--hp-text)]">
+                  Active Upload Target:{' '}
+                  <span className="text-[var(--hp-brand)]">
+                    {uploadLimits.storageProviders.activeProvider === 'cloudinary'
+                      ? 'Cloudinary CDN'
+                      : uploadLimits.storageProviders.activeProvider === 'supabase_storage'
+                      ? `Supabase Storage (${uploadLimits.storageProviders.supabase.bucket})`
+                      : uploadLimits.storageProviders.activeProvider === 'local_beta'
+                      ? 'Local Server Pool'
+                      : 'External Provider Required'}
+                  </span>
+                </div>
+                {!uploadLimits.storageProviders.cloudinary.configured &&
+                  !uploadLimits.storageProviders.supabase.configured && (
+                    <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                      {uploadLimits.storageProviders.supabase.hasUrl &&
+                      !uploadLimits.storageProviders.supabase.hasServiceRoleKey
+                        ? 'Supabase URL detected, but SUPABASE_SERVICE_ROLE_KEY is missing in runtime secrets.'
+                        : 'No external object storage secrets detected by server runtime (check CLOUDINARY_URL or SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY).'}
+                    </div>
+                  )}
+              </div>
+              {onOpenPlus && (
+                <button
+                  type="button"
+                  onClick={onOpenPlus}
+                  className="shrink-0 rounded-lg bg-[var(--hp-brand)] px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90"
+                >
+                  Fund Pool Storage + Plus
+                </button>
+              )}
+            </div>
+          )}
+
           {insights.inactiveRecommendations.length > 0 && (
             <div className="mt-4 space-y-2 border-t border-[var(--hp-border)] pt-3">
               <div className="text-xs font-semibold">
@@ -1120,12 +1162,12 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                         : `Choose MP4 or WebM Video (Max ${uploadLimits.maxDirectUploadMb} MB)`}
                     </span>
                     <span className="mt-0.5 text-xs text-[var(--hp-muted)]">
-                      MP4 and WebM supported · Infrastructure cap: {uploadLimits.maxDirectUploadMb} MB ({uploadLimits.storageMode.replace('_', ' ')})
+                      MP4, MOV, and WebM supported · Cap: {uploadLimits.maxDirectUploadMb} MB ({uploadLimits.storageMode.replace('_', ' ')})
                     </span>
                     <input
                       id="video-file-input"
                       type="file"
-                      accept="video/mp4,video/webm,.mp4,.webm"
+                      accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
                       onChange={handleFileChange}
                       className="sr-only"
                     />

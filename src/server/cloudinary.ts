@@ -12,10 +12,31 @@ export interface CloudinaryConfig {
   apiSecret: string;
 }
 
+export function parseCloudinaryUrl(rawUrl: string): CloudinaryConfig | null {
+  const cleaned = rawUrl.trim();
+  if (!cleaned) return null;
+  // Format: cloudinary://<api_key>:<api_secret>@<cloud_name>
+  const match = cleaned.match(/^cloudinary:\/\/([^:@/\s]+):([^@/\s]+)@([^/\s?#]+)/i);
+  if (!match) return null;
+  const apiKey = decodeURIComponent(match[1]).trim();
+  const apiSecret = decodeURIComponent(match[2]).trim();
+  const cloudName = decodeURIComponent(match[3]).trim();
+  if (!apiKey || !apiSecret || !cloudName) return null;
+  if (
+    cloudName.startsWith('REPLACE_') ||
+    apiKey.startsWith('REPLACE_') ||
+    apiSecret.startsWith('REPLACE_')
+  ) {
+    return null;
+  }
+  return { cloudName, apiKey, apiSecret };
+}
+
 export function getCloudinaryConfig(env?: RuntimeEnv): CloudinaryConfig | null {
-  const cloudName = getEnvVar('CLOUDINARY_CLOUD_NAME', env).trim();
-  const apiKey = getEnvVar('CLOUDINARY_API_KEY', env).trim();
-  const apiSecret = getEnvVar('CLOUDINARY_API_SECRET', env).trim();
+  const urlParsed = parseCloudinaryUrl(getEnvVar('CLOUDINARY_URL', env));
+  const cloudName = getEnvVar('CLOUDINARY_CLOUD_NAME', env).trim() || urlParsed?.cloudName || '';
+  const apiKey = getEnvVar('CLOUDINARY_API_KEY', env).trim() || urlParsed?.apiKey || '';
+  const apiSecret = getEnvVar('CLOUDINARY_API_SECRET', env).trim() || urlParsed?.apiSecret || '';
   if (!cloudName || !apiKey || !apiSecret) return null;
   if (
     cloudName.startsWith('REPLACE_') ||
@@ -29,6 +50,34 @@ export function getCloudinaryConfig(env?: RuntimeEnv): CloudinaryConfig | null {
 
 export function isCloudinaryConfigured(env?: RuntimeEnv): boolean {
   return getCloudinaryConfig(env) !== null;
+}
+
+export function getCloudinaryDiagnostics(env?: RuntimeEnv): {
+  configured: boolean;
+  source: 'split_vars' | 'cloudinary_url' | 'none';
+  missingKeys: string[];
+} {
+  const urlCfg = parseCloudinaryUrl(getEnvVar('CLOUDINARY_URL', env));
+  const hasSplitName = Boolean(getEnvVar('CLOUDINARY_CLOUD_NAME', env).trim());
+  const hasSplitKey = Boolean(getEnvVar('CLOUDINARY_API_KEY', env).trim());
+  const hasSplitSecret = Boolean(getEnvVar('CLOUDINARY_API_SECRET', env).trim());
+  const cfg = getCloudinaryConfig(env);
+  if (cfg) {
+    return {
+      configured: true,
+      source: hasSplitName && hasSplitKey && hasSplitSecret ? 'split_vars' : 'cloudinary_url',
+      missingKeys: [],
+    };
+  }
+  const missingKeys: string[] = [];
+  if (!hasSplitName && !urlCfg?.cloudName) missingKeys.push('CLOUDINARY_CLOUD_NAME');
+  if (!hasSplitKey && !urlCfg?.apiKey) missingKeys.push('CLOUDINARY_API_KEY');
+  if (!hasSplitSecret && !urlCfg?.apiSecret) missingKeys.push('CLOUDINARY_API_SECRET');
+  return {
+    configured: false,
+    source: 'none',
+    missingKeys,
+  };
 }
 
 export async function signCloudinaryParams(

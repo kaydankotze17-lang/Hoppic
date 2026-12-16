@@ -39,9 +39,13 @@ export class ApiError extends Error {
   }
 }
 
+export interface ApiRequestOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
 export async function apiRequest<T>(
   url: string,
-  options: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -54,8 +58,14 @@ export async function apiRequest<T>(
     }
   }
 
+  const effectiveTimeoutMs =
+    typeof options.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : options.body instanceof FormData
+      ? 180_000
+      : 15_000;
   const controller = !options.signal ? new AbortController() : null;
-  const timeoutId = controller ? setTimeout(() => controller.abort(), 15_000) : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), effectiveTimeoutMs) : null;
 
   let res: Response;
   try {

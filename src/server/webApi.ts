@@ -32,8 +32,11 @@ import {
   classifyUploadFailureReason,
   computeAccountStorageInsights,
   DEFAULT_ACCOUNT_QUOTA_BYTES,
+  EXTERNAL_STORAGE_BENCHMARKS,
   findDuplicateAssetsForOwner,
+  getStorageContributionPack,
   isAssetStillReferenced,
+  STORAGE_CONTRIBUTION_PACKS,
 } from '../shared/storage';
 import {
   canDownloadHopPicVideo,
@@ -111,7 +114,9 @@ import type {
   StaffApplicationStatus,
   StaffDashboardStats,
   StaffPositionOption,
+  StorageContributionRecord,
   StorageProviderId,
+  StorageProvidersDiagnostics,
   SystemHealthPayload,
   TeamApplicationRecord,
   TeamId,
@@ -155,9 +160,32 @@ import {
   OAUTH_STATE_COOKIE_NAME,
   renderOAuthCallbackHtml,
 } from './oauthHelpers';
-import { destroyCloudinaryAsset, isCloudinaryConfigured, toOptimizedCloudinaryUrl, uploadToCloudinary } from './cloudinary';
-import { deleteFromSupabaseStorage, isSupabaseConfigured, uploadToSupabaseStorage } from './supabaseClient';
+import {
+  destroyCloudinaryAsset,
+  getCloudinaryDiagnostics,
+  isCloudinaryConfigured,
+  toOptimizedCloudinaryUrl,
+  uploadToCloudinary,
+} from './cloudinary';
+import {
+  deleteFromSupabaseStorage,
+  getSupabaseDiagnostics,
+  isSupabaseConfigured,
+  uploadToSupabaseStorage,
+} from './supabaseClient';
+import {
+  computeStorageContributionHmac,
+  createStripeCheckoutSession,
+  fulfillStorageContributionTx,
+  isAnyProductionBillingSecretConfigured,
+  isStripeConfigured,
+  isStripeWebhookConfigured,
+  retrieveStripeCheckoutSession,
+  timingSafeHexEquals,
+  verifyStripeWebhookSignature,
+} from './billingHelpers';
 import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
+import { isAiStudioOrigin, normalizeOriginUrl, resolveShareOrigin } from '../shared/shareUrl';
 import {
   addAuditLog,
   getFounderConfiguredEmail,
@@ -166,6 +194,18 @@ import {
   type StoredDatabase,
   type StoredUser,
 } from './storeCore';
+
+function resolveServerPublicAppUrl(
+  requestOrigin: string,
+  env: RuntimeEnv,
+  dbPublicAppUrl?: string | null,
+): string {
+  return resolveShareOrigin({
+    currentOrigin: requestOrigin,
+    configuredPublicUrl: dbPublicAppUrl || getEnvVar('HOPPIC_PUBLIC_URL', env),
+    envAppUrl: getEnvVar('APP_URL', env),
+  });
+}
 
 const OTP_TTL_MS = 15 * 60 * 1000;
 
@@ -196,6 +236,7 @@ interface ReqCtx {
   userAgent: string;
   isHttps: boolean;
   requestOrigin: string;
+  rawBodyText: () => Promise<string>;
   bodyJson: () => Promise<Record<string, unknown>>;
 }
 
@@ -314,6 +355,43 @@ function buildSoundSummaries(db: StoredDatabase, videos: VideoRecord[]): SoundSu
     .sort((a, b) => b.usesCount * 100 + b.totalViews - (a.usesCount * 100 + a.totalViews));
 }
 
+function buildStorageProvidersDiagnostics(
+  env?: RuntimeEnv,
+  localPoolAvailable = false,
+): StorageProvidersDiagnostics {
+  const cloudinary = getCloudinaryDiagnostics(env);
+  const supabase = getSupabaseDiagnostics(env);
+  const activeProvider: StorageProvidersDiagnostics['activeProvider'] = cloudinary.configured
+    ? 'cloudinary'
+    : supabase.configured
+    ? 'supabase_storage'
+    : localPoolAvailable
+    ? 'local_beta'
+    : 'unconfigured';
+  return {
+    activeProvider,
+    localPoolAvailable,
+    cloudinary,
+    supabase,
+  };
+}
+
+function formatMissingStorageSecretsHint(env?: RuntimeEnv): string {
+  const diag = buildStorageProvidersDiagnostics(env, false);
+  const parts: string[] = [];
+  if (!diag.cloudinary.configured) {
+    parts.push(`Cloudinary missing: ${diag.cloudinary.missingKeys.join(', ')} (or CLOUDINARY_URL)`);
+  }
+  if (!diag.supabase.configured) {
+    parts.push(
+      diag.supabase.hasUrl && diag.supabase.hasAnonKey && !diag.supabase.hasServiceRoleKey
+        ? 'Supabase URL & anon key found, but SUPABASE_SERVICE_ROLE_KEY is missing'
+        : `Supabase missing: ${diag.supabase.missingKeys.join(', ')}`,
+    );
+  }
+  return parts.join(' · ');
+}
+
 async function storeUploadedMediaBytes(options: {
   bytes: Uint8Array;
   mimeType: string;
@@ -325,28 +403,30 @@ async function storeUploadedMediaBytes(options: {
   ctx: ReqCtx;
 }): Promise<{ ok: true; url: string; provider: StorageProviderId } | { ok: false; status: number; error: string }> {
   const { bytes, mimeType, fileName, folder, supabaseObjectPath, resourceType, preserveAnimation, ctx } = options;
+  const providerErrors: string[] = [];
+
   if (isCloudinaryConfigured(ctx.adapter.env)) {
     const cloudRes = await uploadToCloudinary(
       { bytes, mimeType, fileName, folder, resourceType },
       ctx.adapter.env,
     );
-    if (!cloudRes.ok) {
-      return { ok: false, status: 502, error: `Cloudinary upload error: ${cloudRes.error}` };
+    if (cloudRes.ok) {
+      const finalUrl = preserveAnimation
+        ? cloudRes.secureUrl
+        : toOptimizedCloudinaryUrl(cloudRes.secureUrl, resourceType);
+      return { ok: true, url: finalUrl, provider: 'cloudinary' };
     }
-    const finalUrl = preserveAnimation
-      ? cloudRes.secureUrl
-      : toOptimizedCloudinaryUrl(cloudRes.secureUrl, resourceType);
-    return { ok: true, url: finalUrl, provider: 'cloudinary' };
+    providerErrors.push(`Cloudinary: ${cloudRes.error}`);
   }
   if (isSupabaseConfigured(ctx.adapter.env)) {
     const supaRes = await uploadToSupabaseStorage(
-      { bucket: 'hoppic-media', objectPath: supabaseObjectPath, bytes, contentType: mimeType },
+      { objectPath: supabaseObjectPath, bytes, contentType: mimeType },
       ctx.adapter.env,
     );
-    if (!supaRes.ok) {
-      return { ok: false, status: 502, error: `Supabase storage upload error: ${supaRes.error}` };
+    if (supaRes.ok) {
+      return { ok: true, url: supaRes.publicUrl, provider: 'supabase' };
     }
-    return { ok: true, url: supaRes.publicUrl, provider: 'supabase' };
+    providerErrors.push(`Supabase: ${supaRes.error}`);
   }
   if (ctx.adapter.saveLocalUpload) {
     const url = await ctx.adapter.saveLocalUpload(fileName, bytes);
@@ -356,10 +436,14 @@ async function storeUploadedMediaBytes(options: {
     const base64 = Buffer.from(bytes).toString('base64');
     return { ok: true, url: `data:${mimeType};base64,${base64}`, provider: 'local_beta' };
   }
+  const detail =
+    providerErrors.length > 0
+      ? providerErrors.join(' | ')
+      : `Media storage is not configured on this runtime. ${formatMissingStorageSecretsHint(ctx.adapter.env)}`;
   return {
     ok: false,
-    status: 503,
-    error: 'Media storage is not configured for large files. Configure Cloudinary or Supabase Storage secrets.',
+    status: providerErrors.length > 0 ? 502 : 503,
+    error: detail,
   };
 }
 
@@ -920,6 +1004,9 @@ register('GET', '/api/health', async (ctx) => {
     emailConfigured: isEmailProviderConfigured(env),
     supabaseConfigured: isSupabaseConfigured(env),
     cloudinaryConfigured: isCloudinaryConfigured(env),
+    storageProviders: buildStorageProvidersDiagnostics(env, Boolean(ctx.adapter.saveLocalUpload)),
+    stripeConfigured: isStripeConfigured(env),
+    stripeWebhookConfigured: isStripeWebhookConfigured(env),
     config: {
       ...ctx.db.config,
       deploymentHistory: [],
@@ -951,7 +1038,7 @@ register('GET', '/api/apps/manifest', (ctx) => {
   const env = ctx.adapter.env;
   const apkUrl = sanitizeExternalHttpUrl(getEnvVar('HOPPIC_ANDROID_APK_URL', env));
   const iosUrl = sanitizeExternalHttpUrl(getEnvVar('HOPPIC_IOS_APP_URL', env));
-  const webUrl = getEnvVar('APP_URL', env) || ctx.requestOrigin;
+  const webUrl = resolveServerPublicAppUrl(ctx.requestOrigin, env, ctx.db.config.publicAppUrl);
   return jsonResponse({
     version,
     releaseDate,
@@ -1187,6 +1274,7 @@ register('GET', '/api/auth/me', (ctx) => {
       googleOAuthEnabled,
       missingGoogleKeys,
       oauthRedirectUri: getRedirectUri('/auth/callback', ctx.requestOrigin, env),
+      publicAppUrl: resolveServerPublicAppUrl(ctx.requestOrigin, env, ctx.db.config.publicAppUrl),
       emailConfigured: isEmailProviderConfigured(env),
       maxDirectUploadBytes: getMaxDirectUploadBytes(env),
       config: publicConfig,
@@ -2206,6 +2294,309 @@ register('GET', '/api/storage/summary', (ctx) => {
   return jsonResponse({ insights });
 });
 
+register('GET', '/api/storage/packs', (ctx) => {
+  const verifiedContributions = (ctx.db.storageContributions || []).filter(
+    (c) => c.status === 'verified_paid',
+  );
+  const communityFundedBytes = verifiedContributions.reduce(
+    (sum, c) => sum + (c.platformStorageBytes || 0),
+    0,
+  );
+  const env = ctx.adapter.env;
+  const stripeEnabled = isStripeConfigured(env);
+  const externalCheckoutConfigured = Boolean(getEnvVar('HOPPIC_CHECKOUT_PROVIDER_URL', env));
+  const productionBillingConfigured = isAnyProductionBillingSecretConfigured(env);
+
+  return jsonResponse({
+    packs: STORAGE_CONTRIBUTION_PACKS,
+    benchmarks: EXTERNAL_STORAGE_BENCHMARKS,
+    platformPool: {
+      quotaBytes: ctx.db.config.storageQuotaBytes,
+      usedBytes: ctx.db.config.storageUsedBytes,
+      communityFundedBytes,
+      contributionsCount: verifiedContributions.length,
+    },
+    billing: {
+      stripeEnabled,
+      stripeWebhookConfigured: isStripeWebhookConfigured(env),
+      externalCheckoutConfigured,
+      previewMode: !productionBillingConfigured,
+    },
+    recentContributions: verifiedContributions.slice(0, 8).map((c) => ({
+      id: c.id,
+      username: c.username,
+      packName: c.packName,
+      platformStorageBytes: c.platformStorageBytes,
+      verifiedAt: c.verifiedAt,
+    })),
+  });
+});
+
+register('POST', '/api/storage/checkout', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  if (!checkRateLimit(`storage_checkout:${user.id}`, 10, 60_000)) {
+    return jsonResponse({ error: 'Too many checkout attempts. Please wait a minute.' }, 429);
+  }
+
+  const body = await ctx.bodyJson();
+  const pack = getStorageContributionPack(String(body['packId'] || ''));
+  if (!pack) {
+    return jsonResponse({ error: 'Unknown storage contribution pack.' }, 400);
+  }
+
+  const env = ctx.adapter.env;
+  const sessionId = `stor_chk_${crypto.randomBytes(8).toString('hex')}`;
+  const idempotencyKey = `stor_idem_${crypto.randomBytes(8).toString('hex')}`;
+  const contributionId = `sc_${crypto.randomBytes(6).toString('hex')}`;
+
+  const stripeEnabled = isStripeConfigured(env);
+  const externalBase = getEnvVar('HOPPIC_CHECKOUT_PROVIDER_URL', env);
+  const billingMode: StorageContributionRecord['billingMode'] = stripeEnabled
+    ? 'stripe'
+    : externalBase
+    ? 'external_checkout'
+    : 'preview_hmac';
+
+  const tx: StorageContributionRecord = {
+    id: contributionId,
+    userId: user.id,
+    username: user.username,
+    packId: pack.id,
+    packName: pack.name,
+    providerSessionId: sessionId,
+    stripeCheckoutSessionId: null,
+    idempotencyKey,
+    amountUsdCents: pack.totalUsdCents,
+    currency: 'USD',
+    platformStorageBytes: pack.platformStorageBytes,
+    personalBonusBytes: pack.personalBonusBytes,
+    plusDays: pack.plusDays,
+    billingMode,
+    status: 'pending_checkout',
+    createdAt: new Date().toISOString(),
+    verifiedAt: null,
+  };
+
+  let checkoutUrl: string | null = null;
+  if (stripeEnabled) {
+    const publicBase = resolveServerPublicAppUrl(ctx.requestOrigin, env, ctx.db.config.publicAppUrl);
+    const stripeRes = await createStripeCheckoutSession(
+      {
+        packName: pack.name,
+        packDescription: pack.description,
+        amountUsdCents: pack.totalUsdCents,
+        contributionId,
+        sessionId,
+        idempotencyKey,
+        userId: user.id,
+        username: user.username,
+        customerEmail: user.email,
+        successUrl: `${publicBase}/?storage_session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${publicBase}/?storage_cancelled=1`,
+      },
+      env,
+    );
+    if (!stripeRes.ok) {
+      return jsonResponse({ error: stripeRes.error }, 502);
+    }
+    tx.stripeCheckoutSessionId = stripeRes.stripeSessionId;
+    checkoutUrl = stripeRes.checkoutUrl;
+  } else if (externalBase) {
+    checkoutUrl = `${externalBase}?session_id=${encodeURIComponent(sessionId)}&pack_id=${encodeURIComponent(pack.id)}`;
+  }
+
+  ctx.db.storageContributions.unshift(tx);
+  await ctx.adapter.saveDb(ctx.db);
+
+  // Security invariant: never expose an HMAC test signature when production billing secrets exist.
+  const previewSignature = !isAnyProductionBillingSecretConfigured(env)
+    ? computeStorageContributionHmac(
+        `${sessionId}:${idempotencyKey}:${pack.id}:${pack.totalUsdCents}`,
+        env,
+      )
+    : undefined;
+
+  return jsonResponse({
+    contributionId: tx.id,
+    sessionId,
+    stripeCheckoutSessionId: tx.stripeCheckoutSessionId,
+    idempotencyKey,
+    packId: pack.id,
+    amountUsdCents: pack.totalUsdCents,
+    billingMode,
+    checkoutUrl,
+    previewSignature,
+  });
+});
+
+register('POST', '/api/storage/webhook', async (ctx) => {
+  const body = await ctx.bodyJson();
+  const sessionId = String(body['sessionId'] || '').trim();
+  const idempotencyKey = String(body['idempotencyKey'] || '').trim();
+  const signature = String(ctx.request.headers.get('x-hoppic-signature') || body['signature'] || '').trim();
+
+  if (!sessionId || !idempotencyKey || !signature) {
+    return jsonResponse({ error: 'Missing sessionId, idempotencyKey, or cryptographic signature.' }, 400);
+  }
+
+  const tx = ctx.db.storageContributions.find(
+    (c) => c.providerSessionId === sessionId && c.idempotencyKey === idempotencyKey,
+  );
+  if (!tx) {
+    return jsonResponse({ error: 'Storage contribution checkout session not found.' }, 404);
+  }
+
+  const expected = computeStorageContributionHmac(
+    `${sessionId}:${idempotencyKey}:${tx.packId}:${tx.amountUsdCents}`,
+    ctx.adapter.env,
+  );
+  if (!timingSafeHexEquals(signature, expected)) {
+    return jsonResponse({ error: 'Invalid payment webhook signature.' }, 403);
+  }
+
+  const res = fulfillStorageContributionTx(ctx.db, tx);
+  if (!res.ok) {
+    return jsonResponse({ error: res.error || 'Unable to apply storage contribution.' }, 400);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  const owner = ctx.db.users.find((u) => u.id === tx.userId);
+  return jsonResponse({
+    ok: true,
+    idempotentReplay: res.alreadyFulfilled,
+    user: owner ? toPrivateAccount(ctx.db, owner) : null,
+    platformPool: {
+      quotaBytes: ctx.db.config.storageQuotaBytes,
+      usedBytes: ctx.db.config.storageUsedBytes,
+    },
+  });
+});
+
+register('POST', '/api/storage/verify-session', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const stripeSessionId = String(body['stripeSessionId'] || '').trim();
+  if (!stripeSessionId) {
+    return jsonResponse({ error: 'Missing stripeSessionId.' }, 400);
+  }
+  const tx = ctx.db.storageContributions.find(
+    (c) => c.userId === user.id && c.stripeCheckoutSessionId === stripeSessionId,
+  );
+  if (!tx) {
+    return jsonResponse({ error: 'Matching checkout record not found for your account.' }, 404);
+  }
+  if (tx.status === 'verified_paid') {
+    return jsonResponse({
+      ok: true,
+      idempotentReplay: true,
+      user: toPrivateAccount(ctx.db, user),
+      platformPool: {
+        quotaBytes: ctx.db.config.storageQuotaBytes,
+        usedBytes: ctx.db.config.storageUsedBytes,
+      },
+    });
+  }
+
+  const stripeLookup = await retrieveStripeCheckoutSession(stripeSessionId, ctx.adapter.env);
+  if (!stripeLookup.ok) {
+    return jsonResponse({ error: stripeLookup.error }, 502);
+  }
+  if (stripeLookup.paymentStatus !== 'paid') {
+    return jsonResponse(
+      { error: `Checkout payment status is "${stripeLookup.paymentStatus || 'unpaid'}", not paid.` },
+      402,
+    );
+  }
+  if (
+    typeof stripeLookup.amountTotal === 'number' &&
+    stripeLookup.amountTotal !== tx.amountUsdCents
+  ) {
+    return jsonResponse({ error: 'Stripe paid amount mismatch.' }, 400);
+  }
+
+  const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
+  if (!fulfilled.ok) {
+    return jsonResponse({ error: fulfilled.error || 'Fulfillment failed.' }, 400);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    user: toPrivateAccount(ctx.db, user),
+    platformPool: {
+      quotaBytes: ctx.db.config.storageQuotaBytes,
+      usedBytes: ctx.db.config.storageUsedBytes,
+    },
+  });
+});
+
+register('POST', '/api/webhooks/stripe', async (ctx) => {
+  const webhookSecret = getEnvVar('STRIPE_WEBHOOK_SECRET', ctx.adapter.env).trim();
+  if (!webhookSecret) {
+    return jsonResponse({ error: 'STRIPE_WEBHOOK_SECRET is not configured on this server.' }, 503);
+  }
+  const signatureHeader = ctx.request.headers.get('stripe-signature') || '';
+  const rawBody = await ctx.rawBodyText();
+  const sigCheck = verifyStripeWebhookSignature({
+    rawBody,
+    signatureHeader,
+    webhookSecret,
+  });
+  if (!sigCheck.ok) {
+    return jsonResponse({ error: sigCheck.reason || 'Invalid Stripe signature.' }, 403);
+  }
+
+  let event: {
+    type?: string;
+    data?: {
+      object?: {
+        id?: string;
+        payment_status?: string;
+        amount_total?: number;
+        metadata?: Record<string, string>;
+      };
+    };
+  };
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+  }
+
+  if (event.type !== 'checkout.session.completed') {
+    return jsonResponse({ received: true, ignored: true });
+  }
+
+  const sessionObj = event.data?.object;
+  const stripeSessionId = String(sessionObj?.id || '').trim();
+  const paymentStatus = String(sessionObj?.payment_status || '').trim();
+  if (paymentStatus !== 'paid') {
+    return jsonResponse({ received: true, awaitingPayment: true });
+  }
+
+  const meta = sessionObj?.metadata || {};
+  const tx = ctx.db.storageContributions.find(
+    (c) =>
+      (stripeSessionId && c.stripeCheckoutSessionId === stripeSessionId) ||
+      (meta.hoppic_session_id && c.providerSessionId === meta.hoppic_session_id),
+  );
+  if (!tx) {
+    return jsonResponse({ received: true, unmatched: true });
+  }
+  if (typeof sessionObj?.amount_total === 'number' && sessionObj.amount_total !== tx.amountUsdCents) {
+    return jsonResponse({ error: 'Paid total does not match expected storage pack price.' }, 400);
+  }
+
+  const fulfilled = fulfillStorageContributionTx(ctx.db, tx);
+  if (!fulfilled.ok) {
+    return jsonResponse({ error: fulfilled.error || 'Fulfillment failed.' }, 400);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ received: true, fulfilled: true, contributionId: tx.id });
+});
+
 register('POST', '/api/creator/apply', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
@@ -2369,6 +2760,20 @@ register('GET', '/api/feed', async (ctx) => {
   if (tab === 'for_you' && !search && (!topicParam || topicParam === 'All')) {
     const viewerKey = viewer ? viewer.id : `guest:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
     items = injectOneTimeViralVideos(items, eligiblePool, viewerKey);
+  }
+
+  const pinnedVideoId = (ctx.url.searchParams.get('videoId') || '').trim();
+  if (pinnedVideoId && offset === 0) {
+    const existingIdx = items.findIndex((v) => v.id === pinnedVideoId);
+    if (existingIdx > 0) {
+      const [match] = items.splice(existingIdx, 1);
+      items.unshift(match);
+    } else if (existingIdx === -1) {
+      const poolMatch = eligiblePool.find((v) => v.id === pinnedVideoId);
+      if (poolMatch) {
+        items.unshift(poolMatch);
+      }
+    }
   }
 
   const totalCount = items.length;
@@ -2769,6 +3174,7 @@ register('POST', '/api/videos/upload', async (ctx) => {
 
   let videoUrl = '';
   let provider: StorageProviderId = 'local_beta';
+  const uploadErrors: string[] = [];
 
   if (isCloudinaryConfigured(ctx.adapter.env)) {
     const cloudRes = await uploadToCloudinary(
@@ -2781,33 +3187,43 @@ register('POST', '/api/videos/upload', async (ctx) => {
       },
       ctx.adapter.env,
     );
-    if (!cloudRes.ok) {
-      return jsonResponse({ error: `Cloudinary upload error: ${cloudRes.error}` }, 502);
+    if (cloudRes.ok) {
+      videoUrl = toOptimizedCloudinaryUrl(cloudRes.secureUrl, 'video');
+      provider = 'cloudinary';
+    } else {
+      uploadErrors.push(`Cloudinary: ${cloudRes.error}`);
     }
-    videoUrl = toOptimizedCloudinaryUrl(cloudRes.secureUrl, 'video');
-    provider = 'cloudinary';
-  } else if (isSupabaseConfigured(ctx.adapter.env)) {
+  }
+  if (!videoUrl && isSupabaseConfigured(ctx.adapter.env)) {
     const supaRes = await uploadToSupabaseStorage(
       {
-        bucket: 'hoppic-media',
         objectPath: `videos/${user.id}/${filename}`,
         bytes: rawBytes,
         contentType: mimeType,
       },
       ctx.adapter.env,
     );
-    if (!supaRes.ok) {
-      return jsonResponse({ error: `Supabase storage upload error: ${supaRes.error}` }, 502);
+    if (supaRes.ok) {
+      videoUrl = supaRes.publicUrl;
+      provider = 'supabase';
+    } else {
+      uploadErrors.push(`Supabase: ${supaRes.error}`);
     }
-    videoUrl = supaRes.publicUrl;
-    provider = 'supabase';
-  } else if (ctx.adapter.saveLocalUpload) {
+  }
+  if (!videoUrl && ctx.adapter.saveLocalUpload) {
     videoUrl = await ctx.adapter.saveLocalUpload(filename, rawBytes);
     provider = 'local_beta';
-  } else {
+  }
+  if (!videoUrl) {
+    const hint = formatMissingStorageSecretsHint(ctx.adapter.env);
     return jsonResponse(
-      { error: 'Video upload storage is not configured. Configure Cloudinary or Supabase Storage secrets.' },
-      503,
+      {
+        error:
+          uploadErrors.length > 0
+            ? `Video upload failed across configured storage providers (${uploadErrors.join(' | ')}).`
+            : `Video upload storage is not configured on this server. ${hint}`,
+      },
+      uploadErrors.length > 0 ? 502 : 503,
     );
   }
 
@@ -4884,7 +5300,30 @@ register('POST', '/api/admin/config', async (ctx) => {
   if (typeof reqBody['publicViewerFeedEnabled'] === 'boolean') {
     ctx.db.config.publicViewerFeedEnabled = reqBody['publicViewerFeedEnabled'];
   }
-  addAuditLog(ctx.db, ctx.currentUser!.id, ctx.currentUser!.username, 'CONFIG_UPDATED', 'config', 'platform', 'Updated beta/viewer rollout flags.');
+  if (reqBody['publicAppUrl'] !== undefined) {
+    const rawUrl = reqBody['publicAppUrl'];
+    if (rawUrl === null || String(rawUrl).trim() === '') {
+      ctx.db.config.publicAppUrl = null;
+    } else {
+      const normalized = normalizeOriginUrl(String(rawUrl));
+      if (!normalized) {
+        return jsonResponse({ error: 'Enter a valid http(s) site domain (e.g. https://hoppic.workers.dev).' }, 400);
+      }
+      if (isAiStudioOrigin(normalized)) {
+        return jsonResponse({ error: 'Please use your actual live domain rather than an AI Studio preview link.' }, 400);
+      }
+      ctx.db.config.publicAppUrl = normalized;
+    }
+  }
+  addAuditLog(
+    ctx.db,
+    ctx.currentUser!.id,
+    ctx.currentUser!.username,
+    'CONFIG_UPDATED',
+    'config',
+    'platform',
+    `Updated platform rollout & public share domain (${ctx.db.config.publicAppUrl || 'auto'}).`,
+  );
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ config: ctx.db.config });
 });
@@ -6766,14 +7205,18 @@ register('POST', '/api/staff/processing-jobs/:id/retry', async (ctx) => {
 
 register('GET', '/api/videos/limits', (ctx) => {
   const maxDirectUploadBytes = getMaxDirectUploadBytes(ctx.adapter.env);
+  const storageProviders = buildStorageProvidersDiagnostics(
+    ctx.adapter.env,
+    Boolean(ctx.adapter.saveLocalUpload),
+  );
   return jsonResponse({
     maxDirectUploadBytes,
     maxDirectUploadMb: Math.round(maxDirectUploadBytes / (1024 * 1024)),
-    storageMode: isCloudinaryConfigured(ctx.adapter.env)
-      ? 'cloudinary_cdn'
-      : isSupabaseConfigured(ctx.adapter.env)
-      ? 'supabase_storage'
-      : 'local_beta',
+    storageMode:
+      storageProviders.activeProvider === 'cloudinary'
+        ? 'cloudinary_cdn'
+        : storageProviders.activeProvider,
+    storageProviders,
   });
 });
 
@@ -6829,7 +7272,17 @@ export async function handleWebApiRequest(
     }
   }
 
+  let rawBodyTextCache: string | null = null;
   let parsedBodyCache: Record<string, unknown> | null = null;
+  const readRawBodyText = async (): Promise<string> => {
+    if (rawBodyTextCache !== null) return rawBodyTextCache;
+    try {
+      rawBodyTextCache = await request.text();
+    } catch {
+      rawBodyTextCache = '';
+    }
+    return rawBodyTextCache;
+  };
   const ctx: ReqCtx = {
     request,
     url,
@@ -6846,10 +7299,11 @@ export async function handleWebApiRequest(
     userAgent: request.headers.get('user-agent') || 'Unknown device',
     isHttps,
     requestOrigin: url.origin,
+    rawBodyText: readRawBodyText,
     bodyJson: async () => {
       if (parsedBodyCache !== null) return parsedBodyCache;
       try {
-        const text = await request.text();
+        const text = await readRawBodyText();
         if (!text) {
           parsedBodyCache = {};
           return parsedBodyCache;

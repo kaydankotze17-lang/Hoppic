@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   Disc3,
   Loader2,
   Music2,
@@ -8,14 +9,18 @@ import {
   Play,
   PlusSquare,
   Search,
+  Share2,
   Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
+import { buildHopPicShareUrl } from '../shared/shareUrl';
 import { getVideoFilterCss, slugifySoundTitle } from '../shared/videoRules';
 import type { SoundSummary, VideoRecord } from '../shared/types';
 
 interface SoundLibraryViewProps {
   initialSoundTitle: string | null;
+  publicShareOrigin?: string | null;
   onBack: () => void;
   onUseSound: (sound: { slug: string; title: string }) => void;
   onOpenVideoInFeed: (videoId: string) => void;
@@ -23,6 +28,7 @@ interface SoundLibraryViewProps {
 
 export const SoundLibraryView: React.FC<SoundLibraryViewProps> = ({
   initialSoundTitle,
+  publicShareOrigin = null,
   onBack,
   onUseSound,
   onOpenVideoInFeed,
@@ -36,6 +42,7 @@ export const SoundLibraryView: React.FC<SoundLibraryViewProps> = ({
   const [filterQuery, setFilterQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [playingPreview, setPlayingPreview] = useState(false);
+  const [copiedSoundLink, setCopiedSoundLink] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -182,17 +189,39 @@ export const SoundLibraryView: React.FC<SoundLibraryViewProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (audioRef.current) audioRef.current.pause();
-                  onUseSound({ slug: activeSound.slug, title: activeSound.title });
-                }}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-text)]"
-              >
-                <PlusSquare className="h-4 w-4" />
-                <span>Use This Sound</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shareUrl = buildHopPicShareUrl(
+                      { soundTitle: activeSound.title },
+                      {
+                        currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+                        configuredPublicUrl: publicShareOrigin,
+                        savedShareOrigin: getSavedPublicShareOrigin(),
+                      },
+                    );
+                    await copyTextToClipboard(shareUrl);
+                    setCopiedSoundLink(true);
+                    setTimeout(() => setCopiedSoundLink(false), 2500);
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                >
+                  {copiedSoundLink ? <Check className="h-4 w-4 text-emerald-400" /> : <Share2 className="h-4 w-4" />}
+                  <span>{copiedSoundLink ? 'Link Copied' : 'Share Sound'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (audioRef.current) audioRef.current.pause();
+                    onUseSound({ slug: activeSound.slug, title: activeSound.title });
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-text)]"
+                >
+                  <PlusSquare className="h-4 w-4" />
+                  <span>Use This Sound</span>
+                </button>
+              </div>
             </div>
           </section>
 

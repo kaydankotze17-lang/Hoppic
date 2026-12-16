@@ -477,4 +477,329 @@ test('Bounded TTL catalogCache caches hits, invalidates cleanly, and tracks band
   assert.ok(telemetry.bandwidthServedBytes >= 2048);
 });
 
+import {
+  buildHopPicShareUrl,
+  isAiStudioOrigin,
+  isPublicProductionOrigin,
+  normalizeOriginUrl,
+  resolveShareOrigin,
+} from './shareUrl';
+import {
+  evaluatePlaybackStall,
+  getVideoPreloadLevel,
+  shouldManualTrimSeek,
+  shouldSyncAudioDrift,
+  shouldUseAudioPreload,
+} from './videoPlayback';
+
+test('shareUrl prefers live site origin or configured domain over AI Studio preview links', () => {
+  assert.equal(isAiStudioOrigin('https://ais-dev-prug7ar4s5nsweug6fobd6-518905199253.europe-west2.run.app'), true);
+  assert.equal(isAiStudioOrigin('https://ais-pre-xyz-123.us-central1.run.app'), true);
+  assert.equal(isAiStudioOrigin('https://hoppic.kaydankotze.workers.dev'), false);
+  assert.equal(isPublicProductionOrigin('https://hoppic.app'), true);
+  assert.equal(isPublicProductionOrigin('https://ais-dev-abc.run.app'), false);
+  assert.equal(normalizeOriginUrl('hoppic.app/watch'), 'https://hoppic.app');
+
+  // Real live origin wins even if envAppUrl has an old AI Studio link
+  assert.equal(
+    resolveShareOrigin({
+      currentOrigin: 'https://hoppic.kaydankotze.workers.dev',
+      configuredPublicUrl: 'https://custom.hoppic.app',
+      envAppUrl: 'https://ais-dev-abc.europe-west2.run.app',
+    }),
+    'https://hoppic.kaydankotze.workers.dev',
+  );
+
+  // Inside AI Studio preview, configured live public domain wins over AI Studio URL
+  assert.equal(
+    resolveShareOrigin({
+      currentOrigin: 'https://ais-dev-abc.europe-west2.run.app',
+      configuredPublicUrl: 'https://hoppic.kaydankotze.workers.dev',
+      envAppUrl: 'https://ais-dev-abc.europe-west2.run.app',
+    }),
+    'https://hoppic.kaydankotze.workers.dev',
+  );
+
+  const shareLink = buildHopPicShareUrl(
+    { videoId: 'vid_99' },
+    {
+      currentOrigin: 'https://ais-dev-abc.europe-west2.run.app',
+      savedShareOrigin: 'https://myhoppic.example.com',
+    },
+  );
+  assert.equal(shareLink, 'https://myhoppic.example.com/?video=vid_99');
+});
+
+test('videoPlayback handles preloading, trim-seek avoidance, stall recovery, and Coub audio drift sync', () => {
+  assert.equal(getVideoPreloadLevel({ index: 2, activeIndex: 2, dataSaverMode: false }), 'auto');
+  assert.equal(getVideoPreloadLevel({ index: 3, activeIndex: 2, dataSaverMode: false }), 'auto');
+  assert.equal(getVideoPreloadLevel({ index: 4, activeIndex: 2, dataSaverMode: false }), 'metadata');
+  assert.equal(getVideoPreloadLevel({ index: 2, activeIndex: 2, dataSaverMode: true }), 'auto');
+  assert.equal(getVideoPreloadLevel({ index: 3, activeIndex: 2, dataSaverMode: true }), 'none');
+  assert.equal(shouldUseAudioPreload({ index: 3, activeIndex: 2, dataSaverMode: false }), 'auto');
+
+  // Do NOT manually seek on un-trimmed full-length loops (avoids mid-video freeze)
+  assert.deepEqual(
+    shouldManualTrimSeek({ currentTime: 9.8, mediaDuration: 9.9, trimStartSec: 0, trimEndSec: 9.9 }),
+    { shouldSeek: false, targetTime: 0 },
+  );
+  // DO seek when user explicitly trimmed clip shorter than full media
+  assert.deepEqual(
+    shouldManualTrimSeek({ currentTime: 5.1, mediaDuration: 12, trimStartSec: 1.5, trimEndSec: 5.0 }),
+    { shouldSeek: true, targetTime: 1.5 },
+  );
+
+  assert.equal(
+    evaluatePlaybackStall({
+      userPaused: false,
+      ended: false,
+      paused: false,
+      currentTime: 4.5,
+      lastObservedTime: 4.1,
+      stalledForMs: 0,
+      readyState: 4,
+      retryCount: 0,
+    }),
+    'playing',
+  );
+  assert.equal(
+    evaluatePlaybackStall({
+      userPaused: false,
+      ended: false,
+      paused: true,
+      currentTime: 4.1,
+      lastObservedTime: 4.1,
+      stalledForMs: 500,
+      readyState: 3,
+      retryCount: 0,
+    }),
+    'resume_play',
+  );
+  assert.equal(
+    evaluatePlaybackStall({
+      userPaused: false,
+      ended: false,
+      paused: false,
+      currentTime: 4.1,
+      lastObservedTime: 4.1,
+      stalledForMs: 5200,
+      readyState: 1,
+      retryCount: 0,
+    }),
+    'reload_at_time',
+  );
+  assert.equal(
+    evaluatePlaybackStall({
+      userPaused: false,
+      ended: false,
+      paused: false,
+      currentTime: 4.1,
+      lastObservedTime: 4.1,
+      stalledForMs: 11500,
+      readyState: 1,
+      retryCount: 2,
+    }),
+    'show_error',
+  );
+
+  assert.equal(
+    shouldSyncAudioDrift({ videoTime: 6.2, audioTime: 6.0, audioDuration: 10 }).shouldSeek,
+    false,
+  );
+  assert.deepEqual(
+    shouldSyncAudioDrift({ videoTime: 6.2, audioTime: 1.0, audioDuration: 10 }),
+    { shouldSeek: true, targetTime: 6.2 },
+  );
+});
+
+import crypto from 'node:crypto';
+import { getCloudinaryConfig, getCloudinaryDiagnostics, parseCloudinaryUrl } from '../server/cloudinary';
+import { getSupabaseDiagnostics, getSupabaseServerConfig, normalizeSupabaseOrigin } from '../server/supabaseClient';
+import { createCleanInitialDatabase } from '../server/storeCore';
+import {
+  fulfillStorageContributionTx,
+  verifyStripeWebhookSignature,
+} from '../server/billingHelpers';
+import {
+  EXTERNAL_STORAGE_BENCHMARKS,
+  getStorageContributionPack,
+  STORAGE_CONTRIBUTION_PACKS,
+} from './storage';
+
+test('Cloudinary URL & Supabase origin normalization handle real deployment variable formats', () => {
+  const parsed = parseCloudinaryUrl('cloudinary://99887766:my_secret_token@hoppic_cloud');
+  assert.deepEqual(parsed, {
+    cloudName: 'hoppic_cloud',
+    apiKey: '99887766',
+    apiSecret: 'my_secret_token',
+  });
+
+  const cfgFromUrl = getCloudinaryConfig({
+    CLOUDINARY_URL: '"cloudinary://12345:abc%2Fsecret@demo_cloud"',
+  });
+  assert.deepEqual(cfgFromUrl, {
+    cloudName: 'demo_cloud',
+    apiKey: '12345',
+    apiSecret: 'abc/secret',
+  });
+  assert.equal(getCloudinaryDiagnostics({ CLOUDINARY_URL: 'cloudinary://1:s@c' }).source, 'cloudinary_url');
+
+  assert.equal(normalizeSupabaseOrigin('https://xyzproj.supabase.co/storage/v1/'), 'https://xyzproj.supabase.co');
+  const supaCfg = getSupabaseServerConfig({
+    SUPABASE_URL: 'https://xyzproj.supabase.co/rest/v1',
+    SUPABASE_SECRET_KEY: 'sb_secret_test_key_999',
+  });
+  assert.deepEqual(supaCfg, {
+    url: 'https://xyzproj.supabase.co',
+    serviceRoleKey: 'sb_secret_test_key_999',
+  });
+  const missingRoleDiag = getSupabaseDiagnostics({
+    SUPABASE_URL: 'https://xyzproj.supabase.co',
+    SUPABASE_ANON_KEY: 'ey_anon',
+  });
+  assert.equal(missingRoleDiag.configured, false);
+  assert.equal(missingRoleDiag.hasAnonKey, true);
+  assert.ok(missingRoleDiag.missingKeys.includes('SUPABASE_SERVICE_ROLE_KEY'));
+});
+
+test('External Storage Sponsorship pricing, Stripe webhook verification, and idempotent pool + Plus fulfillment', () => {
+  assert.ok(EXTERNAL_STORAGE_BENCHMARKS.length >= 4);
+  assert.ok(STORAGE_CONTRIBUTION_PACKS.length >= 4);
+  const starter = getStorageContributionPack('pack_r2_100gb');
+  assert.ok(starter);
+  assert.equal(starter!.platformStorageGb, 100);
+  assert.equal(starter!.totalUsdCents, 699);
+
+  // Verify Stripe webhook signature validation & replay rejection
+  const webhookSecret = 'whsec_test_hoppic_secret_12345';
+  const rawPayload = JSON.stringify({
+    id: 'evt_test_1',
+    type: 'checkout.session.completed',
+    data: { object: { id: 'cs_test_1', payment_status: 'paid', amount_total: 699 } },
+  });
+  const nowSec = 1_765_000_000;
+  const sigHex = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(`${nowSec}.${rawPayload}`)
+    .digest('hex');
+
+  assert.equal(
+    verifyStripeWebhookSignature({
+      rawBody: rawPayload,
+      signatureHeader: `t=${nowSec},v1=${sigHex}`,
+      webhookSecret,
+      nowSec,
+    }).ok,
+    true,
+  );
+  assert.equal(
+    verifyStripeWebhookSignature({
+      rawBody: `${rawPayload} `,
+      signatureHeader: `t=${nowSec},v1=${sigHex}`,
+      webhookSecret,
+      nowSec,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    verifyStripeWebhookSignature({
+      rawBody: rawPayload,
+      signatureHeader: `t=${nowSec - 600},v1=${sigHex}`,
+      webhookSecret,
+      nowSec,
+    }).ok,
+    false,
+  );
+
+  // Verify idempotent fulfillment expands platform pool quota, personal quota, and HopPic Plus
+  const db = createCleanInitialDatabase(0);
+  const initialPoolQuota = db.config.storageQuotaBytes;
+  db.users.push({
+    id: 'u_donor_1',
+    username: 'donor',
+    displayName: 'Donor Creator',
+    email: 'donor@example.com',
+    passwordHash: 'hash',
+    authProvider: 'email',
+    avatarUrl: '',
+    bannerUrl: '',
+    bannerText: '',
+    bio: '',
+    role: 'approved_creator',
+    triageBadge: null,
+    teams: [],
+    badges: [],
+    accountState: 'normal',
+    ageCategory: 'adult',
+    creatorStatus: 'approved',
+    profileTheme: 'charcoal',
+    profileFont: 'system',
+    profileTextSize: 'default',
+    isPlus: false,
+    plusPlan: 'free',
+    plusExpiresAt: null,
+    isVerifiedEmail: true,
+    emailVerificationCodeHash: null,
+    emailVerificationExpiresAt: null,
+    emailVerificationAttempts: 0,
+    passwordResetCodeHash: null,
+    passwordResetExpiresAt: null,
+    passwordResetAttempts: 0,
+    twoFactorEnabled: false,
+    totpSecret: null,
+    dataSaverMode: false,
+    reducedMotion: false,
+    showInboxActivitySummary: true,
+    readReceiptsEnabled: true,
+    typingIndicatorsEnabled: true,
+    autoArchiveEnabled: false,
+    storageQuotaBytes: null,
+    blockedUserIds: [],
+    mutedUserIds: [],
+    recommendationHistoryCount: 0,
+    deletionScheduledAt: null,
+    deactivatedAt: null,
+    restrictionReason: null,
+    restrictionExpiresAt: null,
+    selfbotStrikes: 0,
+    createdAt: new Date().toISOString(),
+  });
+
+  const tx = {
+    id: 'sc_test_1',
+    userId: 'u_donor_1',
+    username: 'donor',
+    packId: starter!.id,
+    packName: starter!.name,
+    providerSessionId: 'stor_chk_1',
+    stripeCheckoutSessionId: 'cs_test_1',
+    idempotencyKey: 'stor_idem_1',
+    amountUsdCents: starter!.totalUsdCents,
+    currency: 'USD' as const,
+    platformStorageBytes: starter!.platformStorageBytes,
+    personalBonusBytes: starter!.personalBonusBytes,
+    plusDays: starter!.plusDays,
+    billingMode: 'stripe' as const,
+    status: 'pending_checkout' as const,
+    createdAt: new Date().toISOString(),
+    verifiedAt: null,
+  };
+  db.storageContributions.push(tx);
+
+  const first = fulfillStorageContributionTx(db, tx);
+  assert.equal(first.ok, true);
+  assert.equal(first.alreadyFulfilled, false);
+  assert.equal(db.config.storageQuotaBytes, initialPoolQuota + starter!.platformStorageBytes);
+  assert.equal(db.users[0].isPlus, true);
+  assert.ok((db.users[0].storageQuotaBytes || 0) > starter!.personalBonusBytes);
+
+  // Replay must NOT double-credit quota
+  const replay = fulfillStorageContributionTx(db, tx);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.alreadyFulfilled, true);
+  assert.equal(db.config.storageQuotaBytes, initialPoolQuota + starter!.platformStorageBytes);
+});
+
+
+
 

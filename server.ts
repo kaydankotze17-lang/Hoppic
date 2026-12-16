@@ -16,7 +16,14 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
 
-  app.use(express.json({ limit: '2mb' }));
+  app.use(
+    express.json({
+      limit: '2mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
 
   // Google OAuth 2.0 callback routes (with and without trailing slash)
   app.get(['/auth/callback', '/auth/callback/'], handleGoogleOAuthCallback);
@@ -24,8 +31,16 @@ async function startServer(): Promise<void> {
   // Mount HopPic API routes
   app.use('/api', createApiRouter());
 
-  // Serve real user-uploaded videos
-  app.use('/uploads', express.static(path.resolve(process.cwd(), 'public', 'uploads')));
+  // Serve real user-uploaded videos with explicit byte-range support for mid-video seeking & buffering
+  app.use(
+    '/uploads',
+    express.static(path.resolve(process.cwd(), 'public', 'uploads'), {
+      setHeaders: (res) => {
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      },
+    }),
+  );
   // Serve native Android app package downloads
   app.use('/downloads', express.static(path.resolve(process.cwd(), 'public', 'downloads')));
 

@@ -542,6 +542,7 @@ export interface PlatformConfigState {
     groups: boolean;
   };
   environment: string;
+  publicAppUrl?: string | null;
   lastBackupExportAt: string | null;
   deploymentHistory: DeploymentHistoryRecord[];
 }
@@ -1098,6 +1099,70 @@ export interface SystemHealthPayload {
     requestsServedCount: number;
   };
 }
+
+export interface ExternalStorageProviderBenchmark {
+  id: 'cloudflare_r2' | 'backblaze_b2' | 'supabase_pro' | 'cloudinary';
+  name: string;
+  rateLabel: string;
+  egressLabel: string;
+  notes: string;
+}
+
+export interface StorageContributionPack {
+  id: 'pack_r2_100gb' | 'pack_cloudinary_50gb' | 'pack_supabase_250gb' | 'pack_b2_1tb';
+  name: string;
+  providerBenchmarkId: ExternalStorageProviderBenchmark['id'];
+  providerLabel: string;
+  platformStorageGb: number;
+  platformStorageBytes: number;
+  personalBonusGb: number;
+  personalBonusBytes: number;
+  plusDays: number;
+  plusPlanGranted: Exclude<PlusPlanId, 'free'>;
+  totalUsdCents: number;
+  estimatedProviderCostCents: number;
+  estimatedProcessingFeeCents: number;
+  description: string;
+}
+
+export interface StorageContributionRecord {
+  id: string;
+  userId: string;
+  username: string;
+  packId: StorageContributionPack['id'];
+  packName: string;
+  providerSessionId: string;
+  stripeCheckoutSessionId?: string | null;
+  idempotencyKey: string;
+  amountUsdCents: number;
+  currency: 'USD';
+  platformStorageBytes: number;
+  personalBonusBytes: number;
+  plusDays: number;
+  billingMode: 'stripe' | 'external_checkout' | 'preview_hmac';
+  status: 'pending_checkout' | 'verified_paid' | 'failed';
+  createdAt: string;
+  verifiedAt: string | null;
+}
+
+export interface StorageProvidersDiagnostics {
+  activeProvider: 'cloudinary' | 'supabase_storage' | 'local_beta' | 'unconfigured';
+  localPoolAvailable: boolean;
+  cloudinary: {
+    configured: boolean;
+    source: 'split_vars' | 'cloudinary_url' | 'none';
+    missingKeys: string[];
+  };
+  supabase: {
+    configured: boolean;
+    hasUrl: boolean;
+    hasAnonKey: boolean;
+    hasServiceRoleKey: boolean;
+    bucket: string;
+    missingKeys: string[];
+  };
+}
+
 
 
 

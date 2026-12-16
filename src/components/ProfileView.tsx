@@ -24,6 +24,7 @@ import {
   Plus,
   Scale,
   Settings,
+  Share2,
   Shield,
   ShieldAlert,
   Smartphone,
@@ -38,6 +39,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
+import { buildHopPicShareUrl } from '../shared/shareUrl';
 import {
   formatRoleLabel,
   HOPPIC_FONTS,
@@ -70,6 +73,7 @@ import { ToggleSwitch } from './ui/ToggleSwitch';
 interface ProfileViewProps {
   currentUser: PrivateAccountDetails | null;
   viewingUserId: string | null;
+  publicShareOrigin?: string | null;
   statuses?: UserStatusStory[];
   activeTheme: ThemeId;
   activeTextSize: TextSizeId;
@@ -144,6 +148,7 @@ async function compressImageFileToDataUrl(file: File, maxDim = 960): Promise<str
 export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   viewingUserId,
+  publicShareOrigin = null,
   statuses = [],
   activeTheme,
   activeTextSize,
@@ -195,6 +200,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editFont, setEditFont] = useState<FontChoice>('system');
   const [editTextSize, setEditTextSize] = useState<TextSizeId>(activeTextSize);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [profileActionMsg, setProfileActionMsg] = useState<string | null>(null);
   const [assetError, setAssetError] = useState<string | null>(null);
 
   // Recent Activity
@@ -797,6 +803,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <div className="relative flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shareUrl = buildHopPicShareUrl(
+                      { creatorId: profile.id },
+                      {
+                        currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+                        configuredPublicUrl: publicShareOrigin,
+                        savedShareOrigin: getSavedPublicShareOrigin(),
+                      },
+                    );
+                    if (typeof navigator !== 'undefined' && navigator.share) {
+                      try {
+                        await navigator.share({
+                          title: `${profile.displayName} (@${profile.username}) · HopPic`,
+                          url: shareUrl,
+                        });
+                        return;
+                      } catch {
+                        // fallback to clipboard copy below
+                      }
+                    }
+                    const copied = await copyTextToClipboard(shareUrl);
+                    setProfileActionMsg(copied ? `Copied profile link: ${shareUrl}` : shareUrl);
+                    setTimeout(() => setProfileActionMsg(null), 3200);
+                  }}
+                  aria-label={`Share @${profile.username} profile`}
+                  title="Share Profile"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
                 {isOwnProfile ? (
                   <button
                     type="button"
@@ -842,9 +880,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             </div>
 
-            {/* Optional Animated / Static Banner Strip */}
+            {profileActionMsg && (
+              <div className="border-b border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 py-2 text-center text-xs font-medium text-[var(--hp-text)]">
+                {profileActionMsg}
+              </div>
+            )}
+
+            {/* Smooth Theme-Adaptive Banner with Bottom Gradient Fade (Zero Harsh Cutoff) */}
             {(profile.bannerUrl || profile.bannerText) && (
-              <div className="relative h-24 sm:h-32 w-full bg-[var(--hp-surface-2)] border-b border-[var(--hp-border)]">
+              <div className="relative h-28 sm:h-36 w-full overflow-hidden bg-[var(--hp-surface-2)]">
                 {profile.bannerUrl && (
                   <img
                     src={profile.bannerUrl}
@@ -853,8 +897,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="h-full w-full object-cover"
                   />
                 )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/55 to-[var(--hp-surface)]"
+                />
                 {profile.bannerText && (
-                  <div className="absolute inset-x-4 bottom-2.5 text-center text-sm sm:text-base font-bold tracking-tight text-white drop-shadow">
+                  <div className="absolute inset-x-4 bottom-3 z-10 text-center text-sm sm:text-base font-bold tracking-tight text-white drop-shadow">
                     {profile.bannerText}
                   </div>
                 )}

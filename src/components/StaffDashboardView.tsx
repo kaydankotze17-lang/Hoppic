@@ -280,6 +280,8 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
     activeRestrictions: Array<{ feature: RegionFeatureKey; reason: string }>;
   } | null>(null);
   const [promoteNotes, setPromoteNotes] = useState<Record<string, string>>({});
+  const [publicUrlInput, setPublicUrlInput] = useState('');
+  const [savingPublicUrl, setSavingPublicUrl] = useState(false);
 
   const selectSection = useCallback((next: StaffSectionId) => {
     setSection(next);
@@ -312,6 +314,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       const nextMap: Record<string, SafetyReportRecord['status']> = {};
       for (const r of res.reports) nextMap[r.id] = r.status;
       setReportStatuses(nextMap);
+      setPublicUrlInput(res.config.publicAppUrl || '');
       onConfigUpdated(res.config);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Unable to load Staff Dashboard.');
@@ -779,6 +782,30 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       await loadOverview();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Unable to update maintenance mode.');
+    }
+  }
+
+  async function handleSavePublicAppUrl(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setActionMsg(null);
+    setSavingPublicUrl(true);
+    try {
+      const res = await apiRequest<{ config: PlatformConfigState }>('/api/admin/config', {
+        method: 'POST',
+        body: JSON.stringify({ publicAppUrl: publicUrlInput.trim() || null }),
+      });
+      onConfigUpdated(res.config);
+      setActionMsg(
+        res.config.publicAppUrl
+          ? `Share links now use ${res.config.publicAppUrl}.`
+          : 'Cleared custom share URL — links now use the active site domain automatically.',
+      );
+      await loadOverview();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to save public share URL.');
+    } finally {
+      setSavingPublicUrl(false);
     }
   }
 
@@ -2430,6 +2457,31 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       <Database className="h-4 w-4 text-[var(--hp-brand)]" />
                       HopPic Shield &amp; Founder Configuration
                     </h2>
+                    <form onSubmit={(e) => void handleSavePublicAppUrl(e)} className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
+                      <label htmlFor="founder-public-url" className="block text-xs font-semibold text-[var(--hp-text)]">
+                        Public Share &amp; Live App URL
+                      </label>
+                      <p className="text-[11px] text-[var(--hp-muted)]">
+                        Used in all shared video/profile links when browsing from AI Studio preview. Leave blank on live domains to use the active host automatically.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <input
+                          id="founder-public-url"
+                          type="url"
+                          value={publicUrlInput}
+                          onChange={(e) => setPublicUrlInput(e.target.value)}
+                          placeholder="https://hoppic.your-subdomain.workers.dev"
+                          className="min-h-[38px] flex-1 min-w-[220px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs text-[var(--hp-text)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingPublicUrl}
+                          className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          {savingPublicUrl ? 'Saving...' : 'Save Live URL'}
+                        </button>
+                      </div>
+                    </form>
                     <ToggleSwitch
                       checked={Boolean(data.config.maintenanceMode)}
                       onChange={(v) => void handleToggleMaintenance(v)}

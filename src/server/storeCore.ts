@@ -43,6 +43,7 @@ import type {
   SearchSafetyPolicyConfig,
   SearchSafetyStats,
   StaffApplicationRecord,
+  StorageContributionRecord,
   TeamApplicationRecord,
   TeamId,
   TextSizeId,
@@ -70,6 +71,7 @@ import {
   extractDiscoveryTopics,
   resolveVideoStorageClass,
 } from '../shared/platformEngines';
+import { isAiStudioOrigin, normalizeOriginUrl } from '../shared/shareUrl';
 import { getEnvVar, type RuntimeEnv } from './runtimeEnv';
 
 export interface StoredUser {
@@ -179,6 +181,7 @@ export interface StoredDatabase {
   indexerRuns: IndexerRunRecord[];
   promotions: PromotionCampaignRecord[];
   promotionTransactions: PromotionTransactionRecord[];
+  storageContributions: StorageContributionRecord[];
   adReports: AdReportRecord[];
   ageVerifications: AgeVerificationSubmission[];
   activities: UserActivityItem[];
@@ -194,6 +197,17 @@ export function getFounderConfiguredEmail(env?: RuntimeEnv): string {
 export function getConfiguredStorageQuotaBytes(env?: RuntimeEnv): number {
   const parsed = Number(getEnvVar('HOPPIC_STORAGE_QUOTA_BYTES', env));
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1024 * 1024 * 1024;
+}
+
+export function resolveEnvPublicAppUrl(env?: RuntimeEnv): string | null {
+  const candidates = [getEnvVar('HOPPIC_PUBLIC_URL', env), getEnvVar('APP_URL', env)];
+  for (const raw of candidates) {
+    const normalized = normalizeOriginUrl(raw);
+    if (normalized && !isAiStudioOrigin(normalized)) {
+      return normalized;
+    }
+  }
+  return null;
 }
 
 export function createCleanInitialDatabase(
@@ -250,6 +264,7 @@ export function createCleanInitialDatabase(
         groups: false,
       },
       environment,
+      publicAppUrl: resolveEnvPublicAppUrl(env),
       lastBackupExportAt: null,
       deploymentHistory: [
         {
@@ -306,6 +321,7 @@ export function createCleanInitialDatabase(
     indexerRuns: [],
     promotions: [],
     promotionTransactions: [],
+    storageContributions: [],
     adReports: [],
     ageVerifications: [],
     activities: [],
@@ -383,6 +399,7 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   if (!Array.isArray(parsed.indexerRuns)) parsed.indexerRuns = [];
   if (!Array.isArray(parsed.promotions)) parsed.promotions = [];
   if (!Array.isArray(parsed.promotionTransactions)) parsed.promotionTransactions = [];
+  if (!Array.isArray(parsed.storageContributions)) parsed.storageContributions = [];
   if (!Array.isArray(parsed.adReports)) parsed.adReports = [];
   if (!parsed.ageVerifications) parsed.ageVerifications = [];
   if (!parsed.activities) parsed.activities = [];
@@ -409,6 +426,12 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   }
   if (!parsed.config.deploymentHistory) {
     parsed.config.deploymentHistory = [];
+  }
+  if (parsed.config.publicAppUrl) {
+    const normalized = normalizeOriginUrl(parsed.config.publicAppUrl);
+    parsed.config.publicAppUrl = normalized && !isAiStudioOrigin(normalized) ? normalized : null;
+  } else {
+    parsed.config.publicAppUrl = resolveEnvPublicAppUrl(env);
   }
 
   for (const u of parsed.users) {

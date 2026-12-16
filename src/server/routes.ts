@@ -126,12 +126,14 @@ async function expressToWebRequest(req: ExpressRequest): Promise<Request> {
   const contentType = (headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('application/json') || req.readableEnded) {
     headers.delete('content-length');
-    const serialized =
-      req.body && typeof req.body === 'object'
-        ? JSON.stringify(req.body)
-        : typeof req.body === 'string'
-        ? req.body
-        : '';
+    const rawBuf = (req as ExpressRequest & { rawBody?: Buffer }).rawBody;
+    const serialized = rawBuf
+      ? rawBuf.toString('utf8')
+      : req.body && typeof req.body === 'object'
+      ? JSON.stringify(req.body)
+      : typeof req.body === 'string'
+      ? req.body
+      : '';
     return new Request(targetUrl, {
       method,
       headers,
