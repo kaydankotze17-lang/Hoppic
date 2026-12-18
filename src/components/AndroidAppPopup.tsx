@@ -12,7 +12,7 @@ interface AndroidAppPopupProps {
 }
 
 const DISMISS_KEY = 'hoppic_app_popup_dismissed';
-const POPUP_DELAY_MS = 12_000;
+const POPUP_DELAY_MS = 25_000;
 
 export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
   modalOpen,
@@ -127,7 +127,7 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
         <aside
           role="region"
           aria-label="HopPic App Download Invite"
-          className="fixed right-3 bottom-16 left-3 z-40 mx-auto max-w-sm rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4 text-[var(--hp-text)] shadow-2xl lg:right-5 lg:bottom-5 lg:left-auto"
+          className="fixed right-3 bottom-16 left-3 z-30 mx-auto max-w-sm rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4 text-[var(--hp-text)] shadow-2xl lg:left-[16.5rem] lg:right-auto lg:bottom-5 lg:mx-0"
         >
           <div className="flex items-start gap-3">
             <HopPicLogo size="md" variant="badge" />

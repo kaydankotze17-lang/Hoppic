@@ -174,11 +174,25 @@ const KEY_ALIASES: Partial<Record<keyof RuntimeEnv, string[]>> = {
     'GOOGLE_OAUTH_CLIENT_SECRET',
     'OAUTH_GOOGLE_CLIENT_SECRET',
   ],
-  GMAIL_USER: ['GMAIL_USER', 'GMAIL_EMAIL', 'SMTP_USER', 'SMTP_USERNAME'],
+  GMAIL_USER: [
+    'GMAIL_USER',
+    'GMAIL_EMAIL',
+    'GMAIL_ADDRESS',
+    'GOOGLE_EMAIL',
+    'EMAIL_USER',
+    'MAIL_USER',
+    'SMTP_USER',
+    'SMTP_USERNAME',
+  ],
   GMAIL_APP_PASSWORD: [
     'GMAIL_APP_PASSWORD',
     'GMAIL_PASS',
     'GMAIL_PASSWORD',
+    'GOOGLE_APP_PASSWORD',
+    'APP_PASSWORD',
+    'EMAIL_APP_PASSWORD',
+    'MAIL_PASS',
+    'MAIL_PASSWORD',
     'SMTP_PASS',
     'SMTP_PASSWORD',
   ],
@@ -233,6 +247,12 @@ export function getEnvVar(key: keyof RuntimeEnv, explicitEnv?: RuntimeEnv): stri
   return getEnvVarByName(key as string, explicitEnv);
 }
 
+export function isCloudflareWorkersRuntime(): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  return ua === 'Cloudflare-Workers' || 'WebSocketPair' in globalThis;
+}
+
 export function isNodeRuntime(): boolean {
+  if (isCloudflareWorkersRuntime()) return false;
   return typeof process !== 'undefined' && process.release?.name === 'node';
 }

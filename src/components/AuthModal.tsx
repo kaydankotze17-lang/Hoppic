@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, FileText, KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, FileText, KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError, setStoredSessionToken } from '../lib/api';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
 import { CURRENT_POLICY_VERSION, LEGAL_POLICY_DOCUMENTS } from '../shared/platformEngines';
@@ -41,6 +41,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [newPassword, setNewPassword] = useState('');
 
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fallbackOAuthUrl, setFallbackOAuthUrl] = useState<string | null>(null);
   const [authDiagnostics, setAuthDiagnostics] = useState<{
@@ -235,6 +236,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setWarning(null);
     setNotice(null);
     if (!agreedToPolicies) {
       setError(
@@ -262,7 +264,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       });
       setVerifyEmail(res.email);
       if (res.delivered === false) {
-        setError(res.deliveryError || res.message);
+        setWarning(res.deliveryError || res.message);
       } else {
         setNotice(res.message);
       }
@@ -300,6 +302,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   async function handleResendVerification() {
     if (!verifyEmail) return;
     setError(null);
+    setWarning(null);
     setNotice(null);
     setResending(true);
     try {
@@ -309,7 +312,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       });
       setNotice(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+      setWarning(err instanceof Error ? err.message : 'Unable to resend verification email.');
     } finally {
       setResending(false);
     }
@@ -463,6 +466,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={() => {
                 setMode('login');
                 setError(null);
+                setWarning(null);
               }}
               className={`min-h-[38px] rounded-md px-3 text-sm font-medium transition-colors whitespace-nowrap ${
                 mode === 'login'
@@ -477,6 +481,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={() => {
                 setMode('register');
                 setError(null);
+                setWarning(null);
               }}
               className={`min-h-[38px] rounded-md px-3 text-sm font-medium transition-colors whitespace-nowrap ${
                 mode === 'register'
@@ -500,6 +505,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             className="mt-4 rounded-lg border px-3.5 py-2.5 text-sm"
           >
             {error}
+          </div>
+        )}
+        {warning && (
+          <div
+            role="status"
+            className="mt-4 space-y-2 rounded-lg border border-amber-400/45 bg-amber-500/12 px-3.5 py-3 text-xs leading-relaxed text-amber-100"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <div>
+                <p className="font-semibold text-amber-200">Account saved — email code pending</p>
+                <p className="mt-1 text-amber-100/90">{warning}</p>
+              </div>
+            </div>
+            {authDiagnostics?.googleOAuthEnabled && (
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={googleLoading}
+                className="inline-flex min-h-[36px] items-center justify-center gap-2 rounded-md border border-amber-300/40 bg-amber-400/15 px-3 font-semibold text-amber-100 hover:bg-amber-400/25"
+              >
+                Continue with Google Instead
+              </button>
+            )}
           </div>
         )}
         {notice && (

@@ -1,6 +1,6 @@
 /**
  * @file src/components/AccountAgeBadgePill.tsx
- * @description Verified server-computed Account Age Badge with Lucide icon & join date tooltip.
+ * @description Upgraded verified server-computed Account Age Badge with tier icon, subtle shimmer, & join date tooltip.
  */
 
 import React from 'react';
@@ -28,18 +28,21 @@ export const AccountAgeBadgePill: React.FC<AccountAgeBadgePillProps> = ({
   if (!badge) return null;
   const Icon = ICON_MAP[badge.iconKey] || Clock;
   const joinedLabel = badge.joinedAt ? badge.joinedAt.slice(0, 10) : '';
+  const isVeteran = badge.daysOld >= 180;
 
   return (
     <span
       title={`Verified HopPic account age: ${badge.daysOld} days (joined ${joinedLabel})`}
-      className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0"
+      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-transform hover:scale-[1.03] ${
+        isVeteran ? 'hp-badge-shimmer' : ''
+      }`}
       style={{
-        borderColor: `${badge.colorHex}55`,
-        backgroundColor: `${badge.colorHex}18`,
+        borderColor: `${badge.colorHex}66`,
+        backgroundColor: `${badge.colorHex}1C`,
         color: badge.colorHex,
       }}
     >
-      <Icon className="h-3 w-3 shrink-0" />
+      <Icon className="h-3.5 w-3.5 shrink-0" />
       <span>{compact ? badge.shortLabel : badge.label}</span>
     </span>
   );

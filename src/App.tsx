@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Scale,
   Search,
+  Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -66,6 +67,9 @@ const InboxView = lazy(() =>
 );
 const ProfileView = lazy(() =>
   import('./components/ProfileView').then((m) => ({ default: m.ProfileView })),
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
 const UploadStudioView = lazy(() =>
   import('./components/UploadStudioView').then((m) => ({ default: m.UploadStudioView })),
@@ -146,6 +150,7 @@ type PrimaryTab =
   | 'upload'
   | 'inbox'
   | 'profile'
+  | 'settings'
   | 'staff'
   | 'legal'
   | 'standing'
@@ -770,6 +775,7 @@ export default function App() {
   ];
 
   const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+    { id: 'settings', label: 'Settings', icon: Settings },
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
     { id: 'report', label: 'Report & Safety', icon: ShieldAlert },
@@ -1349,20 +1355,10 @@ export default function App() {
                   statuses={statuses}
                   activeTheme={activeTheme}
                   activeTextSize={activeTextSize}
-                  onToggleTheme={toggleThemeQuick}
-                  onTextSizeChange={(size) => void setTextSizeChoice(size)}
                   onResetToSelf={() => setViewingProfileId(null)}
                   onRequireAuth={() => setAuthModalOpen(true)}
-                  onUserUpdated={(user) => {
-                    applyUserUpdate(user);
-                    setPreviewAppearance(null);
-                    void refreshAuth();
-                  }}
+                  onOpenSettings={() => setActiveTab('settings')}
                   onStatusesChanged={() => void refreshStatuses()}
-                  onOpenSafetyCentre={() => {
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
-                  }}
                   onOpenReportModal={(target) => {
                     openReportPage({
                       targetType: target.targetType,
@@ -1370,12 +1366,6 @@ export default function App() {
                       targetLabel: target.targetLabel,
                     });
                   }}
-                  onOpenAdminConsole={() => setActiveTab('staff')}
-                  onOpenGuidelines={() => {
-                    setLegalDocId('guidelines');
-                    setActiveTab('legal');
-                  }}
-                  onOpenAndroidApp={() => setAndroidModalOpen(true)}
                   onSelectVideo={openVideoInFeed}
                   onMessageCreator={(creator) =>
                     void openDirectChat({
@@ -1384,18 +1374,44 @@ export default function App() {
                       displayName: creator.displayName,
                     })
                   }
-                  onOpenAccountStanding={() => setActiveTab('standing')}
+                  onOpenWrapped={() => setActiveTab('wrapped')}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsView
+                  currentUser={currentUser}
+                  activeTheme={activeTheme}
+                  activeTextSize={activeTextSize}
+                  onBackToProfile={() => {
+                    setViewingProfileId(null);
+                    setActiveTab('profile');
+                  }}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onUserUpdated={(user) => {
+                    applyUserUpdate(user);
+                    setPreviewAppearance(null);
+                    void refreshAuth();
+                  }}
+                  onToggleTheme={toggleThemeQuick}
+                  onTextSizeChange={(size) => void setTextSizeChoice(size)}
                   onOpenAppearanceStudio={() => setActiveTab('appearance')}
+                  onOpenAdminConsole={() => setActiveTab('staff')}
+                  onOpenStaffApply={() => setActiveTab('staff-apply')}
+                  onOpenAccountStanding={() => setActiveTab('standing')}
                   onOpenPets={() => setActiveTab('pets')}
                   onOpenReportCentre={() => openReportPage()}
                   onOpenPromote={() => setActiveTab('promote')}
                   onOpenSupportCentre={() => setActiveTab('support')}
-                  onOpenStaffApply={() => setActiveTab('staff-apply')}
+                  onOpenGuidelines={() => {
+                    setLegalDocId('guidelines');
+                    setActiveTab('legal');
+                  }}
                   onOpenLegal={() => {
                     setLegalDocId('terms');
                     setActiveTab('legal');
                   }}
-                  onOpenWrapped={() => setActiveTab('wrapped')}
+                  onOpenAndroidApp={() => setAndroidModalOpen(true)}
                 />
               )}
 
@@ -1538,7 +1554,7 @@ export default function App() {
         })}
       </nav>
 
-      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets'].includes(activeTab)) && (
+      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings'].includes(activeTab)) && (
         <AndroidAppPopup
           modalOpen={androidModalOpen}
           onOpenModal={() => setAndroidModalOpen(true)}
@@ -1546,7 +1562,7 @@ export default function App() {
         />
       )}
 
-      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets'].includes(activeTab) && (
+      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings'].includes(activeTab) && (
         <StaffRecruitmentPopup
           isAlreadyStaff={canSeeStaff}
           onApply={() => {

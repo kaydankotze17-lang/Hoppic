@@ -10,6 +10,7 @@ import {
   getEnvVar,
   getEnvVarAny,
   getEnvVarByName,
+  isCloudflareWorkersRuntime,
   isNodeRuntime,
   type RuntimeEnv,
 } from './runtimeEnv';
@@ -174,6 +175,178 @@ export function getEmailProviderSummary(env?: RuntimeEnv): {
   };
 }
 
+function toBase64Utf8(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function dotStuffSmtpBody(body: string): string {
+  return body.replace(/\r?\n/g, '\r\n').replace(/\r\n\./g, '\r\n..');
+}
+
+export function buildSmtpMimeMessage(params: {
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}): string {
+  const boundary = `hoppic_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const safeSubject = stripHeaderNewlines(params.subject);
+  const safeFrom = stripHeaderNewlines(params.from);
+  const safeTo = stripHeaderNewlines(params.to);
+  const dateHeader = new Date().toUTCString();
+  const lines = [
+    `From: ${safeFrom}`,
+    `To: ${safeTo}`,
+    `Subject: ${safeSubject}`,
+    `Date: ${dateHeader}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    params.text.replace(/\r?\n/g, '\r\n'),
+    '',
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    params.html.replace(/\r?\n/g, '\r\n'),
+    '',
+    `--${boundary}--`,
+    '',
+  ];
+  return dotStuffSmtpBody(lines.join('\r\n'));
+}
+
+async function sendViaCloudflareSmtp(
+  config: EmailProviderResolution,
+  to: string,
+  subject: string,
+  text: string,
+  html: string,
+): Promise<{ ok: boolean; error?: string; blockedOrTimeout?: boolean }> {
+  const rawHost = config.smtpHost || DEFAULT_SMTP_HOST;
+  const host = rawHost.toLowerCase() === 'gmail.com' ? 'smtp.gmail.com' : rawHost;
+  const port = 465;
+
+  let socket: {
+    readable: ReadableStream<Uint8Array>;
+    writable: WritableStream<Uint8Array>;
+    close(): Promise<void>;
+  } | null = null;
+
+  try {
+    const cfSocketsMod = await import(/* @vite-ignore */ 'cloudflare:sockets');
+    socket = cfSocketsMod.connect({ hostname: host, port }, { secureTransport: 'on' });
+    const reader = socket.readable.getReader();
+    const writer = socket.writable.getWriter();
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let buffer = '';
+
+    const readReply = async (): Promise<{ code: number; text: string }> => {
+      const deadline = Date.now() + 9000;
+      while (Date.now() < deadline) {
+        const lines = buffer.split('\r\n');
+        // Complete SMTP reply ends with a line matching "NNN " (space after 3-digit code)
+        for (let i = 0; i < lines.length - 1; i += 1) {
+          const line = lines[i];
+          if (/^\d{3} /.test(line)) {
+            const consumed = lines.slice(0, i + 1).join('\r\n');
+            buffer = lines.slice(i + 1).join('\r\n');
+            return { code: Number.parseInt(line.slice(0, 3), 10), text: consumed };
+          }
+        }
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      throw new Error('SMTP_TIMEOUT');
+    };
+
+    const sendCommand = async (cmd: string, expectedCodes: number[]): Promise<void> => {
+      await writer.write(encoder.encode(`${cmd}\r\n`));
+      const reply = await readReply();
+      if (!expectedCodes.includes(reply.code)) {
+        throw new Error(`SMTP_${reply.code}: ${reply.text.slice(0, 160)}`);
+      }
+    };
+
+    const greeting = await readReply();
+    if (greeting.code !== 220) {
+      throw new Error(`SMTP_${greeting.code}: ${greeting.text.slice(0, 120)}`);
+    }
+
+    const fromEmail = extractEmailOnly(config.fromAddress);
+    await sendCommand('EHLO hoppic.app', [250]);
+    await sendCommand('AUTH LOGIN', [334]);
+    await sendCommand(toBase64Utf8(config.smtpUser || fromEmail), [334]);
+    await sendCommand(toBase64Utf8(config.smtpPass || ''), [235]);
+    await sendCommand(`MAIL FROM:<${fromEmail}>`, [250]);
+    await sendCommand(`RCPT TO:<${stripHeaderNewlines(to)}>`, [250, 251]);
+    await sendCommand('DATA', [354]);
+    const mime = buildSmtpMimeMessage({
+      from: config.fromAddress,
+      to,
+      subject,
+      text,
+      html,
+    });
+    await writer.write(encoder.encode(`${mime}\r\n.\r\n`));
+    const dataReply = await readReply();
+    if (dataReply.code !== 250) {
+      throw new Error(`SMTP_${dataReply.code}: ${dataReply.text.slice(0, 120)}`);
+    }
+    try {
+      await writer.write(encoder.encode('QUIT\r\n'));
+    } catch {
+      // ignore quit error after successful 250
+    }
+    reader.releaseLock();
+    writer.releaseLock();
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err || '');
+    if (/SMTP_535|invalid login|bad credentials|username and password not accepted/i.test(msg)) {
+      return {
+        ok: false,
+        error:
+          'Gmail SMTP login was rejected. Confirm 2-Step Verification is ON and GMAIL_APP_PASSWORD is your 16-character Google App Password (not your regular password).',
+      };
+    }
+    if (/SMTP_TIMEOUT|timeout|timed out|refused|reset|socket/i.test(msg)) {
+      return {
+        ok: false,
+        blockedOrTimeout: true,
+        error:
+          'Direct Gmail SMTP connection timed out on this host. Configure an HTTP email API fallback (like RESEND_API_KEY) or use Continue with Google.',
+      };
+    }
+    return {
+      ok: false,
+      blockedOrTimeout: true,
+      error:
+        'Gmail SMTP could not send from this edge runtime. Double-check GMAIL_USER and GMAIL_APP_PASSWORD, add RESEND_API_KEY as fallback, or use Continue with Google.',
+    };
+  } finally {
+    if (socket) {
+      try {
+        await socket.close();
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+}
+
 async function sendViaGmailSmtp(
   config: EmailProviderResolution,
   to: string,
@@ -181,12 +354,8 @@ async function sendViaGmailSmtp(
   text: string,
   html: string,
 ): Promise<{ ok: boolean; error?: string; blockedOrTimeout?: boolean }> {
-  if (!isNodeRuntime()) {
-    return {
-      ok: false,
-      blockedOrTimeout: true,
-      error: 'Direct SMTP sockets require a Node.js runtime.',
-    };
+  if (isCloudflareWorkersRuntime() || !isNodeRuntime()) {
+    return sendViaCloudflareSmtp(config, to, subject, text, html);
   }
 
   try {
