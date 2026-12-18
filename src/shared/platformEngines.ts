@@ -10,6 +10,8 @@ import type {
   AppearanceSettings,
   DiscoveryTopic,
   EditCategory,
+  LegalPolicyDocumentId,
+  PlatformUpdateAnnouncement,
   PlusPlanId,
   ProfileDecorationId,
   ProfileLayoutStyle,
@@ -29,7 +31,9 @@ import type {
   VideoStorageClass,
 } from './types';
 
-export const POLICY_LAST_UPDATED = '2026-12-14';
+export const POLICY_LAST_UPDATED = '2026-12-18';
+export const CURRENT_POLICY_VERSION = '2026.12.18';
+export const CURRENT_PLATFORM_UPDATE_VERSION = '2026.12.18-1';
 
 export interface PolicyDocumentSection {
   heading: string;
@@ -38,10 +42,11 @@ export interface PolicyDocumentSection {
 }
 
 export interface LegalPolicyDocument {
-  id: 'terms' | 'privacy' | 'guidelines' | 'enforcement';
+  id: LegalPolicyDocumentId;
   title: string;
   subtitle: string;
   lastUpdated: string;
+  version: string;
   sections: PolicyDocumentSection[];
 }
 
@@ -49,33 +54,45 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
   {
     id: 'terms',
     title: 'Terms of Service',
-    subtitle: 'Clear rules for creating, sharing, browsing, and participating on HopPic.',
+    subtitle: 'Binding rules governing your HopPic account, creator uploads, interactive spaces, and platform services.',
     lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
     sections: [
       {
-        heading: '1. Using HopPic Responsibly',
-        summary: 'Eligibility, honest account representation, and platform safety obligations.',
+        heading: '1. Account Eligibility & Policy Acceptance',
+        summary: 'Creating or continuing to use a HopPic account requires explicit agreement to our policies.',
         points: [
-          'You must meet the minimum age required in your region and keep your account credentials confidential.',
-          'Creator uploads and external video indexing entries must respect applicable copyright and attribution standards.',
-          'Automated scraping, spam, vote manipulation, or attempts to bypass moderation controls are prohibited.',
+          'Every new user must explicitly accept HopPic’s Community Guidelines, Terms of Service, and Privacy Policy before account creation completes.',
+          'You must meet the minimum digital consent age in your jurisdiction (at least 13, or higher where local law requires) and accurately maintain your account state.',
+          'You are responsible for safeguarding your login credentials, 2FA authenticator codes, and active browser sessions.',
+          'One person or studio may operate legitimate creator accounts, but creating duplicate accounts to evade bans, rig Challenge votes, or spam Kudos is prohibited.',
         ],
       },
       {
-        heading: '2. Subscriptions, Storage & Creator Promotions',
-        summary: 'HopPic Plus unlocks customization and workflow tools; HopPic Promote handles sponsored placements.',
+        heading: '2. Content Licence & Creator Ownership',
+        summary: 'Creators retain ownership of their original edits while granting HopPic a limited operating licence.',
         points: [
-          'HopPic Plus subscriptions and HopPic Promote campaigns are billed separately and never grant immunity from safety enforcement.',
-          'Paid promotions are always labelled Sponsored and never increase organic search or recommendation rank.',
-          'Core safety reporting, appeals, accessibility settings, and Help & Support access remain permanently free for everyone.',
+          'You keep ownership of original video edits, thumbnails, captions, and sounds you upload to HopPic.',
+          'By publishing publicly on HopPic, you grant HopPic a worldwide, non-exclusive, royalty-free licence to host, transcode, distribute, watermark (when downloads are enabled by you), and showcase your video inside feeds, collections, challenges, and embed previews.',
+          'Deleting or archiving a video ends future public distribution immediately; cached CDN segments expire automatically.',
+          'External-platform clips indexed via authorised URL or embed preserve full attribution back to the source creator and are never claimed as HopPic-owned media.',
         ],
       },
       {
-        heading: '3. Service Availability & Regional Requirements',
-        summary: 'Feature access may vary where local law requires specific restrictions.',
+        heading: '3. Free Engagement, HopPic Plus & Creator Promotions',
+        summary: 'Progression, Yearly Wrapped, Kudos, and Safety stay free forever; paid tiers only fund customization or labelled reach.',
         points: [
-          'Certain categories, age-gated sections, or monetization tools may be restricted by country while keeping the rest of HopPic accessible.',
-          'HopPic may update, suspend, or remove features or content that violate safety standards or legal obligations.',
+          'HopXP, HopStreaks, HopEvolution cosmetics, Daily HopQuests, Creator Kudos, Challenges, and HopPic Yearly Wrapped are 100% free and can never be purchased.',
+          'HopPic Plus unlocks optional storage expansion, extended studio cosmetics, and customization presets without giving moderation immunity or algorithmic favouritism.',
+          'HopPic Promote placements are always clearly labelled Sponsored and are excluded from fair-discovery organic rankings.',
+        ],
+      },
+      {
+        heading: '4. Service Continuity, Modifications & Policy Updates',
+        summary: 'We notify users directly whenever features, safety standards, or legal terms change.',
+        points: [
+          'When material changes occur to our Terms, Privacy Policy, or Community Guidelines, HopPic publishes a versioned announcement banner and changelog entry so you can review and acknowledge updates transparently.',
+          'Feature access may adapt to comply with regional laws, emergency maintenance, or platform security shields without liability for temporary interruptions.',
         ],
       },
     ],
@@ -83,34 +100,53 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
   {
     id: 'privacy',
     title: 'Privacy Policy',
-    subtitle: 'How HopPic handles personal information, preferences, regional checks, and safety records.',
+    subtitle: 'Complete transparency on what HopPic collects, how discovery & Yearly Wrapped metrics work, and your privacy rights.',
     lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
     sections: [
       {
-        heading: '1. Data We Collect & Why',
-        summary: 'We collect only the information needed to operate accounts, preferences, and safety workflows.',
+        heading: '1. Account, Profile & Security Information',
+        summary: 'Only the data needed to run your profile, verify identity safely, and block unauthorized access.',
         points: [
-          'Account basics: username, display name, email for authentication, theme/transparency preferences, and optional creator profile details.',
-          'Discovery signals: watch duration, likes, saves, skips, and topic selections used strictly inside your account to personalize your feed (resettable at any time).',
-          'Creator analytics provide aggregate metrics only; creators never receive viewer names, emails, or personal identities.',
+          'Account identity: email address, username, display name, hashed password or verified Google OAuth subject identifier, policy consent version/timestamp, and optional TOTP two-factor security secrets.',
+          'Customization & settings: theme selection, font, accessibility/reduced-motion toggle, data-saver preference, notification toggles, and blocked/muted user lists.',
+          'Direct messages & HopTogether drafts: delivered exclusively to thread participants and collaborators; never sold or used for external ad-broker profiling.',
         ],
       },
       {
-        heading: '2. Country Detection & IP Handling',
-        summary: 'Regional compliance uses coarse country resolution without storing raw IP addresses.',
+        heading: '2. Discovery Signals & Yearly Wrapped Analytics',
+        summary: 'Watch history, topic affinities, and Yearly Wrapped cards are computed strictly from first-party interactions.',
         points: [
-          'HopPic reads edge country headers or coarse lookup signals strictly in memory to determine country-level feature eligibility.',
-          'Raw IP addresses are not retained for regional compliance tracking, and GPS location permission is never required.',
-          'If your region is detected incorrectly, you can submit a region correction directly in Settings or Support.',
+          'Interactions you initiate—video views, watch duration, likes, saves, reposts, live reactions, Creator Kudos, comments, quest claims, and challenge entries—update your feed personalization and annual HopPic Yearly Wrapped summary.',
+          'Creators only receive aggregate view, like, Kudos, and completion counts; creators never see individual viewer names, emails, or personal identities for passive video watches.',
+          'You may reset your recommendation weights at any time inside Feed Options ("Reset recommendations") or export a complete JSON copy of your account data from Settings.',
         ],
       },
       {
-        heading: '3. Retention, Deletion & Young Contributor Safeguards',
-        summary: 'Minimized retention, export/deletion controls, and 16–17 staff applicant safeguards.',
+        heading: '3. Coarse Regional Compliance & IP Privacy',
+        summary: 'Location-gated safety rules operate in memory without persistent raw IP surveillance.',
         points: [
-          'Staff applications never request passwords, home addresses, phone numbers, government IDs, or exact birthdates.',
-          'Applicants aged 16–17 require parent or guardian awareness confirmation and additional safeguarding oversight.',
-          'Age verification submissions are reviewed strictly by authorized human staff without automated AI selling or external sharing, and can be purged after review.',
+          'HopPic inspects coarse country headers or edge lookup signals strictly in memory to honour local content or feature restrictions.',
+          'Raw IP addresses are used transiently for rate-limiting against spam/brute-force attacks and are never exposed publicly or sold to data brokers.',
+          'GPS location permission is never requested; if your country was misclassified due to VPN or ISP routing, submit a correction in Account Settings.',
+        ],
+      },
+      {
+        heading: '4. Your Regional Privacy Rights (GDPR / UK GDPR / CCPA & Global)',
+        summary: 'Full access, portability, rectification, objection, and deletion rights regardless of where you live.',
+        points: [
+          'Right of Access & Portability: Download a machine-readable JSON archive of your profile, uploads, saved clips, messages, and Yearly Wrapped metrics anytime in Profile Settings.',
+          'Right to Rectification & Objection: Update profile details, mute/block accounts, toggle notification channels, or clear recommendation signals immediately.',
+          'Right to Erasure: Schedule permanent account deletion inside Settings; accounts enter a reversible grace window before irreversible media and record purge.',
+          'Zero Third-Party Ad Brokers: HopPic does not sell personal data or run cross-site behavioural ad trackers.',
+        ],
+      },
+      {
+        heading: '5. Sensitive Verification & Minor Privacy Safeguards',
+        summary: 'Human-only age review and strict minimization for 16–17 staff applicants.',
+        points: [
+          'Age verification selfies and ID documents are reviewed solely by authorized human Trust & Safety reviewers (never third-party AI training) and purged after decision confirmation.',
+          'Staff applications explicitly forbid passwords, phone numbers, home addresses, and exact birthdates; applicants aged 16–17 require guardian awareness confirmation.',
         ],
       },
     ],
@@ -118,25 +154,43 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
   {
     id: 'guidelines',
     title: 'Community Guidelines',
-    subtitle: 'Standards that keep HopPic welcoming, creative, safe, and respectful for everyone.',
+    subtitle: 'Clear behavioral and creative rules mandatory for every member on HopPic.',
     lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
     sections: [
       {
-        heading: '1. Zero Tolerance for Exploitation & Serious Harm',
-        summary: 'Safety of minors and prevention of real-world harm come first across videos, comments, and search.',
+        heading: '1. Zero Tolerance for Exploitation, Violence & Severe Harm',
+        summary: 'Protecting people—especially young creators—overrides all other interests.',
         points: [
-          'Child sexual abuse material, grooming, sexualization of minors, or any exploitation is strictly prohibited and blocked proactively.',
-          'Do not post instructions for self-harm, severe physical violence, dangerous illegal acts, or hazardous challenges.',
-          'Never share someone’s private personal information (doxxing), home address, phone number, or private identity documents.',
+          'Child sexual abuse material, grooming, sexualization of minors, or predatory contact is permanently banned and proactively blocked across feeds, comments, live rooms, and search.',
+          'Content depicting, glorifying, or instructing suicide, self-harm, severe physical violence, or dangerous stunts is removed immediately with support resources surfaced where appropriate.',
+          'Non-consensual intimate imagery, blackmail, extortion, or sharing private personal info (doxxing addresses, phone numbers, IDs) results in immediate suspension.',
         ],
       },
       {
-        heading: '2. Respectful Interaction & Authentic Creators',
-        summary: 'Protect communities against targeted harassment, impersonation, and deceptive spam.',
+        heading: '2. Respectful Communities, Comments & Live Spaces',
+        summary: 'Constructive feedback builds great editors; targeted abuse breaks communities.',
         points: [
-          'Harassment, stalking, coordinated brigading, or hateful dehumanization is not permitted in videos, bios, comments, or messages.',
-          'Give accurate attribution when referencing external clips and label sponsored promotions transparently.',
-          'Do not use bots or artificial loops to inflate impressions, likes, follows, or ad metrics.',
+          'Harassment, slurs, hateful dehumanization, dogpiling, or coordinated raids against creators, staff, or community groups are forbidden.',
+          'Respect creator boundaries: if someone disables comments, blocks you, or declines a collaboration invite, do not bypass those boundaries with alternate accounts.',
+          'In Community Rooms, Events, and HopPic LIVE, follow room-specific rules and respect host/moderator instructions.',
+        ],
+      },
+      {
+        heading: '3. Authentic Edits, Synthetic Media & Honest Attribution',
+        summary: 'Credit original creators cleanly and avoid deceptive or manipulated media.',
+        points: [
+          'Do not falsely claim someone else’s unedited work or watermark-stripped reupload as your own original edit.',
+          'Clearly disclose photorealistic AI-generated or synthetic voice/face edits when portraying real people or current events to prevent misinformation.',
+          'Include accurate attribution when remixing, replying with video, or embedding permitted third-party clips.',
+        ],
+      },
+      {
+        heading: '4. Fair Progression & Anti-Manipulation',
+        summary: 'Keep HopXP, Streaking, Kudos, Challenges, and Leaderboards genuine.',
+        points: [
+          'Automated click-bots, scripted loops, self-bot tokens, sockpuppet voting rings, and artificial comment spam trigger automated strikes and XP/leaderboard forfeiture.',
+          'Promotional links, giveaways, and sponsored shoutouts must be truthful, lawful, and never impersonate official HopPic staff or Trust & Safety notices.',
         ],
       },
     ],
@@ -144,30 +198,170 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
   {
     id: 'enforcement',
     title: 'Platform Enforcement Policy',
-    subtitle: 'How reporting, proportionate moderation, evidence logging, and fair appeals work on HopPic.',
+    subtitle: 'How Trust & Safety investigates reports, issues proportionate actions, and guarantees independent appeals.',
     lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
     sections: [
       {
-        heading: '1. Proportionate & Documented Decisions',
-        summary: 'Enforcement scales with severity and history, backed by documented internal records.',
+        heading: '1. Graduated & Context-Aware Moderation',
+        summary: 'Every decision weighs severity, context, intent, and prior account standing.',
         points: [
-          'Depending on severity and pattern, actions range from formal warnings and content removal to temporary limits, suspensions, or account termination.',
-          'Authorized reviewers record the applicable policy section, evidence summary, and internal case note for every decision.',
-          'Severe safety violations may bypass warning steps to protect users immediately.',
+          'Actions range from educational advisories and visibility limits to content removal, temporary feature restrictions, or permanent suspension.',
+          'Severe threats (minor safety, credible violence, fraud, or repeated evasion) incur immediate account suspension without prior warning.',
+          'Staff reviewers must record the specific policy section, supporting evidence summary, and timestamp before applying restrictions.',
         ],
       },
       {
-        heading: '2. Account Standing & Independent Appeals',
-        summary: 'Every account can inspect its standing and appeal decisions to a different reviewer.',
+        heading: '2. Independent Appeals & Audit Transparency',
+        summary: 'Check every decision on your Account Standing page and request an unbiased review.',
         points: [
-          'Your Account Standing page lists active warnings, current restrictions, past enforcement decisions, and open or completed appeals.',
-          'Submitting an appeal routes your explanation for independent review; reviewers cannot finalize appeals on their own initial enforcement actions when another qualified reviewer is available.',
-          'All staff actions, status changes, and permission grants are recorded in HopPic audit logs.',
+          'Your Account Standing view lists active warnings, restriction expiration timestamps, past case summaries, and live appeal statuses.',
+          'Appeals are automatically routed to an independent moderator who did not issue the original action whenever available.',
+          'Every staff role grant, team update, viral spotlight push, and moderation reversal is permanently logged in the platform audit ledger.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'copyright',
+    title: 'Copyright, Licensing & DMCA',
+    subtitle: 'How HopPic handles original edits, audio tracks, remix attribution, and takedown requests.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Rights Classifications on Uploads',
+        summary: 'Upload Studio records whether a clip is Original, Creator-Licensed, or an Authorised Embed.',
+        points: [
+          'Original Creator uploads affirm that you edited/created the visual sequence and hold rights or transformative permission for included media.',
+          'Creator-Licensed uploads credit permitted collaborators or licensed stems cleanly in source attribution.',
+          'Authorised Embed entries link directly to the upstream player and never store pirated copies on HopPic storage servers.',
+        ],
+      },
+      {
+        heading: '2. Takedown Requests & Fair-Use Counter-Notices',
+        summary: 'Rightsholders can report infringement cleanly, and creators can contest mistaken claims.',
+        points: [
+          'Any video’s three-dot menu lets copyright owners file a timestamped report specifying the protected work and claim basis.',
+          'Confirmed infringing uploads are removed or muted promptly, with notice recorded in the uploader’s Account Standing.',
+          'If a transformative edit or licensed remix was removed in error, creators may submit a documented appeal with proof of licence or fair-dealing rationale.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'retention',
+    title: 'Cookies, Storage & Retention',
+    subtitle: 'Clear breakdown of browser storage, session cookies, and data deletion timelines.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Essential Session Cookies & Local Preferences',
+        summary: 'HopPic avoids invasive tracking cookies and uses storage strictly for app state and UX.',
+        points: [
+          'HTTP-only signed session cookies (`hoppic_sid`) keep your account signed in securely with SameSite and CSRF origin verification.',
+          'Local browser storage saves guest theme, font-size, muted-volume choice, dismissed announcement versions, and temporary hidden clip filters on your device.',
+          'No third-party advertising pixel or cross-domain retargeting cookie is loaded inside HopPic.',
+        ],
+      },
+      {
+        heading: '2. Retention Schedules & Account Erasure',
+        summary: 'Temporary artifacts expire on fixed schedules rather than living indefinitely.',
+        points: [
+          'HopMoments expire automatically after 24 hours; live stream chat transcripts stay tied strictly to active/archived stream records.',
+          'One-time verification and password-reset codes expire after 15 minutes and are stored solely as irreversible cryptographic hashes.',
+          'Deleted videos and scheduled account deletions trigger automated storage cleanup jobs so orphaned media files are verified removed.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'youth_safety',
+    title: 'Youth Safety & Age-Gate Policy',
+    subtitle: 'Dedicated protections for teen creators and age-restricted community boundaries.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Default Standard Safety Tier',
+        summary: 'New accounts begin in standard safety mode until optional verified adult checks.',
+        points: [
+          '18+ marked communities, adult-sensitive search categories, and age-gated rooms remain hidden from standard teen-tier accounts.',
+          'Direct messages from strangers can be restricted or auto-routed to Message Requests, with instant block and report controls.',
+        ],
+      },
+      {
+        heading: '2. Human-Only Verification & Safeguarding',
+        summary: 'Strict human review and rapid escalation protect vulnerable members.',
+        points: [
+          'Optional adult verification uses trained Trust & Safety reviewers rather than third-party automated identity resale.',
+          'Minor safety reports bypass low-priority queues and escalate directly to Lead/Moderator safety responders.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'changelog',
+    title: 'Policy & Platform Changelog',
+    subtitle: 'Chronological record of major HopPic feature launches, legal expansions, and rule revisions.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: 'Version 2026.12.18 — Yearly Wrapped, Expanded Legal Suite & Consent Gate',
+        summary: 'Major expansion of community protections, copyright/retention transparency, and annual recaps.',
+        points: [
+          'Added mandatory explicit acceptance of Community Guidelines, Terms of Service, and Privacy Policy during account registration.',
+          'Expanded Privacy Policy (GDPR/CCPA rights, Yearly Wrapped analytics disclosure) and Community Guidelines (synthetic media disclosure, anti-brigading, fair-play rules).',
+          'Published dedicated Copyright & DMCA, Cookies & Data Retention, and Youth Safety & Age-Gate policy documents.',
+          'Introduced live Platform & Policy Update notifications so users are notified whenever policies or features update.',
+        ],
+      },
+      {
+        heading: 'Version 2026.12.14 — Initial Fair Discovery & Engagement Baseline',
+        summary: 'Foundational Terms, Privacy, Community Guidelines, and Enforcement standards.',
+        points: [
+          'Established zero-paywall engagement rules, coarse regional compliance without raw IP retention, and independent moderation appeal routing.',
         ],
       },
     ],
   },
 ];
+
+export const DEFAULT_PLATFORM_UPDATES: PlatformUpdateAnnouncement[] = [
+  {
+    id: 'upd_2026_12_18_wrapped_legal',
+    version: CURRENT_PLATFORM_UPDATE_VERSION,
+    title: 'HopPic Yearly Wrapped, Daily Quests, Creator Kudos & Updated Legal Policies',
+    summary:
+      'Discover your 2026 HopPic Yearly Wrapped story, complete free Daily HopQuests, award Creator Kudos, climb Community Leaderboards, and review our expanded Privacy Policy & Community Guidelines.',
+    category: 'policy',
+    highlights: [
+      'New HopPic Yearly Wrapped: real annual stats for watches, top topics, favorite sounds, longest streak, Kudos, and your 2026 Creator Archetype.',
+      'New Engagement Suite: 100% free Daily & Weekly HopQuests, 5 Creator Kudos badges, Double-Tap Heart bursts, and Community Leaderboards.',
+      'Updated Privacy Policy & Community Guidelines: added full data-portability/deletion rights, Copyright & DMCA policy, Cookie & Retention breakdown, Youth Safety rules, and signup consent.',
+    ],
+    policyChanged: true,
+    affectedDocIds: ['privacy', 'guidelines', 'copyright', 'retention', 'youth_safety', 'changelog'],
+    publishedAt: '2026-12-18T00:00:00.000Z',
+    publishedByUsername: 'hoppic_staff',
+  },
+];
+
+export function getPendingPlatformUpdates(
+  updates: PlatformUpdateAnnouncement[],
+  lastAcknowledgedVersion?: string | null,
+  dismissedIds: string[] = [],
+): PlatformUpdateAnnouncement[] {
+  const dismissedSet = new Set(dismissedIds);
+  const ack = (lastAcknowledgedVersion || '').trim();
+  return updates.filter((u) => {
+    if (dismissedSet.has(u.id)) return false;
+    if (ack && u.version === ack) return false;
+    return true;
+  });
+}
 
 export interface SupportCategoryItem {
   id: string;

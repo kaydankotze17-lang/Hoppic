@@ -52,6 +52,9 @@ import {
 } from '../shared/videoRules';
 import {
   COUNTRY_NAMES_MAP,
+  CURRENT_PLATFORM_UPDATE_VERSION,
+  CURRENT_POLICY_VERSION,
+  DEFAULT_PLATFORM_UPDATES,
   EDIT_CATEGORIES,
   HOPPIC_PLUS_COMPARISON,
   PLUS_PLAN_PRICING,
@@ -69,6 +72,7 @@ import {
   evaluateRegionRestrictions,
   evaluateSearchQuerySafety,
   extractDiscoveryTopics,
+  getPendingPlatformUpdates,
   getSupportResourcesForCountry,
   rankPersonalizedFeed,
   resolveVideoStorageClass,
@@ -85,22 +89,40 @@ import type {
   AppInstallerEntry,
   BadgeCategory,
   CleanupJobRecord,
+  CollaborationInviteRecord,
+  ContentReactionType,
   CreatorAnalyticsSummary,
+  CreatorKudosType,
+  CreatorPromptQuestion,
   DeletionJobRecord,
+  DirectMessageRecord,
+  DirectThreadRecord,
   DiscoveryTopic,
   EditCategory,
   EnforcementActionType,
   EnforcementDecisionRecord,
   ExternalScrapeStatus,
+  GifItem,
+  HopChallengeEntry,
+  HopChallengeRecord,
+  HopCollectionRecord,
+  HopMomentRecord,
   IndexerRunRecord,
+  InteractivePollRecord,
+  LegalPolicyDocumentId,
+  LiveCommentRecord,
+  LiveStreamRecord,
   MediaAssetRecord,
+  MutualFriendRecord,
   PlatformAnalyticsPayload,
   PlatformBadgeRecord,
   PlatformRole,
+  PlatformUpdateAnnouncement,
   PlusPlanId,
   PromotionCampaignRecord,
   PromotionStatus,
   PromotionTransactionRecord,
+  ReactionTargetType,
   RegionCorrectionReport,
   RegionFeatureKey,
   RegionPolicyRecord,
@@ -109,6 +131,7 @@ import type {
   RightsBasis,
   SearchRestrictionReport,
   SearchSafetyCategory,
+  SharedDraftProject,
   SoundSummary,
   StaffApplicationRecord,
   StaffApplicationStatus,
@@ -128,7 +151,17 @@ import type {
   VideoRecord,
   VideoStorageClass,
 } from '../shared/types';
+import {
+  createDefaultNotificationPreferences,
+  validateTimeZone,
+} from '../shared/engagement';
 import { EXTERNAL_SOURCE_ACCOUNT } from '../shared/feedScrollRules';
+import { isConstructiveCommentBody } from '../shared/hopxp';
+import {
+  computeMutualFriendIds,
+  findDirectThreadBetween,
+  isUserRecentlyOnline,
+} from '../shared/messaging';
 import {
   checkRateLimit,
   extractBearerToken,
@@ -209,6 +242,55 @@ import {
   type StoredDatabase,
   type StoredUser,
 } from './storeCore';
+import {
+  awardHopXp,
+  buildHopXpProfileSummary,
+  syncUserAchievements,
+} from './hopxpService';
+import {
+  applyStreakFreezeForYesterday,
+  buildChallengeDetail,
+  buildCommunityLeaderboards,
+  buildHopRadarDiscovery,
+  buildHopStreakSummary,
+  buildKudosSummaryForVideo,
+  buildRoomEventPayload,
+  buildTrendingNowFeed,
+  buildUserQuestsSummary,
+  buildYearlyWrappedForUser,
+  claimUserQuestReward,
+  computeChallengeStatus,
+  enrichVideoForViewer,
+  equipEvolutionCosmetic,
+  evaluateAndSyncHopEvolution,
+  isBlockedBetween,
+  listChallengesForViewer,
+  listVisibleMoments,
+  notifyEventReminder,
+  postCommunityRoomMessage,
+  purgeExpiredMoments,
+  pushActivityEntry,
+  recordDailyStreakActivity,
+  recordQuestCounter,
+  recordStaffChallengeAudit,
+  recordWrappedWatchEvent,
+  resolveCollectionForViewer,
+  setContentReaction,
+  toggleCreatorKudos,
+  voteInteractivePoll,
+} from './engagementService';
+import {
+  clearLiveRoom,
+  encodeSseEvent,
+  publishRealtimeToUsers,
+  pushLiveSignal,
+  readLiveSignalsForRecipient,
+  removeLiveViewer,
+  setLiveLatestFrame,
+  subscribeUserRealtime,
+  touchLiveViewer,
+  unsubscribeUserRealtime,
+} from './realtimeHub';
 
 function resolveServerPublicAppUrl(
   requestOrigin: string,
@@ -599,10 +681,11 @@ function maybeBootstrapFounder(db: StoredDatabase, user: StoredUser, env: Runtim
 
 function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser): VideoRecord {
   const creator = db.users.find((u) => u.id === video.creatorId);
-  return {
+  const base: VideoRecord = {
     ...video,
     creatorDisplayName: creator?.displayName || video.creatorDisplayName || video.creatorUsername,
     creatorUsername: creator?.username || video.creatorUsername,
+    creatorAvatarUrl: creator ? creator.avatarUrl || '' : video.creatorAvatarUrl || '',
     downloadsCount: typeof video.downloadsCount === 'number' ? video.downloadsCount : 0,
     watermarkIncludeCreator: video.watermarkIncludeCreator !== false,
     externalSourceUrl: video.externalSourceUrl || null,
@@ -623,6 +706,7 @@ function enrichVideo(db: StoredDatabase, video: VideoRecord, viewer?: StoredUser
       ? db.follows.some((f) => f.followerId === viewer.id && f.followingId === video.creatorId)
       : false,
   };
+  return enrichVideoForViewer(db, base, viewer?.id || null);
 }
 
 async function executeCleanupJob(
@@ -949,7 +1033,7 @@ register('GET', '/auth/callback', async (ctx) => {
         bannerUrl: '',
         bannerText: '',
         bio: '',
-        profileTheme: 'charcoal',
+        profileTheme: 'sapphire',
         profileFont: 'system',
         profileTextSize: 'default',
         twoFactorEnabled: false,
@@ -971,6 +1055,10 @@ register('GET', '/auth/callback', async (ctx) => {
         restrictionReason: null,
         restrictionExpiresAt: null,
         selfbotStrikes: 0,
+        agreedPolicyVersion: null,
+        policyAgreedAt: null,
+        lastAcknowledgedUpdateVersion: null,
+        dismissedUpdateIds: [],
         createdAt: new Date().toISOString(),
       };
       db.users.push(user);
@@ -1319,8 +1407,10 @@ register('GET', '/api/auth/me', (ctx) => {
 register('POST', '/api/auth/heartbeat', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
+  const now = new Date().toISOString();
+  ctx.currentUser!.lastSeenAt = now;
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ ok: true, lastSeenAt: new Date().toISOString() });
+  return jsonResponse({ ok: true, lastSeenAt: now });
 });
 
 register('POST', '/api/auth/register', async (ctx) => {
@@ -1337,9 +1427,19 @@ register('POST', '/api/auth/register', async (ctx) => {
   const username = String(body['username'] || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
   const displayName = String(body['displayName'] || '').trim();
   const password = String(body['password'] || '');
+  const agreedToPolicies = body['agreedToPolicies'] === true;
   // New accounts start in Teen Safety tier until human-verified 18+ via Selfie + ID
   const ageCategory: AgeCategory = 'teen';
 
+  if (!agreedToPolicies) {
+    return jsonResponse(
+      {
+        error:
+          "You must read and agree to HopPic's Community Guidelines, Terms of Service, and Privacy Policy before creating an account.",
+      },
+      400,
+    );
+  }
   if (!email || !email.includes('@')) {
     return jsonResponse({ error: 'Valid email address is required.' }, 400);
   }
@@ -1366,6 +1466,7 @@ register('POST', '/api/auth/register', async (ctx) => {
 
   const rawCode = String(crypto.randomInt(100000, 999999));
   const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
+  const agreedAtIso = new Date().toISOString();
 
   let targetUser: StoredUser;
   if (existingByEmail && !existingByEmail.isVerifiedEmail) {
@@ -1376,6 +1477,9 @@ register('POST', '/api/auth/register', async (ctx) => {
     existingByEmail.emailVerificationCodeHash = sha256Hex(rawCode);
     existingByEmail.emailVerificationExpiresAt = expiresAt;
     existingByEmail.emailVerificationAttempts = 0;
+    existingByEmail.agreedPolicyVersion = CURRENT_POLICY_VERSION;
+    existingByEmail.policyAgreedAt = agreedAtIso;
+    existingByEmail.lastAcknowledgedUpdateVersion = CURRENT_PLATFORM_UPDATE_VERSION;
     targetUser = existingByEmail;
     addAuditLog(
       db,
@@ -1413,7 +1517,7 @@ register('POST', '/api/auth/register', async (ctx) => {
       bannerUrl: '',
       bannerText: '',
       bio: '',
-      profileTheme: 'charcoal',
+      profileTheme: 'sapphire',
       profileFont: 'system',
       profileTextSize: 'default',
       twoFactorEnabled: false,
@@ -1435,10 +1539,22 @@ register('POST', '/api/auth/register', async (ctx) => {
       restrictionReason: null,
       restrictionExpiresAt: null,
       selfbotStrikes: 0,
-      createdAt: new Date().toISOString(),
+      agreedPolicyVersion: CURRENT_POLICY_VERSION,
+      policyAgreedAt: agreedAtIso,
+      lastAcknowledgedUpdateVersion: CURRENT_PLATFORM_UPDATE_VERSION,
+      dismissedUpdateIds: [],
+      createdAt: agreedAtIso,
     };
     db.users.push(targetUser);
-    addAuditLog(db, targetUser.id, targetUser.username, 'ACCOUNT_REGISTERED', 'user', targetUser.id, 'New account awaiting email verification.');
+    addAuditLog(
+      db,
+      targetUser.id,
+      targetUser.username,
+      'ACCOUNT_REGISTERED',
+      'user',
+      targetUser.id,
+      `New account agreed to Policy v${CURRENT_POLICY_VERSION} and awaits email verification.`,
+    );
   }
 
   await ctx.adapter.saveDb(db);
@@ -2039,8 +2155,24 @@ register('PATCH', '/api/profile', async (ctx) => {
   const user = ctx.currentUser!;
   const body = await ctx.bodyJson();
 
+  if (
+    body['xp'] !== undefined ||
+    body['xpTotal'] !== undefined ||
+    body['xpLevel'] !== undefined ||
+    body['level'] !== undefined ||
+    body['achievements'] !== undefined
+  ) {
+    return jsonResponse(
+      { error: 'HopXP balance, level, and achievements are server-authoritative and cannot be modified directly.' },
+      403,
+    );
+  }
+
+  let catalogDirty = false;
   if (typeof body['displayName'] === 'string' && body['displayName'].trim().length >= 1 && body['displayName'].trim().length <= 50) {
-    user.displayName = body['displayName'].trim();
+    const nextDisplay = body['displayName'].trim();
+    if (nextDisplay !== user.displayName) catalogDirty = true;
+    user.displayName = nextDisplay;
   }
   if (typeof body['bio'] === 'string' && body['bio'].length <= 300) {
     user.bio = body['bio'].trim();
@@ -2048,7 +2180,7 @@ register('PATCH', '/api/profile', async (ctx) => {
   if (typeof body['bannerText'] === 'string' && body['bannerText'].length <= 60) {
     user.bannerText = body['bannerText'].trim();
   }
-  if (['charcoal', 'white', 'forest'].includes(String(body['profileTheme']))) {
+  if (['sapphire', 'charcoal', 'white', 'forest'].includes(String(body['profileTheme']))) {
     user.profileTheme = body['profileTheme'] as StoredUser['profileTheme'];
   }
   if (['system', 'dm_sans'].includes(String(body['profileFont']))) {
@@ -2063,6 +2195,19 @@ register('PATCH', '/api/profile', async (ctx) => {
   if (typeof body['readReceiptsEnabled'] === 'boolean') user.readReceiptsEnabled = body['readReceiptsEnabled'];
   if (typeof body['typingIndicatorsEnabled'] === 'boolean') user.typingIndicatorsEnabled = body['typingIndicatorsEnabled'];
   if (typeof body['autoArchiveEnabled'] === 'boolean') user.autoArchiveEnabled = body['autoArchiveEnabled'];
+
+  if (user.displayName.trim().length >= 2 && (user.bio.trim().length >= 8 || Boolean(user.avatarUrl))) {
+    awardHopXp(ctx.db, {
+      userId: user.id,
+      ruleKey: 'profile_setup',
+      reason: 'Completed HopPic profile setup',
+      referenceId: user.id,
+      dedupeKey: `profile_setup:${user.id}`,
+    });
+  } else {
+    syncUserAchievements(ctx.db, user.id);
+  }
+  if (catalogDirty) invalidateCatalogCache();
 
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ user: toPrivateAccount(ctx.db, user) });
@@ -2158,6 +2303,7 @@ register('POST', '/api/profile/assets', async (ctx) => {
     }
   }
 
+  invalidateCatalogCache();
   await ctx.adapter.saveDb(db);
   return jsonResponse({ user: toPrivateAccount(db, user), cleanupJobs: cleanupResults });
 });
@@ -2230,6 +2376,16 @@ register('POST', '/api/profile/assets/upload', async (ctx) => {
   if (oldUrl && oldUrl !== stored.url) {
     await queueAssetReplacementCleanup(db, user.id, oldUrl, slot, 'asset_replaced', ctx.adapter);
   }
+  if (slot === 'avatar' && user.displayName.trim().length >= 2) {
+    awardHopXp(db, {
+      userId: user.id,
+      ruleKey: 'profile_setup',
+      reason: 'Uploaded profile picture',
+      referenceId: user.id,
+      dedupeKey: `profile_setup:${user.id}`,
+    });
+  }
+  invalidateCatalogCache();
   addAuditLog(db, user.id, user.username, 'PROFILE_ASSET_UPLOADED', 'user', user.id, `Updated ${slot}${animated ? ' (Animated)' : ''}.`);
   await ctx.adapter.saveDb(db);
   return jsonResponse({ url: stored.url, slot, animated, user: toPrivateAccount(db, user) }, 201);
@@ -2252,6 +2408,13 @@ register('POST', '/api/users/:id/follow', async (ctx) => {
   if (targetId === ctx.currentUser!.id) {
     return jsonResponse({ error: 'Cannot follow your own account.' }, 400);
   }
+  const target = ctx.db.users.find((u) => u.id === targetId && !isUserHiddenPublicly(u));
+  if (!target) {
+    return jsonResponse({ error: 'Account not found or unavailable.' }, 404);
+  }
+  if (ctx.currentUser!.blockedUserIds.includes(targetId) || target.blockedUserIds.includes(ctx.currentUser!.id)) {
+    return jsonResponse({ error: 'Cannot follow due to account block settings.' }, 403);
+  }
   const existingIdx = ctx.db.follows.findIndex(
     (f) => f.followerId === ctx.currentUser!.id && f.followingId === targetId,
   );
@@ -2261,9 +2424,78 @@ register('POST', '/api/users/:id/follow', async (ctx) => {
   } else {
     ctx.db.follows.push({ followerId: ctx.currentUser!.id, followingId: targetId });
     following = true;
+    const isNowMutual = ctx.db.follows.some(
+      (f) => f.followerId === targetId && f.followingId === ctx.currentUser!.id,
+    );
+    if (isNowMutual) {
+      const pairKey = [ctx.currentUser!.id, targetId].sort().join(':');
+      awardHopXp(ctx.db, {
+        userId: ctx.currentUser!.id,
+        ruleKey: 'collaboration_action',
+        reason: `Became mutual friends with @${target.username}`,
+        referenceId: target.id,
+        dedupeKey: `mutual:${pairKey}:${ctx.currentUser!.id}`,
+      });
+      awardHopXp(ctx.db, {
+        userId: target.id,
+        ruleKey: 'collaboration_action',
+        reason: `Became mutual friends with @${ctx.currentUser!.username}`,
+        referenceId: ctx.currentUser!.id,
+        dedupeKey: `mutual:${pairKey}:${target.id}`,
+      });
+    }
   }
+  syncUserAchievements(ctx.db, ctx.currentUser!.id);
+  syncUserAchievements(ctx.db, targetId);
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ following });
+});
+
+register('GET', '/api/friends/mutual', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const me = ctx.currentUser!;
+  const q = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+  const limit = Math.min(60, Math.max(1, Number(ctx.url.searchParams.get('limit')) || 24));
+  const offset = Math.max(0, Number(ctx.url.searchParams.get('offset')) || 0);
+
+  const mutualIds = computeMutualFriendIds(db.follows, me.id);
+  const matchedFriends: MutualFriendRecord[] = mutualIds
+    .map((id) => db.users.find((u) => u.id === id))
+    .filter((u): u is StoredUser => {
+      if (!u || isUserHiddenPublicly(u)) return false;
+      if (me.blockedUserIds.includes(u.id) || u.blockedUserIds.includes(me.id)) return false;
+      if (q) {
+        return (
+          u.displayName.toLowerCase().includes(q) ||
+          u.username.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      avatarUrl: u.avatarUrl || '',
+      isOnline: isUserRecentlyOnline(u.lastSeenAt),
+      lastSeenAt: u.lastSeenAt || null,
+      level: typeof u.xpLevel === 'number' ? u.xpLevel : 1,
+      bio: u.bio || '',
+      badges: u.badges || [],
+    }))
+    .sort((a, b) => {
+      if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+      return a.displayName.localeCompare(b.displayName);
+    });
+
+  const paged = matchedFriends.slice(offset, offset + limit);
+  return jsonResponse({
+    friends: paged,
+    totalCount: matchedFriends.length,
+    hasMore: offset + paged.length < matchedFriends.length,
+  });
 });
 
 register('POST', '/api/users/:id/block', async (ctx) => {
@@ -3326,6 +3558,24 @@ register('GET', '/api/discover', async (ctx) => {
     ? allHashtags.filter((h) => h.tag.includes(qLower.replace(/^#/, '')))
     : allHashtags.slice(0, 16);
 
+  const radarSeedRaw = Number(ctx.url.searchParams.get('radarSeed') || '0');
+  const radarSeed = Number.isFinite(radarSeedRaw) && radarSeedRaw >= 0 ? Math.floor(radarSeedRaw) : 0;
+  const trendingCategory = (ctx.url.searchParams.get('trendingCategory') || 'All').trim();
+  const trendingNow = buildTrendingNowFeed(db, viewer || null, {
+    category: trendingCategory,
+    page: 1,
+    limit: 12,
+  });
+  const hopRadar = buildHopRadarDiscovery(db, viewer || null, {
+    seedOffset: radarSeed,
+    limit: 6,
+  });
+  const publicCollections = (db.collections || [])
+    .filter((c) => c.visibility === 'public')
+    .map((c) => resolveCollectionForViewer(db, c, viewer || null))
+    .filter((c): c is HopCollectionRecord => Boolean(c))
+    .slice(0, 12);
+
   const payload = {
     query,
     mode: modeParam,
@@ -3334,6 +3584,10 @@ register('GET', '/api/discover', async (ctx) => {
     sort: sortParam,
     restricted: false,
     trendingVideos: trendingVideos.slice(0, 12),
+    trendingNowVideos: trendingNow.items,
+    trendingNowTotal: trendingNow.total,
+    hopRadar,
+    publicCollections,
     trendingSounds: soundSummaries.slice(0, 10),
     trendingCreators: publicCreators.slice(0, 10),
     trendingHashtags: allHashtags.slice(0, 12),
@@ -3349,7 +3603,7 @@ register('GET', '/api/discover', async (ctx) => {
     hashtags: matchedHashtags,
   };
 
-  if (cacheKey) {
+  if (cacheKey && radarSeed === 0 && trendingCategory === 'All') {
     setCatalogCache(cacheKey, payload, 15_000);
   }
   recordBandwidthTelemetry(JSON.stringify(payload).length);
@@ -3710,8 +3964,182 @@ register('POST', '/api/videos/upload', async (ctx) => {
   db.mediaAssets.unshift(assetRecord);
   db.videoProcessingJobs.unshift(processingJob);
   if (db.videoProcessingJobs.length > 300) db.videoProcessingJobs.length = 300;
+
+  // Optional Video Reply attribution link (Segment 6)
+  const rawReplyToId = String(form.get('replyToVideoId') || '').trim();
+  if (rawReplyToId) {
+    const parentVid = db.videos.find((v) => v.id === rawReplyToId && !v.isArchived);
+    const parentCreator = parentVid ? db.users.find((u) => u.id === parentVid.creatorId) : null;
+    if (
+      parentVid &&
+      parentVid.visibility === 'public' &&
+      parentVid.allowComments !== 'off' &&
+      !isBlockedBetween(user, parentCreator)
+    ) {
+      newVideo.replyToVideoId = parentVid.id;
+      newVideo.replyToSnapshot = {
+        videoId: parentVid.id,
+        title: parentVid.title,
+        creatorId: parentVid.creatorId,
+        creatorUsername: parentVid.creatorUsername,
+        creatorDisplayName: parentVid.creatorDisplayName,
+      };
+    }
+  }
+
+  // Optional Interactive Poll attachment (Segment 4)
+  const rawPollJson = String(form.get('pollJson') || '').trim();
+  if (rawPollJson) {
+    try {
+      const parsedPoll = JSON.parse(rawPollJson) as {
+        postType?: string;
+        question?: string;
+        options?: string[];
+        allowVoteChange?: boolean;
+        showResultsBeforeVote?: boolean;
+        closesInHours?: number | null;
+      };
+      const q = String(parsedPoll.question || '').trim().slice(0, 140);
+      const opts = Array.isArray(parsedPoll.options)
+        ? parsedPoll.options.map((o) => String(o || '').trim().slice(0, 60)).filter(Boolean).slice(0, 4)
+        : [];
+      if (q.length >= 4 && opts.length >= 2) {
+        if (!Array.isArray(db.interactivePolls)) db.interactivePolls = [];
+        const closesHours = typeof parsedPoll.closesInHours === 'number' && parsedPoll.closesInHours > 0
+          ? Math.min(336, parsedPoll.closesInHours)
+          : null;
+        const pollRec: InteractivePollRecord = {
+          id: `poll_${crypto.randomBytes(6).toString('hex')}`,
+          videoId: newVideo.id,
+          creatorId: user.id,
+          postType: parsedPoll.postType === 'quiz' ? 'quiz' : 'poll',
+          question: q,
+          options: opts.map((label, idx) => ({
+            id: `opt_${idx + 1}`,
+            label,
+            votesCount: 0,
+            pct: 0,
+          })),
+          allowVoteChange: Boolean(parsedPoll.allowVoteChange),
+          showResultsBeforeVote: parsedPoll.showResultsBeforeVote !== false,
+          closesAt: closesHours ? new Date(Date.now() + closesHours * 3_600_000).toISOString() : null,
+          isClosed: false,
+          totalVotes: 0,
+          viewerVotedOptionId: null,
+          createdAt: now,
+        };
+        db.interactivePolls.unshift(pollRec);
+      }
+    } catch {
+      // Ignore malformed optional poll JSON
+    }
+  }
+
+  // Optional Creator Question / Community Prompt (Segment 4)
+  const rawPromptText = String(form.get('promptText') || '').trim().slice(0, 180);
+  if (rawPromptText.length >= 4) {
+    const promptType = form.get('promptType') === 'prompt' ? 'prompt' : 'question';
+    const promptObj: CreatorPromptQuestion = {
+      postType: promptType,
+      promptText: rawPromptText,
+      allowReplies: newVideo.allowComments !== 'off',
+    };
+    newVideo.creatorPrompt = promptObj;
+  }
+
+  // Optional Collaborator Invite (Segment 6)
+  const rawCollabUsername = String(form.get('collaboratorUsername') || '').trim().replace(/^@/, '').toLowerCase();
+  if (rawCollabUsername) {
+    const invitee = db.users.find(
+      (u) => u.username.toLowerCase() === rawCollabUsername && u.id !== user.id && u.accountState !== 'suspended',
+    );
+    if (invitee && !isBlockedBetween(user, invitee)) {
+      if (!Array.isArray(db.collaborationInvites)) db.collaborationInvites = [];
+      const inv: CollaborationInviteRecord = {
+        id: `col_${crypto.randomBytes(6).toString('hex')}`,
+        inviterId: user.id,
+        inviterUsername: user.username,
+        inviterDisplayName: user.displayName,
+        inviterAvatarUrl: user.avatarUrl || '',
+        inviteeId: invitee.id,
+        inviteeUsername: invitee.username,
+        inviteeDisplayName: invitee.displayName,
+        inviteeAvatarUrl: invitee.avatarUrl || '',
+        targetType: 'video',
+        targetId: newVideo.id,
+        targetTitle: newVideo.title,
+        roleLabel: String(form.get('collaboratorRole') || 'Co-Creator').trim().slice(0, 32) || 'Co-Creator',
+        status: 'pending',
+        createdAt: now,
+        respondedAt: null,
+      };
+      db.collaborationInvites.unshift(inv);
+      const prefs = invitee.notificationPrefs || createDefaultNotificationPreferences();
+      if (prefs.collaborationInvites) {
+        pushActivityEntry(db, {
+          userId: invitee.id,
+          kind: 'collaboration_invite',
+          title: `@${user.username} invited you to collaborate`,
+          detail: `"${newVideo.title}" (${inv.roleLabel})`,
+          targetId: inv.id,
+        });
+      }
+    }
+  }
+
+  // Optional HopChallenge submission on publish (Segment 5)
+  const rawChallengeId = String(form.get('challengeId') || '').trim();
+  if (rawChallengeId && Array.isArray(db.challenges)) {
+    const ch = db.challenges.find((c) => c.id === rawChallengeId);
+    if (ch && computeChallengeStatus(ch) === 'active' && newVideo.visibility === 'public') {
+      if (!Array.isArray(db.challengeEntries)) db.challengeEntries = [];
+      const entry: HopChallengeEntry = {
+        id: `che_${crypto.randomBytes(6).toString('hex')}`,
+        challengeId: ch.id,
+        videoId: newVideo.id,
+        creatorId: user.id,
+        creatorUsername: user.username,
+        creatorDisplayName: user.displayName,
+        creatorAvatarUrl: user.avatarUrl || '',
+        videoTitle: newVideo.title,
+        videoPosterUrl: newVideo.posterUrl,
+        videoUrl: newVideo.videoUrl,
+        note: caption.slice(0, 180),
+        votesCount: 0,
+        createdAt: now,
+      };
+      db.challengeEntries.unshift(entry);
+      newVideo.challengeId = ch.id;
+      awardHopXp(db, {
+        userId: user.id,
+        ruleKey: 'challenge_participation',
+        reason: `Joined challenge "${ch.title}"`,
+        referenceId: ch.id,
+        dedupeKey: `challenge_submit:${ch.id}:${user.id}`,
+        customXpDelta: Math.min(150, Math.max(25, ch.rewardXp || 50)),
+      });
+    }
+  }
+
   invalidateCatalogCache();
   recordUserActivity(db, user.id, 'video_upload', `Published "${newVideo.title}"`, `Sound: ${newVideo.soundTitle}`, newVideo.id);
+  awardHopXp(db, {
+    userId: user.id,
+    ruleKey: 'video_upload',
+    reason: `Published original edit "${newVideo.title}"`,
+    referenceId: newVideo.id,
+    dedupeKey: `video_upload:${newVideo.id}`,
+  });
+  recordDailyStreakActivity(db, user.id, 'video_upload');
+  if (newVideo.editCategory && newVideo.hashtags.length > 0) {
+    awardHopXp(db, {
+      userId: user.id,
+      ruleKey: 'challenge_participation',
+      reason: `Submitted categorized edit in ${newVideo.editCategory}`,
+      referenceId: newVideo.id,
+      dedupeKey: `challenge_edit:${newVideo.id}`,
+    });
+  }
   addAuditLog(
     db,
     user.id,
@@ -4124,7 +4552,10 @@ register('POST', '/api/videos/:id/view', async (ctx) => {
       }
     }
   }
-  if (ctx.currentUser) ctx.currentUser.recommendationHistoryCount += 1;
+  if (ctx.currentUser) {
+    ctx.currentUser.recommendationHistoryCount += 1;
+    recordWrappedWatchEvent(ctx.db, ctx.currentUser, video, 0, true);
+  }
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ viewsCount: video.viewsCount });
 });
@@ -4172,8 +4603,21 @@ register('POST', '/api/videos/:id/like', async (ctx) => {
     ctx.db.videoLikes.splice(idx, 1);
   } else {
     ctx.db.videoLikes.push({ userId: ctx.currentUser!.id, videoId: video.id });
+    recordQuestCounter(ctx.db, ctx.currentUser!, 'reactions', 1);
+    recordDailyStreakActivity(ctx.db, ctx.currentUser!.id, 'video_like');
     recordUserActivity(ctx.db, ctx.currentUser!.id, 'video_like', `Liked "${video.title}"`, `@${video.creatorUsername}`, video.id);
+    // Genuine engagement XP for creator (excluding self-likes & duplicate toggle spam)
+    if (video.creatorId !== ctx.currentUser!.id && video.rightsBasis !== 'authorised_embed') {
+      awardHopXp(ctx.db, {
+        userId: video.creatorId,
+        ruleKey: 'genuine_like_received',
+        reason: `@${ctx.currentUser!.username} liked "${video.title}"`,
+        referenceId: video.id,
+        dedupeKey: `like_received:${video.id}:${ctx.currentUser!.id}`,
+      });
+    }
   }
+  syncUserAchievements(ctx.db, video.creatorId);
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ video: enrichVideo(ctx.db, video, ctx.currentUser) });
 });
@@ -4188,6 +4632,7 @@ register('POST', '/api/videos/:id/save', async (ctx) => {
     ctx.db.videoSaves.splice(idx, 1);
   } else {
     ctx.db.videoSaves.push({ userId: ctx.currentUser!.id, videoId: video.id, collection: 'Saved' });
+    recordQuestCounter(ctx.db, ctx.currentUser!, 'saves', 1);
     recordUserActivity(ctx.db, ctx.currentUser!.id, 'video_save', `Saved "${video.title}"`, `@${video.creatorUsername}`, video.id);
   }
   await ctx.adapter.saveDb(ctx.db);
@@ -4213,13 +4658,19 @@ register('GET', '/api/videos/:id/comments', (ctx) => {
   const viewer = ctx.currentUser;
   const list = ctx.db.comments
     .filter((c) => c.videoId === ctx.params.id)
-    .map((c) => ({
-      ...c,
-      likesCount: ctx.db.commentLikes.filter((l) => l.commentId === c.id).length,
-      viewerHasLiked: viewer
-        ? ctx.db.commentLikes.some((l) => l.commentId === c.id && l.userId === viewer.id)
-        : false,
-    }));
+    .map((c) => {
+      const author = ctx.db.users.find((u) => u.id === c.authorId);
+      return {
+        ...c,
+        authorUsername: author?.username || c.authorUsername,
+        authorDisplayName: author?.displayName || c.authorDisplayName,
+        authorAvatarUrl: author ? author.avatarUrl || '' : c.authorAvatarUrl || '',
+        likesCount: ctx.db.commentLikes.filter((l) => l.commentId === c.id).length,
+        viewerHasLiked: viewer
+          ? ctx.db.commentLikes.some((l) => l.commentId === c.id && l.userId === viewer.id)
+          : false,
+      };
+    });
   return jsonResponse({ comments: list });
 });
 
@@ -4289,7 +4740,18 @@ register('POST', '/api/videos/:id/comments', async (ctx) => {
     createdAt: new Date().toISOString(),
   };
   db.comments.unshift(comment);
+  recordQuestCounter(db, user, 'comments', 1);
   recordUserActivity(db, user.id, 'comment', `Commented on "${video.title}"`, body.slice(0, 90), video.id);
+  if (video.creatorId !== user.id && isConstructiveCommentBody(body)) {
+    awardHopXp(db, {
+      userId: user.id,
+      ruleKey: 'constructive_comment',
+      reason: `Constructive comment on "${video.title}"`,
+      referenceId: video.id,
+      dedupeKey: `comment:${video.id}:${user.id}`,
+    });
+    recordDailyStreakActivity(db, user.id, 'constructive_comment');
+  }
   await ctx.adapter.saveDb(db);
   return jsonResponse({ comment }, 201);
 });
@@ -4334,24 +4796,27 @@ register('POST', '/api/comments/:id/pin', async (ctx) => {
 register('GET', '/api/groups', (ctx) => {
   const db = ctx.db;
   const viewer = ctx.currentUser;
-  const groups = db.groups.map((g) => {
-    const membership = viewer ? db.groupMemberships.find((m) => m.groupId === g.id && m.userId === viewer.id) : null;
-    return {
-      ...g,
-      memberCount: db.groupMemberships.filter((m) => m.groupId === g.id).length,
-      viewerJoined: Boolean(membership),
-      viewerRole: membership ? membership.role : null,
-    };
-  });
-  const events = db.events.map((e) => {
-    const rsvp = viewer ? db.eventRsvps.find((r) => r.eventId === e.id && r.userId === viewer.id) : null;
-    return {
-      ...e,
-      goingCount: db.eventRsvps.filter((r) => r.eventId === e.id && r.status === 'going').length,
-      interestedCount: db.eventRsvps.filter((r) => r.eventId === e.id && r.status === 'interested').length,
-      viewerRsvp: rsvp ? rsvp.status : null,
-    };
-  });
+  const groups = db.groups
+    .filter((g) => {
+      if (g.isPublic) return true;
+      if (!viewer) return false;
+      return db.groupMemberships.some((m) => m.groupId === g.id && m.userId === viewer.id);
+    })
+    .map((g) => {
+      const membership = viewer ? db.groupMemberships.find((m) => m.groupId === g.id && m.userId === viewer.id) : null;
+      return {
+        ...g,
+        coverUrl: g.coverUrl || g.bannerUrl || '',
+        roomChatEnabled: g.roomChatEnabled !== false,
+        memberCount: db.groupMemberships.filter((m) => m.groupId === g.id).length,
+        viewerJoined: Boolean(membership),
+        viewerRole: membership ? membership.role : null,
+      };
+    });
+  const visibleGroupIds = new Set(groups.map((g) => g.id));
+  const events = db.events
+    .filter((e) => visibleGroupIds.has(e.groupId))
+    .map((e) => buildRoomEventPayload(db, e, viewer?.id || null));
   return jsonResponse({ groups, events });
 });
 
@@ -4368,6 +4833,8 @@ register('POST', '/api/groups', async (ctx) => {
   const description = String(body['description'] || '').trim();
   const category = String(body['category'] || 'General').trim();
   const ageCategory: AgeCategory = body['ageCategory'] === 'adult' ? 'adult' : 'teen';
+  const isPublic = body['isPublic'] !== false;
+  const coverUrl = sanitizeExternalHttpUrl(String(body['coverUrl'] || '')) || '';
 
   if (name.length < 3 || name.length > 60) {
     return jsonResponse({ error: 'Group name must be 3 to 60 characters.' }, 400);
@@ -4383,9 +4850,13 @@ register('POST', '/api/groups', async (ctx) => {
     slug,
     description: description || 'Community space on HopPic.',
     category: category || 'General',
-    isPublic: true,
+    isPublic,
     ageCategory,
-    bannerUrl: '',
+    bannerUrl: coverUrl,
+    coverUrl,
+    creatorId: user.id,
+    creatorUsername: user.username,
+    roomChatEnabled: true,
     level: 0,
     hypePoints: 0,
     memberCount: 1,
@@ -4401,6 +4872,14 @@ register('POST', '/api/groups', async (ctx) => {
 
   db.groups.unshift(group);
   db.groupMemberships.push({ groupId: group.id, userId: user.id, role: 'Owner' });
+  awardHopXp(db, {
+    userId: user.id,
+    ruleKey: 'community_join',
+    reason: `Created community "${group.name}"`,
+    referenceId: group.id,
+    dedupeKey: `group_join:${group.id}:${user.id}`,
+  });
+  recordDailyStreakActivity(db, user.id, 'community_created');
   addAuditLog(db, user.id, user.username, 'GROUP_CREATED', 'group', group.id, `Created group "${group.name}".`);
   await ctx.adapter.saveDb(db);
   return jsonResponse({ group: { ...group, viewerJoined: true, viewerRole: 'Owner' as const } }, 201);
@@ -4415,8 +4894,9 @@ register('POST', '/api/groups/:id/events', async (ctx) => {
   if (!group) return jsonResponse({ error: 'Group not found.' }, 404);
 
   const membership = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === user.id);
-  if (!membership || !['Owner', 'Admin', 'Moderator'].includes(membership.role)) {
-    return jsonResponse({ error: 'Only group Owners, Admins, or Moderators can schedule events.' }, 403);
+  const isStaff = hasStaffConsoleAccess(user.role, user.teams);
+  if (!isStaff && (!membership || !['Owner', 'Admin', 'Moderator'].includes(membership.role))) {
+    return jsonResponse({ error: 'Only group Owners, Admins, Moderators, or Staff can schedule events.' }, 403);
   }
 
   const body = await ctx.bodyJson();
@@ -4424,6 +4904,11 @@ register('POST', '/api/groups/:id/events', async (ctx) => {
   const description = String(body['description'] || '').trim();
   const category = String(body['category'] || 'Meetup').trim();
   const durationMinutes = Math.max(15, Math.min(240, Number(body['durationMinutes']) || 45));
+  const rawStartsAt = body['startsAt'] ? Date.parse(String(body['startsAt'])) : NaN;
+  const startsAt = Number.isFinite(rawStartsAt) ? new Date(rawStartsAt).toISOString() : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const coverUrl = sanitizeExternalHttpUrl(String(body['coverUrl'] || '')) || '';
+  const visibility = body['visibility'] === 'members_only' ? ('members_only' as const) : ('public' as const);
+  const liveStreamId = typeof body['liveStreamId'] === 'string' && body['liveStreamId'].trim() ? body['liveStreamId'].trim() : null;
   if (title.length < 3 || title.length > 80) {
     return jsonResponse({ error: 'Event title must be 3 to 80 characters.' }, 400);
   }
@@ -4431,12 +4916,19 @@ register('POST', '/api/groups/:id/events', async (ctx) => {
   const ev = {
     id: `evt_${crypto.randomBytes(6).toString('hex')}`,
     groupId: group.id,
+    hostUserId: user.id,
+    hostUsername: user.username,
+    hostDisplayName: user.displayName,
+    coverUrl,
     title,
     description: description || 'Scheduled community event.',
     category,
-    startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    startsAt,
+    endsAt: new Date(Date.parse(startsAt) + durationMinutes * 60_000).toISOString(),
     durationMinutes,
-    visibility: 'public' as const,
+    eventStatus: 'scheduled' as const,
+    liveStreamId,
+    visibility,
     capacity: 100,
     goingCount: 1,
     interestedCount: 0,
@@ -4444,7 +4936,7 @@ register('POST', '/api/groups/:id/events', async (ctx) => {
   db.events.unshift(ev);
   db.eventRsvps.push({ eventId: ev.id, userId: user.id, status: 'going' });
   await ctx.adapter.saveDb(db);
-  return jsonResponse({ event: ev }, 201);
+  return jsonResponse({ event: buildRoomEventPayload(db, ev, user.id) }, 201);
 });
 
 register('POST', '/api/groups/:id/join', async (ctx) => {
@@ -4459,11 +4951,28 @@ register('POST', '/api/groups/:id/join', async (ctx) => {
   }
   const existingIdx = db.groupMemberships.findIndex((m) => m.groupId === group.id && m.userId === user.id);
   if (existingIdx >= 0) {
+    if (db.groupMemberships[existingIdx].role === 'Owner') {
+      const otherOwners = db.groupMemberships.filter((m) => m.groupId === group.id && m.role === 'Owner' && m.userId !== user.id);
+      if (otherOwners.length === 0) {
+        return jsonResponse({ error: 'Promote another member to Owner before leaving your community room.' }, 400);
+      }
+    }
     db.groupMemberships.splice(existingIdx, 1);
     await ctx.adapter.saveDb(db);
     return jsonResponse({ joined: false });
   }
+  if (!group.isPublic) {
+    return jsonResponse({ error: 'This private community room requires an invitation to join.' }, 403);
+  }
   db.groupMemberships.push({ groupId: group.id, userId: user.id, role: 'Member' });
+  awardHopXp(db, {
+    userId: user.id,
+    ruleKey: 'community_join',
+    reason: `Joined community "${group.name}"`,
+    referenceId: group.id,
+    dedupeKey: `group_join:${group.id}:${user.id}`,
+  });
+  recordDailyStreakActivity(db, user.id, 'community_join');
   await ctx.adapter.saveDb(db);
   return jsonResponse({ joined: true });
 });
@@ -4479,8 +4988,188 @@ register('POST', '/api/groups/:id/events/:eventId/rsvp', async (ctx) => {
   const existing = ctx.db.eventRsvps.find((r) => r.eventId === ctx.params.eventId && r.userId === ctx.currentUser!.id);
   if (existing) existing.status = status as 'going' | 'interested' | 'cant_attend';
   else ctx.db.eventRsvps.push({ eventId: ctx.params.eventId, userId: ctx.currentUser!.id, status: status as 'going' | 'interested' | 'cant_attend' });
+  if (status === 'going') {
+    awardHopXp(ctx.db, {
+      userId: ctx.currentUser!.id,
+      ruleKey: 'community_event_rsvp',
+      reason: 'Confirmed community event RSVP',
+      referenceId: ctx.params.eventId,
+      dedupeKey: `event_rsvp:${ctx.params.eventId}:${ctx.currentUser!.id}`,
+    });
+  }
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ ok: true });
+});
+
+// Community Rooms details, chat, role management & live event status/reminders (Segment 10)
+register('GET', '/api/groups/:id/room', (ctx) => {
+  const db = ctx.db;
+  const viewer = ctx.currentUser;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community room not found.' }, 404);
+  const membership = viewer ? db.groupMemberships.find((m) => m.groupId === group.id && m.userId === viewer.id) : null;
+  if (!group.isPublic && !membership) {
+    return jsonResponse({ error: 'This private room is only accessible to members.' }, 403);
+  }
+  const members = db.groupMemberships
+    .filter((m) => m.groupId === group.id)
+    .map((m) => {
+      const u = db.users.find((usr) => usr.id === m.userId);
+      return u
+        ? {
+            userId: u.id,
+            username: u.username,
+            displayName: u.displayName,
+            avatarUrl: u.avatarUrl || '',
+            role: m.role,
+          }
+        : null;
+    })
+    .filter(Boolean);
+
+  // Strict non-member message isolation: only room members see room messages
+  const messages = membership
+    ? (db.roomMessages || [])
+        .filter((m) => m.groupId === group.id)
+        .filter((m) => {
+          const sender = db.users.find((u) => u.id === m.senderId);
+          return !viewer || !isBlockedBetween(viewer, sender);
+        })
+        .slice(-100)
+    : [];
+
+  const events = db.events
+    .filter((e) => e.groupId === group.id && (e.visibility !== 'members_only' || Boolean(membership)))
+    .map((e) => buildRoomEventPayload(db, e, viewer?.id || null));
+
+  return jsonResponse({
+    group: {
+      ...group,
+      coverUrl: group.coverUrl || group.bannerUrl || '',
+      memberCount: members.length,
+      viewerJoined: Boolean(membership),
+      viewerRole: membership ? membership.role : null,
+    },
+    members,
+    messages,
+    events,
+  });
+});
+
+register('POST', '/api/groups/:id/messages', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const res = postCommunityRoomMessage(ctx.db, ctx.currentUser!, ctx.params.id, String(body['body'] || ''));
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ message: res.message }, 201);
+});
+
+register('PATCH', '/api/groups/:id/members/:userId/role', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community room not found.' }, 404);
+  const actorMem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!actorMem || !['Owner', 'Admin', 'Moderator'].includes(actorMem.role)) {
+    return jsonResponse({ error: 'Only room Owners, Admins, or Moderators can manage members.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const action = String(body['action'] || 'role');
+  const targetIdx = db.groupMemberships.findIndex((m) => m.groupId === group.id && m.userId === ctx.params.userId);
+  if (action === 'remove') {
+    if (targetIdx < 0) return jsonResponse({ error: 'Member not found.' }, 404);
+    if (db.groupMemberships[targetIdx].role === 'Owner') {
+      return jsonResponse({ error: 'Cannot remove room owner.' }, 403);
+    }
+    db.groupMemberships.splice(targetIdx, 1);
+    await ctx.adapter.saveDb(db);
+    return jsonResponse({ ok: true, removed: true });
+  }
+  const nextRole = String(body['role'] || 'Member');
+  if (!['Admin', 'Moderator', 'Helper', 'VIP', 'Member'].includes(nextRole)) {
+    return jsonResponse({ error: 'Invalid role selected.' }, 400);
+  }
+  if (targetIdx < 0) return jsonResponse({ error: 'Member not found.' }, 404);
+  db.groupMemberships[targetIdx].role = nextRole as 'Admin' | 'Moderator' | 'Helper' | 'VIP' | 'Member';
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, member: db.groupMemberships[targetIdx] });
+});
+
+register('POST', '/api/groups/:id/invite', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community room not found.' }, 404);
+  const actorMem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!actorMem) return jsonResponse({ error: 'Join the room before inviting others.' }, 403);
+  const body = await ctx.bodyJson();
+  const username = String(body['username'] || '').trim().replace(/^@/, '').toLowerCase();
+  const invitee = db.users.find((u) => u.username.toLowerCase() === username && u.accountState !== 'suspended');
+  if (!invitee || isBlockedBetween(actor, invitee)) {
+    return jsonResponse({ error: 'User not available to invite.' }, 404);
+  }
+  if (!canAccessGroupAgeCategory(invitee.ageCategory, group.ageCategory)) {
+    return jsonResponse({ error: 'User is not eligible for this room.' }, 403);
+  }
+  if (!db.groupMemberships.some((m) => m.groupId === group.id && m.userId === invitee.id)) {
+    db.groupMemberships.push({ groupId: group.id, userId: invitee.id, role: 'Member' });
+  }
+  const prefs = invitee.notificationPrefs || createDefaultNotificationPreferences();
+  if (prefs.roomInvites) {
+    pushActivityEntry(db, {
+      userId: invitee.id,
+      kind: 'room_invite',
+      title: `@${actor.username} added you to ${group.name}`,
+      detail: `${group.category} community room`,
+      targetId: group.id,
+    });
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, invitedUsername: invitee.username });
+});
+
+register('POST', '/api/groups/:id/events/:eventId/remind', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const res = notifyEventReminder(ctx.db, ctx.currentUser!, ctx.params.id, ctx.params.eventId);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse(res);
+});
+
+register('PATCH', '/api/groups/:id/events/:eventId/status', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  const ev = db.events.find((e) => e.id === ctx.params.eventId && e.groupId === ctx.params.id);
+  if (!group || !ev) return jsonResponse({ error: 'Event not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  const isAllowed =
+    ev.hostUserId === actor.id ||
+    hasStaffConsoleAccess(actor.role, actor.teams) ||
+    Boolean(mem && ['Owner', 'Admin', 'Moderator'].includes(mem.role));
+  if (!isAllowed) {
+    return jsonResponse({ error: 'Only the event host, room moderators, or staff can update live status.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const nextStatus = String(body['eventStatus'] || '');
+  if (!['scheduled', 'live', 'ended'].includes(nextStatus)) {
+    return jsonResponse({ error: 'Invalid event status.' }, 400);
+  }
+  ev.eventStatus = nextStatus as 'scheduled' | 'live' | 'ended';
+  if (typeof body['liveStreamId'] === 'string') {
+    ev.liveStreamId = body['liveStreamId'].trim() || null;
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ event: buildRoomEventPayload(db, ev, actor.id) });
 });
 
 register('POST', '/api/groups/:id/hype-redeem', async (ctx) => {
@@ -4515,58 +5204,138 @@ register('POST', '/api/groups/:id/hype-redeem', async (ctx) => {
 });
 
 // ============================================================================
-// INBOX & DIRECT MESSAGING
+// INBOX, REAL-TIME MESSAGING, GIFS & MEDIA ATTACHMENTS
 // ============================================================================
+function enrichThreadForViewer(
+  db: StoredDatabase,
+  thread: DirectThreadRecord,
+  viewerId: string,
+): DirectThreadRecord {
+  if (thread.isTrustSafetySystem) {
+    return {
+      ...thread,
+      unreadCount: db.messages.filter(
+        (m) =>
+          m.threadId === thread.id &&
+          m.senderId !== viewerId &&
+          !(m.deletedForUserIds || []).includes(viewerId) &&
+          !(m.readByUserIds || []).includes(viewerId),
+      ).length,
+    };
+  }
+  const otherId = thread.participantIds.find((id) => id !== viewerId);
+  const otherUser = otherId ? db.users.find((u) => u.id === otherId) : undefined;
+  const otherDeleted =
+    !otherUser || Boolean(otherUser.deletionScheduledAt) || otherUser.displayName === 'Deleted account';
+  const unreadCount = db.messages.filter(
+    (m) =>
+      m.threadId === thread.id &&
+      m.senderId !== viewerId &&
+      !m.isDeletedForAll &&
+      !(m.deletedForUserIds || []).includes(viewerId) &&
+      !(m.readByUserIds || []).includes(viewerId),
+  ).length;
+  return {
+    ...thread,
+    title: otherDeleted ? 'Deleted account' : `@${otherUser.username}`,
+    otherUserId: otherUser?.id,
+    otherDisplayName: otherDeleted ? 'Deleted account' : otherUser.displayName,
+    otherUsername: otherDeleted ? 'deleted_account' : otherUser.username,
+    otherAvatarUrl: otherDeleted ? '' : otherUser.avatarUrl || '',
+    otherIsOnline: !otherDeleted && isUserRecentlyOnline(otherUser?.lastSeenAt),
+    otherLastSeenAt: !otherDeleted ? otherUser?.lastSeenAt || null : null,
+    unreadCount,
+  };
+}
+
+function enrichDirectMessage(
+  db: StoredDatabase,
+  m: DirectMessageRecord,
+): DirectMessageRecord {
+  if (m.isSystemTrustSafety) return m;
+  const sender = db.users.find((u) => u.id === m.senderId);
+  const isDeletedAccount =
+    Boolean(m.senderDeletedAccount) ||
+    !sender ||
+    Boolean(sender.deletionScheduledAt) ||
+    sender.displayName === 'Deleted account';
+  let replyPreview = m.replyPreview || null;
+  if (!replyPreview && m.replyToId) {
+    const parent = db.messages.find((pm) => pm.id === m.replyToId && !pm.isDeletedForAll);
+    if (parent) {
+      replyPreview = {
+        id: parent.id,
+        senderName: parent.senderName,
+        body: parent.body || (parent.messageType === 'gif' ? 'GIF' : parent.messageType || 'Attachment'),
+      };
+    }
+  }
+  if (isDeletedAccount) {
+    return {
+      ...m,
+      senderName: 'Deleted account',
+      senderUsername: 'deleted_account',
+      senderAvatarUrl: '',
+      senderDeletedAccount: true,
+      replyPreview,
+    };
+  }
+  return {
+    ...m,
+    senderName: sender.displayName,
+    senderUsername: sender.username,
+    senderAvatarUrl: sender.avatarUrl || '',
+    replyPreview,
+  };
+}
+
 register('GET', '/api/inbox', (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
   const db = ctx.db;
   const user = ctx.currentUser!;
+  const threadIdFilter = (ctx.url.searchParams.get('threadId') || '').trim();
+  const beforeIso = (ctx.url.searchParams.get('before') || '').trim();
+  const limit = Math.min(100, Math.max(10, Number(ctx.url.searchParams.get('limit')) || 50));
+
   const threads = db.threads
     .filter(
       (t) =>
         (t.isTrustSafetySystem || t.participantIds.includes(user.id)) &&
         !(t.clearedForUserIds || []).includes(user.id),
     )
-    .map((t) => {
-      if (t.isTrustSafetySystem) return t;
-      const otherId = t.participantIds.find((id) => id !== user.id);
-      const otherUser = otherId ? db.users.find((u) => u.id === otherId) : undefined;
-      const otherDeleted = !otherUser || Boolean(otherUser.deletionScheduledAt) || otherUser.displayName === 'Deleted account';
-      return {
-        ...t,
-        title: otherDeleted ? 'Deleted account' : `@${otherUser.username}`,
-      };
-    });
+    .map((t) => enrichThreadForViewer(db, t, user.id))
+    .sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''));
 
   const threadIds = new Set(threads.map((t) => t.id));
-  const messages = db.messages
+  let allThreadMsgs = db.messages
     .filter(
       (m) =>
         threadIds.has(m.threadId) &&
+        (!threadIdFilter || m.threadId === threadIdFilter) &&
         !m.isDeletedForAll &&
         !(m.deletedForUserIds || []).includes(user.id),
     )
-    .map((m) => {
-      if (m.isSystemTrustSafety) return m;
-      const sender = db.users.find((u) => u.id === m.senderId);
-      const isDeletedAccount =
-        Boolean(m.senderDeletedAccount) ||
-        !sender ||
-        Boolean(sender.deletionScheduledAt) ||
-        sender.displayName === 'Deleted account';
-      if (isDeletedAccount) {
-        return {
-          ...m,
-          senderName: 'Deleted account',
-          senderUsername: 'deleted_account',
-          senderDeletedAccount: true,
-        };
-      }
-      return m;
-    });
+    .map((m) => enrichDirectMessage(db, m))
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 
-  return jsonResponse({ threads, messages });
+  let hasMoreMessages = false;
+  if (threadIdFilter) {
+    if (beforeIso) {
+      const beforeMs = Date.parse(beforeIso);
+      if (Number.isFinite(beforeMs)) {
+        allThreadMsgs = allThreadMsgs.filter((m) => Date.parse(m.createdAt) < beforeMs);
+      }
+    }
+    if (allThreadMsgs.length > limit) {
+      hasMoreMessages = true;
+      allThreadMsgs = allThreadMsgs.slice(allThreadMsgs.length - limit);
+    }
+  } else if (allThreadMsgs.length > 250) {
+    allThreadMsgs = allThreadMsgs.slice(allThreadMsgs.length - 250);
+  }
+
+  return jsonResponse({ threads, messages: allThreadMsgs, hasMoreMessages });
 });
 
 register('POST', '/api/inbox/threads', async (ctx) => {
@@ -4575,21 +5344,18 @@ register('POST', '/api/inbox/threads', async (ctx) => {
   const db = ctx.db;
   const user = ctx.currentUser!;
   const body = await ctx.bodyJson();
+  const targetUserId = typeof body['userId'] === 'string' ? body['userId'].trim() : '';
   const username = String(body['username'] || '').trim().replace(/^@/, '').toLowerCase();
-  const target = db.users.find((u) => u.username.toLowerCase() === username && !isUserHiddenPublicly(u));
-  if (!target) return jsonResponse({ error: 'Active account with that username not found.' }, 404);
+  const target = targetUserId
+    ? db.users.find((u) => u.id === targetUserId && !isUserHiddenPublicly(u))
+    : db.users.find((u) => u.username.toLowerCase() === username && !isUserHiddenPublicly(u));
+  if (!target) return jsonResponse({ error: 'Active account not found.' }, 404);
   if (target.id === user.id) return jsonResponse({ error: 'Cannot start a direct thread with yourself.' }, 400);
   if (user.blockedUserIds.includes(target.id) || target.blockedUserIds.includes(user.id)) {
     return jsonResponse({ error: 'Messaging unavailable due to account block settings.' }, 403);
   }
 
-  let thread = db.threads.find(
-    (t) =>
-      !t.isTrustSafetySystem &&
-      t.participantIds.length === 2 &&
-      t.participantIds.includes(user.id) &&
-      t.participantIds.includes(target.id),
-  );
+  let thread = findDirectThreadBetween(db.threads, user.id, target.id);
   if (!thread) {
     thread = {
       id: `thr_${crypto.randomBytes(6).toString('hex')}`,
@@ -4608,7 +5374,154 @@ register('POST', '/api/inbox/threads', async (ctx) => {
     thread.clearedForUserIds = thread.clearedForUserIds.filter((id) => id !== user.id);
     await ctx.adapter.saveDb(db);
   }
-  return jsonResponse({ thread }, 201);
+  return jsonResponse({ thread: enrichThreadForViewer(db, thread, user.id) }, 201);
+});
+
+register('POST', '/api/inbox/threads/:id/read', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const thread = db.threads.find((t) => t.id === ctx.params.id);
+  if (!thread) return jsonResponse({ error: 'Conversation not found.' }, 404);
+  if (!thread.isTrustSafetySystem && !thread.participantIds.includes(user.id)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  const updatedIds: string[] = [];
+  for (const m of db.messages) {
+    if (m.threadId === thread.id && m.senderId !== user.id && !m.isDeletedForAll) {
+      if (!Array.isArray(m.readByUserIds)) m.readByUserIds = [];
+      if (!m.readByUserIds.includes(user.id)) {
+        m.readByUserIds.push(user.id);
+        updatedIds.push(m.id);
+      }
+    }
+  }
+  if (updatedIds.length > 0) {
+    await ctx.adapter.saveDb(db);
+    if (!thread.isTrustSafetySystem) {
+      publishRealtimeToUsers(
+        thread.participantIds.filter((id) => id !== user.id),
+        {
+          type: 'chat_read',
+          payload: {
+            threadId: thread.id,
+            readerId: user.id,
+            messageIds: updatedIds,
+          },
+        },
+      );
+    }
+  }
+  return jsonResponse({ ok: true, readCount: updatedIds.length });
+});
+
+register('POST', '/api/inbox/threads/:id/typing', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const thread = ctx.db.threads.find((t) => t.id === ctx.params.id);
+  if (!thread || thread.isTrustSafetySystem || !thread.participantIds.includes(user.id)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  if (user.typingIndicatorsEnabled !== false) {
+    publishRealtimeToUsers(
+      thread.participantIds.filter((id) => id !== user.id),
+      {
+        type: 'typing',
+        payload: {
+          threadId: thread.id,
+          userId: user.id,
+          username: user.username,
+          isTyping: true,
+        },
+      },
+    );
+  }
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/inbox/media', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const db = ctx.db;
+  let form: FormData;
+  try {
+    form = await ctx.request.formData();
+  } catch {
+    return jsonResponse({ error: 'Invalid multipart upload request.' }, 400);
+  }
+  const fileEntry = form.get('mediaFile');
+  if (!(fileEntry instanceof File) || fileEntry.size <= 0) {
+    return jsonResponse({ error: 'Select an image or video attachment.' }, 400);
+  }
+  const isVid = (fileEntry.type || '').startsWith('video/');
+  const maxBytes = isVid ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
+  const rawBytes = new Uint8Array(await fileEntry.arrayBuffer());
+  const guard = validateUploadSignature(
+    rawBytes,
+    fileEntry.type || '',
+    isVid ? 'video' : 'animated_profile_media',
+    maxBytes,
+  );
+  if (!guard.ok) {
+    return jsonResponse({ error: guard.reason || 'Unsupported attachment type.' }, 400);
+  }
+  const ext =
+    guard.detectedType === 'mp4'
+      ? 'mp4'
+      : guard.detectedType === 'webm'
+      ? 'webm'
+      : guard.detectedType === 'gif'
+      ? 'gif'
+      : guard.detectedType === 'webp'
+      ? 'webp'
+      : guard.detectedType === 'png'
+      ? 'png'
+      : 'jpg';
+  const mimeType =
+    ext === 'mp4'
+      ? 'video/mp4'
+      : ext === 'webm'
+      ? 'video/webm'
+      : ext === 'gif'
+      ? 'image/gif'
+      : ext === 'webp'
+      ? 'image/webp'
+      : ext === 'png'
+      ? 'image/png'
+      : 'image/jpeg';
+  const fileName = `hoppic_dm_${user.id}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  const stored = await storeUploadedMediaBytes({
+    bytes: rawBytes,
+    mimeType,
+    fileName,
+    folder: 'hoppic/messages',
+    supabaseObjectPath: `messages/${user.id}/${fileName}`,
+    resourceType: isVid ? 'video' : 'image',
+    preserveAnimation: ext === 'gif' || ext === 'webp',
+    ctx,
+  });
+  if (!stored.ok) {
+    return jsonResponse({ error: stored.error }, stored.status);
+  }
+  db.mediaAssets.unshift({
+    id: `ast_${crypto.randomBytes(6).toString('hex')}`,
+    ownerId: user.id,
+    category: isVid ? 'videos' : 'attachments',
+    kind: 'attachment',
+    url: stored.url,
+    provider: stored.provider,
+    mimeType,
+    sizeBytes: rawBytes.byteLength,
+    sha256: sha256Hex(rawBytes),
+    referenceKey: `dm:${user.id}`,
+    status: 'active',
+    createdAt: new Date().toISOString(),
+  });
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, mediaUrl: stored.url, mediaKind: isVid ? 'video' : 'image' }, 201);
 });
 
 register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
@@ -4633,46 +5546,155 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
   if (!otherUser || Boolean(otherUser.deletionScheduledAt) || otherUser.displayName === 'Deleted account') {
     return jsonResponse({ error: 'Cannot send new messages to a deleted account.' }, 403);
   }
-
-  const reqBody = await ctx.bodyJson();
-  const body = String(reqBody['body'] || '').trim();
-  const acknowledgeSecretWarning = reqBody['acknowledgeSecretWarning'] === true;
-  if (!body) return jsonResponse({ error: 'Message cannot be empty.' }, 400);
-
-  const scan = scanForSecrets(body);
-  if (scan.hasPotentialSecret && !acknowledgeSecretWarning) {
-    return jsonResponse(
-      {
-        secretWarning: true,
-        findings: scan.findings,
-        error: 'Possible credential detected in your message.',
-      },
-      409,
-    );
+  if (user.blockedUserIds.includes(otherUser.id) || otherUser.blockedUserIds.includes(user.id)) {
+    return jsonResponse({ error: 'Messaging unavailable due to account block settings.' }, 403);
   }
 
-  const msg = {
+  const reqBody = await ctx.bodyJson();
+  const messageTypeRaw = String(reqBody['messageType'] || 'text');
+  const messageType: DirectMessageRecord['messageType'] = ['text', 'image', 'video', 'gif', 'shared_video'].includes(
+    messageTypeRaw,
+  )
+    ? (messageTypeRaw as DirectMessageRecord['messageType'])
+    : 'text';
+  const body = String(reqBody['body'] || '').trim().slice(0, 1500);
+  const mediaUrlRaw = typeof reqBody['mediaUrl'] === 'string' ? reqBody['mediaUrl'].trim() : '';
+  const mediaPosterRaw = typeof reqBody['mediaPosterUrl'] === 'string' ? reqBody['mediaPosterUrl'].trim() : '';
+  const gifProvider = reqBody['gifProvider'] === 'klipy' || reqBody['gifProvider'] === 'giphy' ? reqBody['gifProvider'] : null;
+  const replyToId = typeof reqBody['replyToId'] === 'string' && reqBody['replyToId'].trim() ? reqBody['replyToId'].trim() : null;
+  const sharedVideoId = typeof reqBody['sharedVideoId'] === 'string' ? reqBody['sharedVideoId'].trim() : '';
+  const acknowledgeSecretWarning = reqBody['acknowledgeSecretWarning'] === true;
+
+  let mediaUrl: string | null = null;
+  if (mediaUrlRaw) {
+    if (mediaUrlRaw.startsWith('/uploads/')) {
+      mediaUrl = mediaUrlRaw;
+    } else {
+      mediaUrl = sanitizeExternalHttpUrl(mediaUrlRaw);
+      if (!mediaUrl) return jsonResponse({ error: 'Attachment URL must be a valid HTTPS media URL.' }, 400);
+    }
+  }
+  const mediaPosterUrl = mediaPosterRaw ? sanitizeExternalHttpUrl(mediaPosterRaw) : null;
+
+  let sharedVideoSnapshot: DirectMessageRecord['sharedVideoSnapshot'] = null;
+  if (messageType === 'shared_video' && sharedVideoId) {
+    const vid = db.videos.find((v) => v.id === sharedVideoId && !v.isArchived);
+    if (!vid) return jsonResponse({ error: 'Shared video is unavailable.' }, 404);
+    sharedVideoSnapshot = {
+      id: vid.id,
+      title: vid.title,
+      creatorUsername: vid.creatorUsername,
+      posterUrl: vid.posterUrl || '',
+    };
+  }
+
+  if (messageType === 'text' && !body) {
+    return jsonResponse({ error: 'Message cannot be empty.' }, 400);
+  }
+  if ((messageType === 'image' || messageType === 'video' || messageType === 'gif') && !mediaUrl) {
+    return jsonResponse({ error: 'Media URL is required for media messages.' }, 400);
+  }
+  if (messageType === 'shared_video' && !sharedVideoSnapshot) {
+    return jsonResponse({ error: 'Select a video to share.' }, 400);
+  }
+
+  let validReplyId: string | null = null;
+  if (replyToId) {
+    const parentMsg = db.messages.find((m) => m.id === replyToId && m.threadId === thread.id && !m.isDeletedForAll);
+    if (parentMsg) validReplyId = parentMsg.id;
+  }
+
+  if (body) {
+    const scan = scanForSecrets(body);
+    if (scan.hasPotentialSecret && !acknowledgeSecretWarning) {
+      return jsonResponse(
+        {
+          secretWarning: true,
+          findings: scan.findings,
+          error: 'Possible credential detected in your message.',
+        },
+        409,
+      );
+    }
+  }
+
+  const rawMsg: DirectMessageRecord = {
     id: `msg_${crypto.randomBytes(6).toString('hex')}`,
     threadId: thread.id,
     senderId: user.id,
     senderName: user.displayName,
     senderUsername: user.username,
+    senderAvatarUrl: user.avatarUrl || '',
     senderDeletedAccount: false,
     isSystemTrustSafety: false,
     isDeletedForAll: false,
     deletedForUserIds: [],
+    messageType,
     body,
-    replyToId: null,
+    mediaUrl,
+    mediaPosterUrl,
+    gifProvider,
+    sharedVideoSnapshot,
+    replyToId: validReplyId,
+    readByUserIds: [user.id],
     reactions: {},
     editedAt: null,
     createdAt: new Date().toISOString(),
   };
-  db.messages.push(msg);
-  thread.lastMessagePreview = body.slice(0, 80);
+  db.messages.push(rawMsg);
+  const msg = enrichDirectMessage(db, rawMsg);
+  thread.lastMessagePreview =
+    body.slice(0, 80) ||
+    (messageType === 'gif'
+      ? 'Sent a GIF'
+      : messageType === 'image'
+      ? 'Sent a photo'
+      : messageType === 'video'
+      ? 'Sent a video clip'
+      : sharedVideoSnapshot
+      ? `Shared: ${sharedVideoSnapshot.title}`
+      : 'Message');
   thread.updatedAt = msg.createdAt;
   thread.clearedForUserIds = [];
   await ctx.adapter.saveDb(db);
+
+  publishRealtimeToUsers(thread.participantIds, {
+    type: 'chat_message',
+    payload: { message: msg },
+  });
+
   return jsonResponse({ message: msg }, 201);
+});
+
+register('POST', '/api/inbox/messages/:id/react', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const msg = db.messages.find((m) => m.id === ctx.params.id);
+  if (!msg) return jsonResponse({ error: 'Message not found.' }, 404);
+  if (msg.isSystemTrustSafety) return jsonResponse({ error: 'Official Trust & Safety notices cannot be altered.' }, 403);
+  const thread = db.threads.find((t) => t.id === msg.threadId && t.participantIds.includes(user.id));
+  if (!thread) return jsonResponse({ error: 'Forbidden.' }, 403);
+
+  const body = await ctx.bodyJson();
+  const emoji = String(body['emoji'] || '').trim().slice(0, 12);
+  if (!emoji) return jsonResponse({ error: 'Reaction emoji required.' }, 400);
+
+  if (!msg.reactions) msg.reactions = {};
+  const list = Array.isArray(msg.reactions[emoji]) ? [...msg.reactions[emoji]] : [];
+  const idx = list.indexOf(user.id);
+  if (idx >= 0) list.splice(idx, 1);
+  else list.push(user.id);
+  if (list.length === 0) delete msg.reactions[emoji];
+  else msg.reactions[emoji] = list;
+
+  await ctx.adapter.saveDb(db);
+  publishRealtimeToUsers(thread.participantIds, {
+    type: 'chat_reaction',
+    payload: { messageId: msg.id, reactions: msg.reactions },
+  });
+  return jsonResponse({ reactions: msg.reactions });
 });
 
 register('POST', '/api/inbox/messages/:id/delete', async (ctx) => {
@@ -4685,6 +5707,9 @@ register('POST', '/api/inbox/messages/:id/delete', async (ctx) => {
   if (msg.isSystemTrustSafety) {
     return jsonResponse({ error: 'Official Trust & Safety notices cannot be altered.' }, 403);
   }
+  const thread = db.threads.find((t) => t.id === msg.threadId && t.participantIds.includes(user.id));
+  if (!thread) return jsonResponse({ error: 'Forbidden.' }, 403);
+
   const reqBody = await ctx.bodyJson();
   const mode = reqBody['mode'] === 'unsend' ? 'unsend' : 'self';
   if (mode === 'unsend') {
@@ -4693,6 +5718,11 @@ register('POST', '/api/inbox/messages/:id/delete', async (ctx) => {
     }
     msg.isDeletedForAll = true;
     msg.body = '';
+    msg.mediaUrl = null;
+    publishRealtimeToUsers(thread.participantIds, {
+      type: 'chat_delete',
+      payload: { messageId: msg.id, threadId: msg.threadId },
+    });
   } else {
     if (!Array.isArray(msg.deletedForUserIds)) msg.deletedForUserIds = [];
     if (!msg.deletedForUserIds.includes(user.id)) msg.deletedForUserIds.push(user.id);
@@ -4718,6 +5748,141 @@ register('POST', '/api/inbox/threads/:id/clear', async (ctx) => {
   }
   await ctx.adapter.saveDb(db);
   return jsonResponse({ ok: true });
+});
+
+register('GET', '/api/gifs/search', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const provider = ctx.url.searchParams.get('provider') === 'klipy' ? 'klipy' : 'giphy';
+  const q = (ctx.url.searchParams.get('q') || '').trim();
+  const limit = Math.min(30, Math.max(1, Number(ctx.url.searchParams.get('limit')) || 20));
+  const env = ctx.adapter.env;
+
+  if (provider === 'giphy') {
+    const apiKey = getEnvVar('GIPHY_API_KEY', env);
+    if (!apiKey) {
+      return jsonResponse({
+        provider: 'giphy',
+        configured: false,
+        items: [] as GifItem[],
+        error: 'GIPHY_API_KEY is not configured yet on the server.',
+      });
+    }
+    try {
+      const endpoint = q
+        ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(q)}&limit=${limit}&rating=pg-13`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(apiKey)}&limit=${limit}&rating=pg-13`;
+      const res = await fetch(endpoint);
+      if (!res.ok) throw new Error(`GIPHY responded ${res.status}`);
+      const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+      const items: GifItem[] = (json.data || [])
+        .map((row): GifItem | null => {
+          const images = (row['images'] || {}) as Record<string, Record<string, unknown>>;
+          const fixed = images['fixed_height'] || images['original'];
+          const preview = images['fixed_height_small'] || fixed;
+          const gifUrl = sanitizeExternalHttpUrl(String(fixed?.['url'] || ''));
+          const previewUrl = sanitizeExternalHttpUrl(String(preview?.['url'] || '')) || gifUrl;
+          if (!gifUrl) return null;
+          return {
+            id: String(row['id'] || crypto.randomBytes(4).toString('hex')),
+            title: String(row['title'] || 'GIF'),
+            gifUrl,
+            previewUrl: previewUrl || gifUrl,
+            provider: 'giphy',
+          };
+        })
+        .filter((x): x is GifItem => x !== null);
+      return jsonResponse({ provider: 'giphy', configured: true, items });
+    } catch (e) {
+      return jsonResponse({
+        provider: 'giphy',
+        configured: true,
+        items: [] as GifItem[],
+        error: e instanceof Error ? e.message : 'Unable to reach GIPHY right now.',
+      });
+    }
+  }
+
+  const klipyKey = getEnvVar('KLIPY_API_KEY', env);
+  if (!klipyKey) {
+    return jsonResponse({
+      provider: 'klipy',
+      configured: false,
+      items: [] as GifItem[],
+      error: 'KLIPY_API_KEY is not configured yet on the server.',
+    });
+  }
+  try {
+    const endpoint = q
+      ? `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/search?q=${encodeURIComponent(q)}&per_page=${limit}`
+      : `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/trending?per_page=${limit}`;
+    const res = await fetch(endpoint);
+    if (!res.ok) throw new Error(`Klipy responded ${res.status}`);
+    const json = (await res.json()) as { data?: { data?: Array<Record<string, unknown>> } };
+    const rows = Array.isArray(json.data?.data) ? json.data!.data : [];
+    const items: GifItem[] = rows
+      .map((row): GifItem | null => {
+        const fileObj = (row['file'] || {}) as Record<string, Record<string, Record<string, unknown>>>;
+        const hd = fileObj['hd']?.['gif'] || fileObj['md']?.['gif'] || fileObj['sm']?.['gif'];
+        const sm = fileObj['sm']?.['gif'] || hd;
+        const gifUrl = sanitizeExternalHttpUrl(String(hd?.['url'] || ''));
+        const previewUrl = sanitizeExternalHttpUrl(String(sm?.['url'] || '')) || gifUrl;
+        if (!gifUrl) return null;
+        return {
+          id: String(row['id'] || row['slug'] || crypto.randomBytes(4).toString('hex')),
+          title: String(row['title'] || 'Klipy GIF'),
+          gifUrl,
+          previewUrl: previewUrl || gifUrl,
+          provider: 'klipy',
+        };
+      })
+      .filter((x): x is GifItem => x !== null);
+    return jsonResponse({ provider: 'klipy', configured: true, items });
+  } catch (e) {
+    return jsonResponse({
+      provider: 'klipy',
+      configured: true,
+      items: [] as GifItem[],
+      error: e instanceof Error ? e.message : 'Unable to reach Klipy right now.',
+    });
+  }
+});
+
+register('GET', '/api/realtime/stream', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const userId = ctx.currentUser!.id;
+  let ctrlRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      ctrlRef = controller;
+      subscribeUserRealtime(userId, controller);
+      controller.enqueue(encodeSseEvent({ type: 'connected', payload: { userId } }));
+      keepAliveTimer = setInterval(() => {
+        try {
+          controller.enqueue(encodeSseEvent({ type: 'ping', payload: { t: Date.now() } }));
+        } catch {
+          if (keepAliveTimer) clearInterval(keepAliveTimer);
+          unsubscribeUserRealtime(userId, controller);
+        }
+      }, 25_000);
+    },
+    cancel() {
+      if (keepAliveTimer) clearInterval(keepAliveTimer);
+      if (ctrlRef) unsubscribeUserRealtime(userId, ctrlRef);
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    },
+  });
 });
 
 // ============================================================================
@@ -5019,7 +6184,17 @@ register('GET', '/api/activity/mine', (ctx) => {
 
 register('GET', '/api/statuses', (ctx) => {
   const nowMs = Date.now();
-  const active = (ctx.db.statuses || []).filter((s) => Date.parse(s.expiresAt || '') > nowMs);
+  const active = (ctx.db.statuses || [])
+    .filter((s) => Date.parse(s.expiresAt || '') > nowMs)
+    .map((s) => {
+      const owner = ctx.db.users.find((u) => u.id === s.userId);
+      return {
+        ...s,
+        username: owner?.username || s.username,
+        displayName: owner?.displayName || s.displayName,
+        avatarUrl: owner ? owner.avatarUrl || '' : s.avatarUrl || '',
+      };
+    });
   return jsonResponse({ statuses: active });
 });
 
@@ -6520,6 +7695,7 @@ register('POST', '/api/videos/:id/signal', async (ctx) => {
   if (watchSeconds > 0) {
     user.recState.watchSecondsByVideoId[video.id] =
       (user.recState.watchSecondsByVideoId[video.id] || 0) + watchSeconds;
+    recordWrappedWatchEvent(ctx.db, user, video, watchSeconds, false);
   }
   if (signalType === 'more_like_this' || signalType === 'repeated_view' || watchSeconds >= 10) {
     for (const t of topics) {
@@ -7575,6 +8751,1543 @@ register('GET', '/api/videos/limits', (ctx) => {
 });
 
 // ============================================================================
+// HOPPIC LIVE (PRIVATE BETA)
+// ============================================================================
+function canUserGoLive(user: StoredUser): { eligible: boolean; reason: string } {
+  if (user.accountState === 'suspended' || Boolean(user.deletionScheduledAt)) {
+    return { eligible: false, reason: 'Account status does not permit broadcasting.' };
+  }
+  if (user.creatorStatus === 'approved' || user.role !== 'standard') {
+    return { eligible: true, reason: 'Approved creator & beta staff access granted.' };
+  }
+  return {
+    eligible: false,
+    reason: 'HopPic LIVE is currently in private beta for approved creators and platform staff.',
+  };
+}
+
+register('GET', '/api/live/eligibility', (ctx) => {
+  const user = ctx.currentUser;
+  if (!user) {
+    return jsonResponse({
+      betaMode: true,
+      eligible: false,
+      reason: 'Sign in with an approved creator or beta account to go LIVE.',
+      notice: 'HopPic LIVE is in private beta testing using direct peer-to-peer WebRTC & adaptive frame relay.',
+    });
+  }
+  const check = canUserGoLive(user);
+  return jsonResponse({
+    betaMode: true,
+    eligible: check.eligible,
+    reason: check.reason,
+    notice: 'HopPic LIVE is in private beta testing using direct peer-to-peer WebRTC & adaptive frame relay.',
+  });
+});
+
+register('GET', '/api/live/streams', (ctx) => {
+  const db = ctx.db;
+  const viewer = ctx.currentUser;
+  const live = (db.liveStreams || [])
+    .filter((s) => s.status === 'live')
+    .filter((s) => {
+      if (viewer?.blockedUserIds.includes(s.hostUserId)) return false;
+      if (s.visibility === 'public') return true;
+      if (!viewer) return false;
+      if (s.hostUserId === viewer.id) return true;
+      if (s.visibility === 'followers') {
+        return db.follows.some((f) => f.followerId === viewer.id && f.followingId === s.hostUserId);
+      }
+      return viewer.role !== 'standard' || viewer.creatorStatus === 'approved';
+    })
+    .map((s) => {
+      const host = db.users.find((u) => u.id === s.hostUserId);
+      return {
+        ...s,
+        hostUsername: host?.username || s.hostUsername,
+        hostDisplayName: host?.displayName || s.hostDisplayName,
+        hostAvatarUrl: host ? host.avatarUrl || '' : s.hostAvatarUrl || '',
+      };
+    });
+  return jsonResponse({ streams: live });
+});
+
+register('POST', '/api/live/streams', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const elig = canUserGoLive(user);
+  if (!elig.eligible) return jsonResponse({ error: elig.reason }, 403);
+
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim().slice(0, 90);
+  const category = String(body['category'] || 'Creative Edits').trim().slice(0, 50);
+  const vis = ['public', 'followers', 'beta_private'].includes(String(body['visibility']))
+    ? (body['visibility'] as LiveStreamRecord['visibility'])
+    : 'public';
+  const allowComments = body['allowComments'] !== false;
+  const thumbnailUrl = typeof body['thumbnailUrl'] === 'string' && body['thumbnailUrl'].startsWith('data:image/')
+    ? body['thumbnailUrl'].slice(0, 120_000)
+    : '';
+  if (!title) return jsonResponse({ error: 'Stream title is required.' }, 400);
+
+  if (!Array.isArray(db.liveStreams)) db.liveStreams = [];
+  for (const s of db.liveStreams) {
+    if (s.hostUserId === user.id && s.status === 'live') {
+      s.status = 'ended';
+      s.endedAt = new Date().toISOString();
+      clearLiveRoom(s.id);
+    }
+  }
+
+  const stream: LiveStreamRecord = {
+    id: `live_${crypto.randomBytes(6).toString('hex')}`,
+    hostUserId: user.id,
+    hostUsername: user.username,
+    hostDisplayName: user.displayName,
+    hostAvatarUrl: user.avatarUrl || '',
+    title,
+    category,
+    visibility: vis,
+    allowComments,
+    status: 'live',
+    thumbnailUrl,
+    viewerCount: 0,
+    likesCount: 0,
+    moderatorIds: [],
+    bannedUserIds: [],
+    startedAt: new Date().toISOString(),
+    endedAt: null,
+  };
+  db.liveStreams.unshift(stream);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ stream }, 201);
+});
+
+register('POST', '/api/live/streams/:id/join', async (ctx) => {
+  const db = ctx.db;
+  const stream = (db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream || stream.status !== 'live') {
+    return jsonResponse({ error: 'That LIVE stream is no longer active.' }, 404);
+  }
+  const viewer = ctx.currentUser;
+  if (viewer && stream.bannedUserIds.includes(viewer.id)) {
+    return jsonResponse({ error: 'You cannot join this livestream.' }, 403);
+  }
+  const viewerKey = viewer?.id || `guest_${sha256Hex(ctx.clientIp).slice(0, 12)}`;
+  stream.viewerCount = touchLiveViewer(stream.id, viewerKey);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ stream, viewerKey });
+});
+
+register('POST', '/api/live/streams/:id/leave', async (ctx) => {
+  const db = ctx.db;
+  const stream = (db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream) return jsonResponse({ ok: true });
+  const viewerKey = ctx.currentUser?.id || `guest_${sha256Hex(ctx.clientIp).slice(0, 12)}`;
+  stream.viewerCount = removeLiveViewer(stream.id, viewerKey);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/live/streams/:id/heartbeat', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream) return jsonResponse({ error: 'Stream not found.' }, 404);
+  return jsonResponse({ viewerCount: stream.viewerCount, likesCount: stream.likesCount });
+});
+
+register('GET', '/api/live/streams/:id/signal', (ctx) => {
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream) return jsonResponse({ error: 'Stream not found.' }, 404);
+  const afterSeq = Math.max(0, Number(ctx.url.searchParams.get('afterSeq')) || 0);
+  const viewerKey =
+    ctx.currentUser?.id ||
+    ctx.url.searchParams.get('viewerKey') ||
+    `guest_${sha256Hex(ctx.clientIp).slice(0, 12)}`;
+  if (viewerKey !== stream.hostUserId) {
+    stream.viewerCount = touchLiveViewer(stream.id, viewerKey);
+  }
+  const result = readLiveSignalsForRecipient(stream.id, viewerKey, afterSeq);
+  return jsonResponse(result);
+});
+
+register('POST', '/api/live/streams/:id/signal', async (ctx) => {
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream || stream.status !== 'live') return jsonResponse({ error: 'Stream ended.' }, 404);
+  const body = await ctx.bodyJson();
+  const fromUserId =
+    ctx.currentUser?.id ||
+    (typeof body['viewerKey'] === 'string' && body['viewerKey']) ||
+    `guest_${sha256Hex(ctx.clientIp).slice(0, 12)}`;
+
+  if (typeof body['frameDataUrl'] === 'string' && fromUserId === stream.hostUserId) {
+    const seq = setLiveLatestFrame(stream.id, body['frameDataUrl'].slice(0, 180_000));
+    return jsonResponse({ ok: true, seq });
+  }
+  const kind = String(body['kind'] || '');
+  const targetUserId = typeof body['targetUserId'] === 'string' ? body['targetUserId'] : null;
+  if (!kind) return jsonResponse({ error: 'Signal kind required.' }, 400);
+  const seq = pushLiveSignal(stream.id, {
+    fromUserId,
+    targetUserId,
+    kind,
+    data: body['data'] ?? null,
+  });
+  return jsonResponse({ ok: true, seq });
+});
+
+register('GET', '/api/live/streams/:id/comments', (ctx) => {
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream) return jsonResponse({ error: 'Stream not found.' }, 404);
+  const comments = (ctx.db.liveComments || [])
+    .filter((c) => c.streamId === stream.id)
+    .slice(-100);
+  return jsonResponse({ comments, stream });
+});
+
+register('POST', '/api/live/streams/:id/comments', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream || stream.status !== 'live') return jsonResponse({ error: 'Stream is not live.' }, 404);
+  if (!stream.allowComments) return jsonResponse({ error: 'Live comments are turned off.' }, 403);
+  if (stream.bannedUserIds.includes(user.id)) return jsonResponse({ error: 'You are banned from this chat.' }, 403);
+  const bodyJson = await ctx.bodyJson();
+  const body = String(bodyJson['body'] || '').trim().slice(0, 280);
+  if (!body) return jsonResponse({ error: 'Comment required.' }, 400);
+  const comment: LiveCommentRecord = {
+    id: `lc_${crypto.randomBytes(6).toString('hex')}`,
+    streamId: stream.id,
+    authorId: user.id,
+    authorUsername: user.username,
+    authorDisplayName: user.displayName,
+    authorAvatarUrl: user.avatarUrl || '',
+    body,
+    createdAt: new Date().toISOString(),
+  };
+  if (!Array.isArray(ctx.db.liveComments)) ctx.db.liveComments = [];
+  ctx.db.liveComments.push(comment);
+  if (ctx.db.liveComments.length > 1000) {
+    ctx.db.liveComments = ctx.db.liveComments.slice(-1000);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ comment }, 201);
+});
+
+register('DELETE', '/api/live/comments/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const idx = (ctx.db.liveComments || []).findIndex((c) => c.id === ctx.params.id);
+  if (idx === -1) return jsonResponse({ error: 'Comment not found.' }, 404);
+  const comment = ctx.db.liveComments![idx];
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === comment.streamId);
+  const canDelete =
+    comment.authorId === user.id ||
+    stream?.hostUserId === user.id ||
+    stream?.moderatorIds.includes(user.id) ||
+    canTeamEnforceModeration(user.role, user.teams);
+  if (!canDelete) return jsonResponse({ error: 'Forbidden.' }, 403);
+  ctx.db.liveComments!.splice(idx, 1);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/live/streams/:id/react', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream || stream.status !== 'live') return jsonResponse({ error: 'Stream not found.' }, 404);
+  stream.likesCount += 1;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ likesCount: stream.likesCount });
+});
+
+register('POST', '/api/live/streams/:id/ban', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream) return jsonResponse({ error: 'Stream not found.' }, 404);
+  if (
+    stream.hostUserId !== user.id &&
+    !stream.moderatorIds.includes(user.id) &&
+    !canTeamEnforceModeration(user.role, user.teams)
+  ) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const targetId = String(body['userId'] || '');
+  if (targetId && !stream.bannedUserIds.includes(targetId)) {
+    stream.bannedUserIds.push(targetId);
+  }
+  if (Array.isArray(ctx.db.liveComments)) {
+    ctx.db.liveComments = ctx.db.liveComments.filter(
+      (c) => !(c.streamId === stream.id && c.authorId === targetId),
+    );
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/live/streams/:id/end', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const stream = (ctx.db.liveStreams || []).find((s) => s.id === ctx.params.id);
+  if (!stream) return jsonResponse({ error: 'Stream not found.' }, 404);
+  if (stream.hostUserId !== user.id && !canTeamEnforceModeration(user.role, user.teams)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  stream.status = 'ended';
+  stream.endedAt = new Date().toISOString();
+  clearLiveRoom(stream.id);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ stream });
+});
+
+// ============================================================================
+// HOPXP: PROGRESSION, LEVELS & ACHIEVEMENTS (100% FREE, SERVER-AUTHORITATIVE)
+// ============================================================================
+register('GET', '/api/hopxp/me', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const summary = buildHopXpProfileSummary(ctx.db, ctx.currentUser!, true);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary });
+});
+
+register('GET', '/api/users/:id/hopxp', async (ctx) => {
+  const target = ctx.db.users.find(
+    (u) => (u.id === ctx.params.id || u.username === ctx.params.id) && !isUserHiddenPublicly(u),
+  );
+  if (!target) return jsonResponse({ error: 'Profile not found.' }, 404);
+  const isOwner = Boolean(ctx.currentUser && ctx.currentUser.id === target.id);
+  const summary = buildHopXpProfileSummary(ctx.db, target, isOwner);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary });
+});
+
+register('PATCH', '/api/hopxp/featured', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  if (body['xp'] !== undefined || body['xpTotal'] !== undefined || body['level'] !== undefined) {
+    return jsonResponse({ error: 'Client cannot edit HopXP balance or level directly.' }, 403);
+  }
+  const rawIds = Array.isArray(body['featuredAchievementIds'])
+    ? body['featuredAchievementIds'].map((x) => String(x))
+    : null;
+  if (!rawIds) {
+    return jsonResponse({ error: 'Provide an array of up to 3 unlocked achievement IDs.' }, 400);
+  }
+  const user = ctx.currentUser!;
+  syncUserAchievements(ctx.db, user.id);
+  const unlockedSet = new Set(
+    (ctx.db.userAchievements || [])
+      .filter((a) => a.userId === user.id && Boolean(a.unlockedAt))
+      .map((a) => a.achievementId),
+  );
+  const sanitized: string[] = [];
+  for (const id of rawIds) {
+    if (!unlockedSet.has(id)) {
+      return jsonResponse({ error: 'Only unlocked achievements can be featured on your profile.' }, 403);
+    }
+    if (!sanitized.includes(id) && sanitized.length < 3) {
+      sanitized.push(id);
+    }
+  }
+  user.featuredAchievementIds = sanitized;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary: buildHopXpProfileSummary(ctx.db, user, true) });
+});
+
+register('POST', '/api/hopxp/dismiss-milestone', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const user = ctx.currentUser!;
+  const level = Math.max(1, Math.min(user.xpLevel || 1, Number(body['level']) || user.xpLevel || 1));
+  user.dismissedMilestoneLevel = Math.max(user.dismissedMilestoneLevel || 1, level);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, dismissedMilestoneLevel: user.dismissedMilestoneLevel });
+});
+
+register('POST', '/api/hopxp/award', (ctx) => {
+  return jsonResponse(
+    { error: 'HopXP is awarded automatically by verified server actions and cannot be set by client requests.' },
+    403,
+  );
+});
+
+register('PATCH', '/api/hopxp/xp', (ctx) => {
+  return jsonResponse(
+    { error: 'HopXP balance is server-authoritative and cannot be modified by clients.' },
+    403,
+  );
+});
+
+// ============================================================================
+// SEGMENT 2 — HOPSTREAKS ROUTES
+// ============================================================================
+register('GET', '/api/streaks/me', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const tz = ctx.url.searchParams.get('timeZone');
+  if (tz) {
+    ctx.currentUser!.streakTimeZone = validateTimeZone(tz);
+    await ctx.adapter.saveDb(ctx.db);
+  }
+  return jsonResponse({ summary: buildHopStreakSummary(ctx.db, ctx.currentUser!) });
+});
+
+register('PATCH', '/api/streaks/settings', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const user = ctx.currentUser!;
+  if (typeof body['timeZone'] === 'string') {
+    user.streakTimeZone = validateTimeZone(body['timeZone']);
+  }
+  if (typeof body['friendStreakOptIn'] === 'boolean') {
+    user.friendStreakOptIn = body['friendStreakOptIn'];
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary: buildHopStreakSummary(ctx.db, user), user: toPrivateAccount(ctx.db, user) });
+});
+
+register('POST', '/api/streaks/freeze', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const res = applyStreakFreezeForYesterday(ctx.db, ctx.currentUser!);
+  if (!res.ok) return jsonResponse({ error: res.reason || 'Cannot apply streak freeze.' }, 400);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, frozenDay: res.frozenDay, summary: buildHopStreakSummary(ctx.db, ctx.currentUser!) });
+});
+
+register('POST', '/api/streaks/set', () => {
+  return jsonResponse({ error: 'HopStreaks are calculated server-side from verified activity and cannot be edited by clients.' }, 403);
+});
+
+// ============================================================================
+// SEGMENT 3 — HOPEVOLUTION ROUTES
+// ============================================================================
+register('GET', '/api/evolution/me', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const summary = evaluateAndSyncHopEvolution(ctx.db, ctx.currentUser!);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary });
+});
+
+register('GET', '/api/users/:id/evolution', async (ctx) => {
+  const target = ctx.db.users.find(
+    (u) => (u.id === ctx.params.id || u.username === ctx.params.id) && !isUserHiddenPublicly(u),
+  );
+  if (!target) return jsonResponse({ error: 'Profile not found.' }, 404);
+  const summary = evaluateAndSyncHopEvolution(ctx.db, target);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary });
+});
+
+register('PATCH', '/api/evolution/cosmetics', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  if (body['stageId'] !== undefined || body['totalScore'] !== undefined) {
+    return jsonResponse({ error: 'Evolution stage and scores are server-authoritative and cannot be modified by clients.' }, 403);
+  }
+  const res = equipEvolutionCosmetic(ctx.db, ctx.currentUser!, {
+    equippedFrameId: body['equippedFrameId'] === null ? null : typeof body['equippedFrameId'] === 'string' ? body['equippedFrameId'] : undefined,
+    equippedEffectId: body['equippedEffectId'] === null ? null : typeof body['equippedEffectId'] === 'string' ? body['equippedEffectId'] : undefined,
+    equippedBadgeId: body['equippedBadgeId'] === null ? null : typeof body['equippedBadgeId'] === 'string' ? body['equippedBadgeId'] : undefined,
+  });
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary: res.summary, user: toPrivateAccount(ctx.db, ctx.currentUser!) });
+});
+
+register('POST', '/api/evolution/set', () => {
+  return jsonResponse({ error: 'HopEvolution progression is computed server-side.' }, 403);
+});
+
+// ============================================================================
+// SEGMENT 4 — LIVE REACTIONS & INTERACTIVE POLLS
+// ============================================================================
+register('POST', '/api/content/:targetType/:id/react', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const targetType = ctx.params.targetType as ReactionTargetType;
+  if (!['video', 'moment', 'challenge_entry'].includes(targetType)) {
+    return jsonResponse({ error: 'Unsupported target type.' }, 400);
+  }
+  if (!checkRateLimit(`react:${ctx.currentUser!.id}`, 60, 60_000)) {
+    return jsonResponse({ error: 'Reaction rate limit reached. Please wait a moment.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const reactionType = body['reactionType'] === null ? null : (String(body['reactionType'] || '') as ContentReactionType);
+  const res = setContentReaction(ctx.db, ctx.currentUser!, targetType, ctx.params.id, reactionType);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  if (reactionType !== null) {
+    recordQuestCounter(ctx.db, ctx.currentUser!, 'reactions', 1);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary: res.summary });
+});
+
+register('POST', '/api/videos/:id/poll/vote', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const optionId = String(body['optionId'] || '').trim();
+  const res = voteInteractivePoll(ctx.db, ctx.currentUser!, ctx.params.id, optionId);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  recordQuestCounter(ctx.db, ctx.currentUser!, 'comments', 1);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ poll: res.poll });
+});
+
+register('POST', '/api/videos/:id/poll/close', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const poll = (ctx.db.interactivePolls || []).find((p) => p.videoId === ctx.params.id);
+  if (!poll) return jsonResponse({ error: 'Poll not found.' }, 404);
+  if (poll.creatorId !== actor.id && !hasStaffConsoleAccess(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Only the creator or staff can close this poll.' }, 403);
+  }
+  poll.isClosed = true;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, isClosed: true });
+});
+
+// ============================================================================
+// SEGMENT 5 — HOPCHALLENGES
+// ============================================================================
+register('GET', '/api/challenges', (ctx) => {
+  const challenges = listChallengesForViewer(ctx.db, ctx.currentUser?.id || null);
+  return jsonResponse({ challenges });
+});
+
+register('GET', '/api/challenges/:id', (ctx) => {
+  const detail = buildChallengeDetail(ctx.db, ctx.params.id, ctx.currentUser || null);
+  if (!detail) return jsonResponse({ error: 'Challenge not found.' }, 404);
+  return jsonResponse(detail);
+});
+
+register('POST', '/api/challenges', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!hasStaffConsoleAccess(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Only authorized HopPic staff can create official challenges.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim();
+  const description = String(body['description'] || '').trim();
+  const rules = String(body['rules'] || '').trim();
+  const category = String(body['category'] || 'All Edits').trim() as HopChallengeRecord['category'];
+  const artworkUrl = sanitizeExternalHttpUrl(String(body['artworkUrl'] || '')) || '';
+  const votingEnabled = body['votingEnabled'] !== false;
+  const isFeatured = Boolean(body['isFeatured']);
+  const rewardXp = Math.max(0, Math.min(200, Math.round(Number(body['rewardXp']) || 60)));
+  const rewardBadgeLabel = String(body['rewardBadgeLabel'] || 'Challenge Creator').trim().slice(0, 40) || 'Challenge Creator';
+  const startsMs = body['startsAt'] ? Date.parse(String(body['startsAt'])) : Date.now();
+  const closesMs = body['closesAt'] ? Date.parse(String(body['closesAt'])) : Date.now() + 7 * 86_400_000;
+
+  if (title.length < 3 || title.length > 80) {
+    return jsonResponse({ error: 'Challenge title must be 3 to 80 characters.' }, 400);
+  }
+  if (!Number.isFinite(closesMs) || closesMs <= startsMs) {
+    return jsonResponse({ error: 'Closing date must be after start date.' }, 400);
+  }
+
+  const now = new Date().toISOString();
+  const ch: HopChallengeRecord = {
+    id: `chg_${crypto.randomBytes(6).toString('hex')}`,
+    title,
+    description: description || 'Showcase your best original edit for the community.',
+    rules: rules || 'Submit your own original HopPic edit following community guidelines.',
+    artworkUrl,
+    category,
+    status: startsMs > Date.now() ? 'upcoming' : 'active',
+    isFeatured,
+    votingEnabled,
+    startsAt: new Date(startsMs).toISOString(),
+    closesAt: new Date(closesMs).toISOString(),
+    rewardXp,
+    rewardBadgeLabel,
+    createdByUserId: actor.id,
+    createdByUsername: actor.username,
+    entriesCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (!Array.isArray(ctx.db.challenges)) ctx.db.challenges = [];
+  ctx.db.challenges.unshift(ch);
+  recordStaffChallengeAudit(ctx.db, actor, 'CHALLENGE_CREATED', ch.id, `Created challenge "${ch.title}"`);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ challenge: ch }, 201);
+});
+
+register('PATCH', '/api/challenges/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!hasStaffConsoleAccess(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Only authorized HopPic staff can edit or close official challenges.' }, 403);
+  }
+  const ch = (ctx.db.challenges || []).find((c) => c.id === ctx.params.id);
+  if (!ch) return jsonResponse({ error: 'Challenge not found.' }, 404);
+  const body = await ctx.bodyJson();
+  if (typeof body['title'] === 'string' && body['title'].trim().length >= 3) ch.title = body['title'].trim().slice(0, 80);
+  if (typeof body['description'] === 'string') ch.description = body['description'].trim();
+  if (typeof body['rules'] === 'string') ch.rules = body['rules'].trim();
+  if (typeof body['isFeatured'] === 'boolean') ch.isFeatured = body['isFeatured'];
+  if (typeof body['votingEnabled'] === 'boolean') ch.votingEnabled = body['votingEnabled'];
+  if (['upcoming', 'active', 'completed'].includes(String(body['status']))) {
+    ch.status = body['status'] as HopChallengeRecord['status'];
+  }
+  if (typeof body['closesAt'] === 'string' && Number.isFinite(Date.parse(body['closesAt']))) {
+    ch.closesAt = new Date(Date.parse(body['closesAt'])).toISOString();
+  }
+  ch.updatedAt = new Date().toISOString();
+  recordStaffChallengeAudit(ctx.db, actor, 'CHALLENGE_UPDATED', ch.id, `Updated challenge "${ch.title}" (${ch.status})`);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ challenge: listChallengesForViewer(ctx.db, actor.id).find((x) => x.id === ch.id) });
+});
+
+register('POST', '/api/challenges/:id/submit', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const ch = (db.challenges || []).find((c) => c.id === ctx.params.id);
+  if (!ch) return jsonResponse({ error: 'Challenge not found.' }, 404);
+  if (computeChallengeStatus(ch) !== 'active') {
+    return jsonResponse({ error: 'This challenge is not currently accepting submissions.' }, 400);
+  }
+  const body = await ctx.bodyJson();
+  const videoId = String(body['videoId'] || '').trim();
+  const note = String(body['note'] || '').trim().slice(0, 180);
+  const video = db.videos.find((v) => v.id === videoId && !v.isArchived);
+  if (!video) return jsonResponse({ error: 'Video not found.' }, 404);
+  if (video.creatorId !== user.id) {
+    return jsonResponse({ error: 'You can only submit your own original HopPic videos.' }, 403);
+  }
+  if (video.visibility !== 'public') {
+    return jsonResponse({ error: 'Only public HopPic videos can enter public challenges.' }, 400);
+  }
+  if (video.rightsBasis === 'authorised_embed') {
+    return jsonResponse({ error: 'Challenges require an original upload or creator-licensed edit.' }, 400);
+  }
+  if (ch.category !== 'All Edits' && video.editCategory && video.editCategory !== ch.category) {
+    return jsonResponse({ error: `This challenge requires edits in "${ch.category}".` }, 400);
+  }
+  if (!Array.isArray(db.challengeEntries)) db.challengeEntries = [];
+  if (db.challengeEntries.some((e) => e.challengeId === ch.id && e.creatorId === user.id)) {
+    return jsonResponse({ error: 'You have already submitted an entry to this challenge.' }, 409);
+  }
+  const entry: HopChallengeEntry = {
+    id: `che_${crypto.randomBytes(6).toString('hex')}`,
+    challengeId: ch.id,
+    videoId: video.id,
+    creatorId: user.id,
+    creatorUsername: user.username,
+    creatorDisplayName: user.displayName,
+    creatorAvatarUrl: user.avatarUrl || '',
+    videoTitle: video.title,
+    videoPosterUrl: video.posterUrl,
+    videoUrl: video.videoUrl,
+    note,
+    votesCount: 0,
+    createdAt: new Date().toISOString(),
+  };
+  db.challengeEntries.unshift(entry);
+  video.challengeId = ch.id;
+
+  const xpTx = awardHopXp(db, {
+    userId: user.id,
+    ruleKey: 'challenge_participation',
+    reason: `Submitted "${video.title}" to challenge "${ch.title}"`,
+    referenceId: ch.id,
+    dedupeKey: `challenge_submit:${ch.id}:${user.id}`,
+    customXpDelta: Math.min(150, Math.max(25, ch.rewardXp || 50)),
+  });
+  recordDailyStreakActivity(db, user.id, 'challenge_submit');
+  if (xpTx) {
+    pushActivityEntry(db, {
+      userId: user.id,
+      kind: 'challenge_reward',
+      title: `Joined challenge: ${ch.title}`,
+      detail: `Earned +${xpTx.xpDelta} free HopXP`,
+      targetId: ch.id,
+    });
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ entry, detail: buildChallengeDetail(db, ch.id, user) }, 201);
+});
+
+register('POST', '/api/challenges/:id/entries/:entryId/vote', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  if (!checkRateLimit(`chg_vote:${user.id}`, 30, 60_000)) {
+    return jsonResponse({ error: 'Voting rate limit reached. Please wait a moment.' }, 429);
+  }
+  const ch = (db.challenges || []).find((c) => c.id === ctx.params.id);
+  if (!ch) return jsonResponse({ error: 'Challenge not found.' }, 404);
+  if (!ch.votingEnabled || computeChallengeStatus(ch) !== 'active') {
+    return jsonResponse({ error: 'Community voting is closed for this challenge.' }, 400);
+  }
+  const entry = (db.challengeEntries || []).find((e) => e.id === ctx.params.entryId && e.challengeId === ch.id);
+  if (!entry) return jsonResponse({ error: 'Challenge entry not found.' }, 404);
+  if (entry.creatorId === user.id) {
+    return jsonResponse({ error: 'Creators cannot vote for their own challenge entry.' }, 403);
+  }
+  if (!Array.isArray(db.challengeVotes)) db.challengeVotes = [];
+  const existing = db.challengeVotes.find((v) => v.challengeId === ch.id && v.userId === user.id);
+  if (existing) {
+    if (existing.entryId === entry.id) {
+      db.challengeVotes = db.challengeVotes.filter((v) => !(v.challengeId === ch.id && v.userId === user.id));
+    } else {
+      existing.entryId = entry.id;
+      existing.createdAt = new Date().toISOString();
+    }
+  } else {
+    db.challengeVotes.push({ challengeId: ch.id, entryId: entry.id, userId: user.id, createdAt: new Date().toISOString() });
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ detail: buildChallengeDetail(db, ch.id, user) });
+});
+
+// ============================================================================
+// SEGMENT 6 — HOPTOGETHER COLLABORATIONS & SHARED DRAFTS
+// ============================================================================
+register('GET', '/api/collaborations/me', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const incoming = (db.collaborationInvites || []).filter((i) => i.inviteeId === user.id);
+  const outgoing = (db.collaborationInvites || []).filter((i) => i.inviterId === user.id);
+  const drafts = (db.sharedDrafts || [])
+    .filter((d) => d.ownerId === user.id || d.collaboratorIds.includes(user.id))
+    .map((d) => ({
+      ...d,
+      collaboratorSummaries: d.collaboratorIds.map((cid) => {
+        const u = db.users.find((x) => x.id === cid);
+        return {
+          userId: cid,
+          username: u?.username || 'creator',
+          displayName: u?.displayName || 'Creator',
+          avatarUrl: u?.avatarUrl || '',
+        };
+      }),
+    }));
+  return jsonResponse({ incoming, outgoing, drafts });
+});
+
+register('POST', '/api/collaborations/invite', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const targetType = body['targetType'] === 'draft' ? ('draft' as const) : ('video' as const);
+  const targetId = String(body['targetId'] || '').trim();
+  const username = String(body['username'] || '').trim().replace(/^@/, '').toLowerCase();
+  const roleLabel = String(body['roleLabel'] || 'Co-Creator').trim().slice(0, 32) || 'Co-Creator';
+
+  const invitee = db.users.find((u) => u.username.toLowerCase() === username && u.accountState !== 'suspended');
+  if (!invitee || invitee.id === actor.id || isBlockedBetween(actor, invitee)) {
+    return jsonResponse({ error: 'Cannot invite this account to collaborate.' }, 404);
+  }
+
+  let targetTitle = '';
+  if (targetType === 'video') {
+    const vid = db.videos.find((v) => v.id === targetId && !v.isArchived);
+    if (!vid || vid.creatorId !== actor.id) return jsonResponse({ error: 'Only the video owner can invite collaborators.' }, 403);
+    targetTitle = vid.title;
+  } else {
+    const draft = (db.sharedDrafts || []).find((d) => d.id === targetId);
+    if (!draft || draft.ownerId !== actor.id) return jsonResponse({ error: 'Only the shared draft owner can invite collaborators.' }, 403);
+    targetTitle = draft.title;
+  }
+
+  if (!Array.isArray(db.collaborationInvites)) db.collaborationInvites = [];
+  if (db.collaborationInvites.some((i) => i.targetType === targetType && i.targetId === targetId && i.inviteeId === invitee.id && (i.status === 'pending' || i.status === 'accepted'))) {
+    return jsonResponse({ error: 'Collaboration invite already exists for this creator.' }, 409);
+  }
+
+  const inv: CollaborationInviteRecord = {
+    id: `col_${crypto.randomBytes(6).toString('hex')}`,
+    inviterId: actor.id,
+    inviterUsername: actor.username,
+    inviterDisplayName: actor.displayName,
+    inviterAvatarUrl: actor.avatarUrl || '',
+    inviteeId: invitee.id,
+    inviteeUsername: invitee.username,
+    inviteeDisplayName: invitee.displayName,
+    inviteeAvatarUrl: invitee.avatarUrl || '',
+    targetType,
+    targetId,
+    targetTitle,
+    roleLabel,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    respondedAt: null,
+  };
+  db.collaborationInvites.unshift(inv);
+  const prefs = invitee.notificationPrefs || createDefaultNotificationPreferences();
+  if (prefs.collaborationInvites) {
+    pushActivityEntry(db, {
+      userId: invitee.id,
+      kind: 'collaboration_invite',
+      title: `@${actor.username} invited you to collaborate`,
+      detail: `${targetType === 'draft' ? 'Shared draft' : 'Video'}: "${targetTitle}"`,
+      targetId: inv.id,
+    });
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ invite: inv }, 201);
+});
+
+register('POST', '/api/collaborations/:id/respond', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const inv = (db.collaborationInvites || []).find((i) => i.id === ctx.params.id);
+  if (!inv) return jsonResponse({ error: 'Collaboration invite not found.' }, 404);
+  if (inv.inviteeId !== actor.id) return jsonResponse({ error: 'Only the invited creator can respond.' }, 403);
+  const body = await ctx.bodyJson();
+  const decision = body['decision'] === 'accepted' ? 'accepted' : body['decision'] === 'declined' ? 'declined' : null;
+  if (!decision) return jsonResponse({ error: 'Decision must be accepted or declined.' }, 400);
+
+  inv.status = decision;
+  inv.respondedAt = new Date().toISOString();
+  if (decision === 'accepted') {
+    if (inv.targetType === 'draft') {
+      const draft = (db.sharedDrafts || []).find((d) => d.id === inv.targetId);
+      if (draft && !draft.collaboratorIds.includes(actor.id)) {
+        draft.collaboratorIds.push(actor.id);
+        draft.revisions.unshift({
+          id: `rev_${crypto.randomBytes(4).toString('hex')}`,
+          actorId: actor.id,
+          actorUsername: actor.username,
+          summary: `@${actor.username} accepted collaborator role (${inv.roleLabel})`,
+          createdAt: inv.respondedAt,
+        });
+      }
+    }
+    awardHopXp(db, {
+      userId: actor.id,
+      ruleKey: 'collaboration_action',
+      reason: `Joined collaboration on "${inv.targetTitle}"`,
+      referenceId: inv.id,
+      dedupeKey: `collab_accept:${inv.id}:${actor.id}`,
+    });
+    awardHopXp(db, {
+      userId: inv.inviterId,
+      ruleKey: 'collaboration_action',
+      reason: `Collaborated with @${actor.username} on "${inv.targetTitle}"`,
+      referenceId: inv.id,
+      dedupeKey: `collab_accept:${inv.id}:${inv.inviterId}`,
+    });
+    recordDailyStreakActivity(db, actor.id, 'collaboration_accepted');
+    evaluateAndSyncHopEvolution(db, actor);
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ invite: inv });
+});
+
+register('DELETE', '/api/collaborations/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const inv = (db.collaborationInvites || []).find((i) => i.id === ctx.params.id);
+  if (!inv) return jsonResponse({ error: 'Collaboration record not found.' }, 404);
+  if (inv.inviterId !== actor.id && inv.inviteeId !== actor.id) {
+    return jsonResponse({ error: 'Only the owner or invited collaborator can remove this collaboration.' }, 403);
+  }
+  inv.status = 'removed';
+  inv.respondedAt = new Date().toISOString();
+  if (inv.targetType === 'draft') {
+    const draft = (db.sharedDrafts || []).find((d) => d.id === inv.targetId);
+    if (draft) {
+      draft.collaboratorIds = draft.collaboratorIds.filter((id) => id !== inv.inviteeId);
+      draft.revisions.unshift({
+        id: `rev_${crypto.randomBytes(4).toString('hex')}`,
+        actorId: actor.id,
+        actorUsername: actor.username,
+        summary: `@${actor.username} removed @${inv.inviteeUsername} from draft`,
+        createdAt: inv.respondedAt,
+      });
+    }
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/drafts', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim();
+  if (title.length < 2 || title.length > 100) {
+    return jsonResponse({ error: 'Draft title must be 2 to 100 characters.' }, 400);
+  }
+  const now = new Date().toISOString();
+  const draft: SharedDraftProject = {
+    id: `dft_${crypto.randomBytes(6).toString('hex')}`,
+    ownerId: actor.id,
+    ownerUsername: actor.username,
+    ownerDisplayName: actor.displayName,
+    title,
+    caption: String(body['caption'] || '').trim().slice(0, 400),
+    hashtags: Array.isArray(body['hashtags']) ? body['hashtags'].map((x) => String(x).trim()).filter(Boolean).slice(0, 8) : [],
+    soundTitle: String(body['soundTitle'] || 'Original Audio').trim().slice(0, 80),
+    videoFilter: String(body['videoFilter'] || 'none').trim(),
+    textOverlay: String(body['textOverlay'] || '').trim().slice(0, 120),
+    clipNotes: String(body['clipNotes'] || '').trim().slice(0, 600),
+    collaboratorIds: [],
+    revisions: [{ id: `rev_${crypto.randomBytes(4).toString('hex')}`, actorId: actor.id, actorUsername: actor.username, summary: 'Created shared draft project', createdAt: now }],
+    publishedVideoId: null,
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (!Array.isArray(db.sharedDrafts)) db.sharedDrafts = [];
+  db.sharedDrafts.unshift(draft);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ draft }, 201);
+});
+
+register('PATCH', '/api/drafts/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const draft = (db.sharedDrafts || []).find((d) => d.id === ctx.params.id);
+  if (!draft) return jsonResponse({ error: 'Draft not found.' }, 404);
+  if (draft.ownerId !== actor.id && !draft.collaboratorIds.includes(actor.id)) {
+    return jsonResponse({ error: 'You do not have access to this private draft project.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const changedFields: string[] = [];
+  if (typeof body['title'] === 'string' && body['title'].trim().length >= 2) {
+    draft.title = body['title'].trim().slice(0, 100);
+    changedFields.push('title');
+  }
+  if (typeof body['caption'] === 'string') {
+    draft.caption = body['caption'].trim().slice(0, 400);
+    changedFields.push('caption');
+  }
+  if (typeof body['clipNotes'] === 'string') {
+    draft.clipNotes = body['clipNotes'].trim().slice(0, 600);
+    changedFields.push('notes');
+  }
+  if (typeof body['textOverlay'] === 'string') {
+    draft.textOverlay = body['textOverlay'].trim().slice(0, 120);
+    changedFields.push('overlay');
+  }
+  draft.updatedAt = new Date().toISOString();
+  draft.revisions.unshift({
+    id: `rev_${crypto.randomBytes(4).toString('hex')}`,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    summary: `Edited ${changedFields.join(', ') || 'draft'}`,
+    createdAt: draft.updatedAt,
+  });
+  if (draft.revisions.length > 30) draft.revisions.length = 30;
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ draft });
+});
+
+register('DELETE', '/api/drafts/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const idx = (db.sharedDrafts || []).findIndex((d) => d.id === ctx.params.id);
+  if (idx < 0) return jsonResponse({ error: 'Draft not found.' }, 404);
+  if (db.sharedDrafts![idx].ownerId !== actor.id) {
+    return jsonResponse({ error: 'Only the draft owner can delete a shared draft project.' }, 403);
+  }
+  db.sharedDrafts!.splice(idx, 1);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/drafts/:id/publish', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const draft = (db.sharedDrafts || []).find((d) => d.id === ctx.params.id);
+  if (!draft) return jsonResponse({ error: 'Draft not found.' }, 404);
+  if (draft.ownerId !== actor.id) {
+    return jsonResponse({ error: 'Only the project owner can publish this collaborative draft.' }, 403);
+  }
+  const now = new Date().toISOString();
+  draft.status = 'published';
+  draft.updatedAt = now;
+  draft.revisions.unshift({
+    id: `rev_${crypto.randomBytes(4).toString('hex')}`,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    summary: 'Marked draft ready / published by owner',
+    createdAt: now,
+  });
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ draft });
+});
+
+// ============================================================================
+// SEGMENT 7 — HOPMOMENTS (TEMPORARY PHOTO / SHORT-VIDEO / TEXT MOMENTS)
+// ============================================================================
+register('GET', '/api/moments', (ctx) => {
+  const moments = listVisibleMoments(ctx.db, ctx.currentUser || null);
+  return jsonResponse({ moments });
+});
+
+register('POST', '/api/moments', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  purgeExpiredMoments(db);
+
+  const ctype = (ctx.request.headers.get('content-type') || '').toLowerCase();
+  let mediaType: 'text' | 'image' | 'video' = 'text';
+  let mediaUrl = '';
+  let caption = '';
+  let backgroundTone = '#123B68';
+  let audience: 'public' | 'friends' = 'public';
+
+  if (ctype.includes('multipart/form-data')) {
+    const form = await ctx.request.formData();
+    caption = String(form.get('caption') || '').trim().slice(0, 220);
+    backgroundTone = String(form.get('backgroundTone') || '#123B68').trim().slice(0, 32);
+    audience = form.get('audience') === 'friends' ? 'friends' : 'public';
+    const fileEntry = form.get('media');
+    if (fileEntry && fileEntry instanceof File && fileEntry.size > 0) {
+      const rawBytes = new Uint8Array(await fileEntry.arrayBuffer());
+      const declaredMime = (fileEntry.type || '').toLowerCase();
+      const isVid = declaredMime.startsWith('video/');
+      const guard = validateUploadSignature(
+        rawBytes,
+        declaredMime,
+        isVid ? 'video' : 'animated_profile_media',
+        isVid ? 12 * 1024 * 1024 : 6 * 1024 * 1024,
+      );
+      if (!guard.ok) {
+        return jsonResponse({ error: guard.reason || 'Moment media blocked by Upload Guard.' }, 400);
+      }
+      mediaType = isVid ? 'video' : 'image';
+      const ext = guard.detectedType === 'jpeg' ? 'jpg' : guard.detectedType;
+      const filename = `moment_${user.id}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
+      if (ctx.adapter.saveLocalUpload) {
+        mediaUrl = await ctx.adapter.saveLocalUpload(filename, rawBytes);
+      } else if (isSupabaseConfigured(ctx.adapter.env)) {
+        const res = await uploadToSupabaseStorage({ objectPath: `moments/${user.id}/${filename}`, bytes: rawBytes, contentType: declaredMime }, ctx.adapter.env);
+        if (res.ok) mediaUrl = res.publicUrl;
+      }
+    }
+  } else {
+    const body = await ctx.bodyJson();
+    caption = String(body['caption'] || '').trim().slice(0, 220);
+    backgroundTone = String(body['backgroundTone'] || '#123B68').trim().slice(0, 32);
+    audience = body['audience'] === 'friends' ? 'friends' : 'public';
+    const safeUrl = sanitizeExternalHttpUrl(String(body['mediaUrl'] || ''));
+    if (safeUrl) {
+      mediaUrl = safeUrl;
+      mediaType = body['mediaType'] === 'video' ? 'video' : 'image';
+    }
+  }
+
+  if (mediaType === 'text' && caption.length < 1) {
+    return jsonResponse({ error: 'Add a caption, photo, or short video to publish your HopMoment.' }, 400);
+  }
+
+  const nowMs = Date.now();
+  const moment: HopMomentRecord = {
+    id: `mom_${crypto.randomBytes(6).toString('hex')}`,
+    userId: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl || '',
+    mediaType,
+    mediaUrl,
+    caption,
+    backgroundTone,
+    audience,
+    viewsCount: 0,
+    viewerIds: [],
+    reactionsSummary: { totalCount: 0, counts: { like: 0, love: 0, laugh: 0, surprised: 0, supportive: 0 }, viewerReaction: null },
+    createdAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + 24 * 60 * 60 * 1000).toISOString(),
+  };
+  if (!Array.isArray(db.moments)) db.moments = [];
+  db.moments.unshift(moment);
+  recordDailyStreakActivity(db, user.id, 'moment_posted');
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ moment }, 201);
+});
+
+register('POST', '/api/moments/:id/view', async (ctx) => {
+  purgeExpiredMoments(ctx.db);
+  const moment = (ctx.db.moments || []).find((m) => m.id === ctx.params.id);
+  if (!moment) return jsonResponse({ error: 'Moment expired or not found.' }, 404);
+  if (ctx.currentUser && !moment.viewerIds.includes(ctx.currentUser.id)) {
+    moment.viewerIds.push(ctx.currentUser.id);
+    moment.viewsCount = moment.viewerIds.length;
+    await ctx.adapter.saveDb(ctx.db);
+  }
+  return jsonResponse({ ok: true, viewsCount: moment.viewsCount });
+});
+
+register('POST', '/api/moments/:id/react', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const reactionType = body['reactionType'] === null ? null : (String(body['reactionType'] || '') as ContentReactionType);
+  const res = setContentReaction(ctx.db, ctx.currentUser!, 'moment', ctx.params.id, reactionType);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ summary: res.summary });
+});
+
+register('DELETE', '/api/moments/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const idx = (ctx.db.moments || []).findIndex((m) => m.id === ctx.params.id);
+  if (idx < 0) return jsonResponse({ error: 'Moment not found.' }, 404);
+  const target = ctx.db.moments![idx];
+  if (target.userId !== actor.id && !canPerformModerationEnforcement(actor.role)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  ctx.db.moments!.splice(idx, 1);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true });
+});
+
+// ============================================================================
+// SEGMENT 8 — HOPCOLLECTIONS
+// ============================================================================
+register('GET', '/api/collections/public', (ctx) => {
+  const viewer = ctx.currentUser || null;
+  const collections = (ctx.db.collections || [])
+    .filter((c) => c.visibility === 'public')
+    .map((c) => resolveCollectionForViewer(ctx.db, c, viewer))
+    .filter((c): c is HopCollectionRecord => Boolean(c));
+  return jsonResponse({ collections });
+});
+
+register('GET', '/api/users/:id/collections', (ctx) => {
+  const target = ctx.db.users.find((u) => u.id === ctx.params.id || u.username === ctx.params.id);
+  if (!target || isUserHiddenPublicly(target)) {
+    return jsonResponse({ error: 'Profile not found.' }, 404);
+  }
+  const viewer = ctx.currentUser || null;
+  const collections = (ctx.db.collections || [])
+    .filter((c) => c.ownerId === target.id)
+    .map((c) => resolveCollectionForViewer(ctx.db, c, viewer))
+    .filter((c): c is HopCollectionRecord => Boolean(c));
+  return jsonResponse({ collections });
+});
+
+register('GET', '/api/collections/:id', (ctx) => {
+  const col = (ctx.db.collections || []).find((c) => c.id === ctx.params.id);
+  if (!col) return jsonResponse({ error: 'Collection not found.' }, 404);
+  const resolved = resolveCollectionForViewer(ctx.db, col, ctx.currentUser || null);
+  if (!resolved) return jsonResponse({ error: 'You do not have permission to view this collection.' }, 403);
+  return jsonResponse({ collection: resolved });
+});
+
+register('POST', '/api/collections', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim();
+  const description = String(body['description'] || '').trim().slice(0, 260);
+  const coverImageUrl = sanitizeExternalHttpUrl(String(body['coverImageUrl'] || '')) || '';
+  const visibility = body['visibility'] === 'private' ? ('private' as const) : ('public' as const);
+  if (title.length < 2 || title.length > 70) {
+    return jsonResponse({ error: 'Collection title must be 2 to 70 characters.' }, 400);
+  }
+  const initialIds = Array.isArray(body['videoIds'])
+    ? body['videoIds'].map((x) => String(x).trim()).filter(Boolean).slice(0, 50)
+    : [];
+  const now = new Date().toISOString();
+  const col: HopCollectionRecord = {
+    id: `colset_${crypto.randomBytes(6).toString('hex')}`,
+    ownerId: user.id,
+    ownerUsername: user.username,
+    ownerDisplayName: user.displayName,
+    title,
+    description,
+    coverImageUrl,
+    visibility,
+    videoIds: initialIds,
+    itemsCount: initialIds.length,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (!Array.isArray(db.collections)) db.collections = [];
+  db.collections.unshift(col);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ collection: resolveCollectionForViewer(db, col, user) }, 201);
+});
+
+register('PATCH', '/api/collections/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const col = (ctx.db.collections || []).find((c) => c.id === ctx.params.id);
+  if (!col) return jsonResponse({ error: 'Collection not found.' }, 404);
+  if (col.ownerId !== ctx.currentUser!.id) return jsonResponse({ error: 'Forbidden.' }, 403);
+  const body = await ctx.bodyJson();
+  if (typeof body['title'] === 'string' && body['title'].trim().length >= 2) col.title = body['title'].trim().slice(0, 70);
+  if (typeof body['description'] === 'string') col.description = body['description'].trim().slice(0, 260);
+  if (body['visibility'] === 'public' || body['visibility'] === 'private') col.visibility = body['visibility'];
+  if (typeof body['coverImageUrl'] === 'string') {
+    col.coverImageUrl = sanitizeExternalHttpUrl(body['coverImageUrl']) || '';
+  }
+  col.updatedAt = new Date().toISOString();
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ collection: resolveCollectionForViewer(ctx.db, col, ctx.currentUser!) });
+});
+
+register('DELETE', '/api/collections/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const idx = (ctx.db.collections || []).findIndex((c) => c.id === ctx.params.id);
+  if (idx < 0) return jsonResponse({ error: 'Collection not found.' }, 404);
+  if (ctx.db.collections![idx].ownerId !== ctx.currentUser!.id) return jsonResponse({ error: 'Forbidden.' }, 403);
+  ctx.db.collections!.splice(idx, 1);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/collections/:id/items', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const col = (ctx.db.collections || []).find((c) => c.id === ctx.params.id);
+  if (!col) return jsonResponse({ error: 'Collection not found.' }, 404);
+  if (col.ownerId !== ctx.currentUser!.id) return jsonResponse({ error: 'Forbidden.' }, 403);
+  const body = await ctx.bodyJson();
+  const videoId = String(body['videoId'] || '').trim();
+  const vid = ctx.db.videos.find((v) => v.id === videoId && !v.isArchived);
+  if (!vid) return jsonResponse({ error: 'Video not found.' }, 404);
+  if (vid.visibility !== 'public' && vid.creatorId !== ctx.currentUser!.id) {
+    return jsonResponse({ error: 'You cannot add another creator’s private video to a collection.' }, 403);
+  }
+  if (!col.videoIds.includes(videoId)) {
+    col.videoIds.push(videoId);
+    col.updatedAt = new Date().toISOString();
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ collection: resolveCollectionForViewer(ctx.db, col, ctx.currentUser!) });
+});
+
+register('PATCH', '/api/collections/:id/reorder', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const col = (ctx.db.collections || []).find((c) => c.id === ctx.params.id);
+  if (!col) return jsonResponse({ error: 'Collection not found.' }, 404);
+  if (col.ownerId !== ctx.currentUser!.id) return jsonResponse({ error: 'Forbidden.' }, 403);
+  const body = await ctx.bodyJson();
+  const nextOrder = Array.isArray(body['videoIds']) ? body['videoIds'].map((x) => String(x)) : null;
+  if (!nextOrder) return jsonResponse({ error: 'Provide videoIds array.' }, 400);
+  const allowed = new Set(col.videoIds);
+  const sanitized = nextOrder.filter((id) => allowed.has(id));
+  for (const id of col.videoIds) {
+    if (!sanitized.includes(id)) sanitized.push(id);
+  }
+  col.videoIds = sanitized;
+  col.updatedAt = new Date().toISOString();
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ collection: resolveCollectionForViewer(ctx.db, col, ctx.currentUser!) });
+});
+
+register('DELETE', '/api/collections/:id/items/:videoId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const col = (ctx.db.collections || []).find((c) => c.id === ctx.params.id);
+  if (!col) return jsonResponse({ error: 'Collection not found.' }, 404);
+  if (col.ownerId !== ctx.currentUser!.id) return jsonResponse({ error: 'Forbidden.' }, 403);
+  col.videoIds = col.videoIds.filter((id) => id !== ctx.params.videoId);
+  col.updatedAt = new Date().toISOString();
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ collection: resolveCollectionForViewer(ctx.db, col, ctx.currentUser!) });
+});
+
+// ============================================================================
+// SEGMENT 9 & 10 — DISCOVERY NOT RELEVANT & NOTIFICATION PREFERENCES
+// ============================================================================
+register('POST', '/api/discover/not-relevant', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  if (typeof body['videoId'] === 'string' && body['videoId'].trim()) {
+    if (!Array.isArray(user.notInterestedVideoIds)) user.notInterestedVideoIds = [];
+    if (!user.notInterestedVideoIds.includes(body['videoId'].trim())) {
+      user.notInterestedVideoIds.unshift(body['videoId'].trim());
+    }
+  }
+  if (typeof body['creatorId'] === 'string' && body['creatorId'].trim()) {
+    if (!Array.isArray(user.notInterestedCreatorIds)) user.notInterestedCreatorIds = [];
+    if (!user.notInterestedCreatorIds.includes(body['creatorId'].trim())) {
+      user.notInterestedCreatorIds.unshift(body['creatorId'].trim());
+    }
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, user: toPrivateAccount(ctx.db, user) });
+});
+
+register('PATCH', '/api/notifications/preferences', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const current = user.notificationPrefs || createDefaultNotificationPreferences();
+  user.notificationPrefs = {
+    roomInvites: typeof body['roomInvites'] === 'boolean' ? body['roomInvites'] : current.roomInvites,
+    eventReminders: typeof body['eventReminders'] === 'boolean' ? body['eventReminders'] : current.eventReminders,
+    collaborationInvites: typeof body['collaborationInvites'] === 'boolean' ? body['collaborationInvites'] : current.collaborationInvites,
+    challengeUpdates: typeof body['challengeUpdates'] === 'boolean' ? body['challengeUpdates'] : current.challengeUpdates,
+    streakRemindersMuted: typeof body['streakRemindersMuted'] === 'boolean' ? body['streakRemindersMuted'] : current.streakRemindersMuted,
+  };
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ notificationPrefs: user.notificationPrefs, user: toPrivateAccount(ctx.db, user) });
+});
+
+// ============================================================================
+// PLATFORM UPDATES, POLICY ACKNOWLEDGEMENT, WRAPPED, KUDOS, QUESTS & BOARD
+// ============================================================================
+register('GET', '/api/updates', (ctx) => {
+  const updates =
+    Array.isArray(ctx.db.platformUpdates) && ctx.db.platformUpdates.length > 0
+      ? ctx.db.platformUpdates
+      : DEFAULT_PLATFORM_UPDATES;
+  const latestVersion = updates[0]?.version || CURRENT_PLATFORM_UPDATE_VERSION;
+  const user = ctx.currentUser;
+  const pending = user
+    ? getPendingPlatformUpdates(
+        updates,
+        user.lastAcknowledgedUpdateVersion,
+        user.dismissedUpdateIds || [],
+      )
+    : updates;
+  const needsPolicyReview = Boolean(
+    user && user.agreedPolicyVersion !== CURRENT_POLICY_VERSION,
+  );
+  return jsonResponse({
+    currentPolicyVersion: CURRENT_POLICY_VERSION,
+    latestUpdateVersion: latestVersion,
+    updates,
+    pendingUpdates: pending,
+    hasUnacknowledged: pending.length > 0 || needsPolicyReview,
+    needsPolicyReview,
+    userAgreedPolicyVersion: user?.agreedPolicyVersion ?? null,
+    userPolicyAgreedAt: user?.policyAgreedAt ?? null,
+  });
+});
+
+register('POST', '/api/account/acknowledge-updates', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const user = ctx.currentUser!;
+  const updates =
+    Array.isArray(ctx.db.platformUpdates) && ctx.db.platformUpdates.length > 0
+      ? ctx.db.platformUpdates
+      : DEFAULT_PLATFORM_UPDATES;
+  const latestVersion = updates[0]?.version || CURRENT_PLATFORM_UPDATE_VERSION;
+
+  user.lastAcknowledgedUpdateVersion =
+    typeof body['version'] === 'string' && body['version'].trim()
+      ? body['version'].trim().slice(0, 40)
+      : latestVersion;
+
+  if (!Array.isArray(user.dismissedUpdateIds)) user.dismissedUpdateIds = [];
+  const markIds = Array.isArray(body['updateIds'])
+    ? body['updateIds'].map((x) => String(x).trim()).filter(Boolean)
+    : updates.map((u) => u.id);
+  for (const id of markIds) {
+    if (!user.dismissedUpdateIds.includes(id)) {
+      user.dismissedUpdateIds.push(id);
+    }
+  }
+  if (body['agreeToPolicies'] === true) {
+    user.agreedPolicyVersion = CURRENT_POLICY_VERSION;
+    user.policyAgreedAt = new Date().toISOString();
+    addAuditLog(
+      ctx.db,
+      user.id,
+      user.username,
+      'POLICY_UPDATE_AGREED',
+      'user',
+      user.id,
+      `Accepted updated policies v${CURRENT_POLICY_VERSION}`,
+    );
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    user: toPrivateAccount(ctx.db, user),
+  });
+});
+
+register('POST', '/api/admin/updates', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!hasStaffConsoleAccess(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Authorized HopPic staff role required to publish updates.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim();
+  const summary = String(body['summary'] || '').trim();
+  const category = ['feature', 'policy', 'security', 'community'].includes(String(body['category']))
+    ? (String(body['category']) as PlatformUpdateAnnouncement['category'])
+    : 'feature';
+  const version =
+    String(body['version'] || '').trim().slice(0, 40) ||
+    `${CURRENT_POLICY_VERSION}-${Date.now().toString().slice(-4)}`;
+  const policyChanged = body['policyChanged'] === true;
+  const highlights = Array.isArray(body['highlights'])
+    ? body['highlights'].map((x) => String(x).trim()).filter(Boolean).slice(0, 6)
+    : [];
+  const affectedDocIds = Array.isArray(body['affectedDocIds'])
+    ? body['affectedDocIds']
+        .map((x) => String(x).trim())
+        .filter((x): x is LegalPolicyDocumentId =>
+          ['terms', 'privacy', 'guidelines', 'enforcement', 'copyright', 'retention', 'youth_safety', 'changelog'].includes(x),
+        )
+    : [];
+
+  if (title.length < 4 || title.length > 120) {
+    return jsonResponse({ error: 'Announcement title must be 4 to 120 characters.' }, 400);
+  }
+  if (summary.length < 10 || summary.length > 500) {
+    return jsonResponse({ error: 'Announcement summary must be 10 to 500 characters.' }, 400);
+  }
+
+  const announcement: PlatformUpdateAnnouncement = {
+    id: `upd_${crypto.randomBytes(6).toString('hex')}`,
+    version,
+    title,
+    summary,
+    category,
+    highlights: highlights.length > 0 ? highlights : [summary],
+    policyChanged,
+    affectedDocIds: affectedDocIds.length > 0 ? affectedDocIds : policyChanged ? ['changelog', 'privacy', 'guidelines'] : undefined,
+    publishedAt: new Date().toISOString(),
+    publishedByUsername: actor.username,
+  };
+  if (!Array.isArray(ctx.db.platformUpdates)) {
+    ctx.db.platformUpdates = [...DEFAULT_PLATFORM_UPDATES];
+  }
+  ctx.db.platformUpdates.unshift(announcement);
+  if (ctx.db.platformUpdates.length > 40) {
+    ctx.db.platformUpdates.length = 40;
+  }
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'PLATFORM_UPDATE_PUBLISHED',
+    'config',
+    announcement.id,
+    `Published platform update v${announcement.version}: "${announcement.title}"`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ announcement, updates: ctx.db.platformUpdates }, 201);
+});
+
+register('GET', '/api/wrapped', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const requestedYear = Number(ctx.url.searchParams.get('year') || '');
+  const summary = buildYearlyWrappedForUser(
+    ctx.db,
+    ctx.currentUser!,
+    Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : undefined,
+  );
+  return jsonResponse({ wrapped: summary });
+});
+
+register('GET', '/api/wrapped/:year', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const requestedYear = Number(ctx.params.year);
+  const summary = buildYearlyWrappedForUser(
+    ctx.db,
+    ctx.currentUser!,
+    Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : undefined,
+  );
+  return jsonResponse({ wrapped: summary });
+});
+
+register('GET', '/api/videos/:id/kudos', (ctx) => {
+  const summary = buildKudosSummaryForVideo(ctx.db, ctx.params.id, ctx.currentUser?.id || null);
+  return jsonResponse({ summary });
+});
+
+register('POST', '/api/videos/:id/kudos', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  if (!checkRateLimit(`kudos:${ctx.currentUser!.id}`, 60, 60_000)) {
+    return jsonResponse({ error: 'Kudos rate limit reached. Please wait a moment.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const kudosType = String(body['kudosType'] || '').trim() as CreatorKudosType;
+  const res = toggleCreatorKudos(ctx.db, ctx.currentUser!, ctx.params.id, kudosType);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ awarded: res.awarded, summary: res.summary });
+});
+
+register('GET', '/api/engagement/quests', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const summary = buildUserQuestsSummary(ctx.db, ctx.currentUser!);
+  return jsonResponse({ summary });
+});
+
+register('POST', '/api/engagement/quests/:questId/claim', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const res = claimUserQuestReward(ctx.db, ctx.currentUser!, ctx.params.questId);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    xpAwarded: res.xpAwarded,
+    summary: res.summary,
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  });
+});
+
+register('GET', '/api/engagement/leaderboard', (ctx) => {
+  const bundle = buildCommunityLeaderboards(ctx.db);
+  return jsonResponse({ leaderboard: bundle });
+});
+
+// ============================================================================
 // MAIN DISPATCH ENTRYPOINT (WORKERS & NODE)
 // ============================================================================
 export async function handleWebApiRequest(
@@ -7608,9 +10321,12 @@ export async function handleWebApiRequest(
 
   const cookies = parseCookieHeader(request.headers.get('cookie'));
   const bearerToken = extractBearerToken(request.headers.get('authorization'));
+  const streamQueryToken =
+    url.pathname === '/api/realtime/stream' ? url.searchParams.get('token') : null;
   const sessionId =
     verifySignedSessionCookie(cookies[SESSION_COOKIE_NAME], adapter.env) ||
-    verifySignedSessionCookie(bearerToken, adapter.env);
+    verifySignedSessionCookie(bearerToken, adapter.env) ||
+    verifySignedSessionCookie(streamQueryToken || undefined, adapter.env);
   let currentUser: StoredUser | undefined;
   let currentSessionId: string | undefined;
 
@@ -7619,7 +10335,9 @@ export async function handleWebApiRequest(
     if (session) {
       const user = db.users.find((u) => u.id === session.userId);
       if (user) {
-        session.lastSeenAt = new Date().toISOString();
+        const nowIso = new Date().toISOString();
+        session.lastSeenAt = nowIso;
+        user.lastSeenAt = nowIso;
         currentUser = user;
         currentSessionId = session.id;
       }

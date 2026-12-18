@@ -1386,51 +1386,51 @@ export const SafetyAndAdminModal: React.FC<SafetyAndAdminModalProps> = ({
             </div>
           )}
 
-          {/* COMMUNITY GUIDELINES & PLATFORM ROADMAP */}
+          {/* COMMUNITY GUIDELINES & PLATFORM POLICY SUMMARY */}
           {tab === 'guidelines' && (
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-semibold">HopPic Community Guidelines &amp; Platform Policy</h2>
                 <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                  Keep HopPic safe, original, and welcoming across Web, Android, and upcoming desktop &amp; iOS apps.
+                  Required on sign-up across Web, Android, and iOS—keeping HopPic original, transparent, and safe for every creator.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="text-sm font-semibold">Respect &amp; Kindness</div>
+                  <div className="text-sm font-semibold">Respect, Zero Harassment &amp; Privacy</div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
-                    No harassment, hate speech, threats, impersonation, or sharing anyone&apos;s private information.
+                    Zero tolerance for harassment, hate speech, threats, impersonation, doxxing, or non-consensual sharing of private messages or likenesses.
                   </p>
                 </div>
                 <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="text-sm font-semibold">Safety for Young Creators</div>
+                  <div className="text-sm font-semibold">Youth Safety &amp; 18+ Separation</div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
-                    18+ communities and sensitive reports are separated automatically from teen spaces. Minor safety violations are escalated immediately.
+                    Teen accounts (13–17) stay in standard safety mode automatically. Adult 18+ communities require human-only Selfie + ID verification with immediate document purge.
                   </p>
                 </div>
                 <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="text-sm font-semibold">Downloads &amp; Watermark Attribution</div>
+                  <div className="text-sm font-semibold">Copyright, Sounds &amp; Attribution</div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
-                    HopPic-original clips can be enabled for download with a subtle HopPic watermark and optional @creator handle. External-platform clips link back to their original source and are never downloaded or watermarked on HopPic.
+                    Respect DMCA rules and credit sources. HopPic-original clips can be enabled for watermarked download; external embeds link back to their source without unauthorized re-hosting.
                   </p>
                 </div>
                 <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="text-sm font-semibold">Fair Hype &amp; Anti-Farming</div>
+                  <div className="text-sm font-semibold">Authentic Kudos, HopXP &amp; Quests</div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
-                    Hype is earned authentically or granted via official Founder promo codes—never sold or pay-to-win. Abuse, spam, or self-botting forfeits Hype progress.
+                    Creator Kudos, HopXP, HopQuests, and HopStreaks are 100% free and never pay-to-win. Engagement bots, vote manipulation, or spam duplicates result in progress forfeiture.
                   </p>
                 </div>
                 <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="text-sm font-semibold">HopPic LIVE Safety Roadmap</div>
+                  <div className="text-sm font-semibold">HopPic LIVE Moderation Standards</div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
-                    HopPic remains strictly short-form at launch. HopPic LIVE will only open in a post-launch Month 2–3 safety-gated beta once live moderation and reporting tools are verified.
+                    Creators broadcasting on HopPic LIVE must remain actively present, moderate chat fairly, and prohibit illegal, dangerous, or unverified adult streams.
                   </p>
                 </div>
                 <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="text-sm font-semibold">Reporting, Blocking &amp; Appeals</div>
+                  <div className="text-sm font-semibold">Reporting, Data Rights &amp; Appeals</div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">
-                    Every video&apos;s three-dot menu lets you hide clips, report issues with timestamps, or block creators. Moderation appeals are always reviewed by an independent moderator.
+                    Every video&apos;s three-dot menu supports reporting with timestamps, hiding clips, and blocking. All moderation actions can be appealed in Account Standing for independent review.
                   </p>
                 </div>
               </div>

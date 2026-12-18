@@ -103,7 +103,7 @@ export function resolveShareOrigin(options: ResolveShareOriginOptions): string {
 }
 
 export function buildHopPicShareUrl(
-  params: { videoId?: string; creatorId?: string; soundTitle?: string },
+  params: { videoId?: string; creatorId?: string; soundTitle?: string; liveId?: string },
   options: ResolveShareOriginOptions,
 ): string {
   const origin = resolveShareOrigin(options);
@@ -111,6 +111,7 @@ export function buildHopPicShareUrl(
   if (params.videoId) search.set('video', params.videoId);
   if (params.creatorId) search.set('creator', params.creatorId);
   if (params.soundTitle) search.set('sound', params.soundTitle);
+  if (params.liveId) search.set('live', params.liveId);
   const qs = search.toString();
   return qs ? `${origin}/?${qs}` : `${origin}/`;
 }

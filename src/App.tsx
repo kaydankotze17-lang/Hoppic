@@ -6,7 +6,9 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   FileText,
+  Gift,
   HeartHandshake,
   Home,
   Inbox,
@@ -15,6 +17,7 @@ import {
   Megaphone,
   Moon,
   PlusSquare,
+  Radio,
   RefreshCw,
   Scale,
   Search,
@@ -24,6 +27,7 @@ import {
   Sparkles,
   Sun,
   Trees,
+  Trophy,
   User,
   UserPlus,
   Users,
@@ -31,7 +35,9 @@ import {
 } from 'lucide-react';
 import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
+import { HopMomentsModal } from './components/HopMomentsModal';
 import { HopPicLogo } from './components/HopPicLogo';
+import { PlatformUpdatesModal } from './components/PlatformUpdatesModal';
 import { RegionalNoticeCard } from './components/RegionalNoticeCard';
 import { StaffRecruitmentPopup } from './components/StaffRecruitmentPopup';
 import { VideoFeedView } from './components/VideoFeedView';
@@ -83,6 +89,15 @@ const HopPicPlusView = lazy(() =>
 const HopPicPromoteView = lazy(() =>
   import('./components/HopPicPromoteView').then((m) => ({ default: m.HopPicPromoteView })),
 );
+const LiveView = lazy(() =>
+  import('./components/LiveView').then((m) => ({ default: m.LiveView })),
+);
+const HopChallengesView = lazy(() =>
+  import('./components/HopChallengesView').then((m) => ({ default: m.HopChallengesView })),
+);
+const HopPicWrappedView = lazy(() =>
+  import('./components/HopPicWrappedView').then((m) => ({ default: m.HopPicWrappedView })),
+);
 import {
   applyThemeToDocument,
   formatRoleLabel,
@@ -94,7 +109,9 @@ import type {
   AppearanceSettings,
   CommentPanelHeightMode,
   DiscoveryTopic,
+  LegalPolicyDocumentId,
   PlatformConfigState,
+  PlatformUpdateAnnouncement,
   PrivateAccountDetails,
   PromotionCampaignRecord,
   RegionFeatureKey,
@@ -108,7 +125,10 @@ import type {
 type PrimaryTab =
   | 'home'
   | 'discover'
+  | 'challenges'
+  | 'wrapped'
   | 'friends'
+  | 'live'
   | 'upload'
   | 'inbox'
   | 'profile'
@@ -151,6 +171,12 @@ export default function App() {
       ) {
         return 'plus';
       }
+      if (p.has('live')) {
+        return 'live';
+      }
+      if (p.has('thread')) {
+        return 'inbox';
+      }
     } catch {
       // ignore
     }
@@ -173,7 +199,37 @@ export default function App() {
       return null;
     }
   });
-  const [legalDocId, setLegalDocId] = useState<'terms' | 'privacy' | 'guidelines' | 'enforcement'>('terms');
+  const [inboxThreadId, setInboxThreadId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('thread');
+    } catch {
+      return null;
+    }
+  });
+  const [initialLiveStreamId, setInitialLiveStreamId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('live');
+    } catch {
+      return null;
+    }
+  });
+  const [mobileInConversation, setMobileInConversation] = useState(false);
+  const [legalDocId, setLegalDocId] = useState<LegalPolicyDocumentId>('terms');
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [updatesState, setUpdatesState] = useState<{
+    updates: PlatformUpdateAnnouncement[];
+    currentPolicyVersion: string;
+    latestUpdateVersion: string;
+    hasUnacknowledged: boolean;
+    needsPolicyReview: boolean;
+  } | null>(null);
+  const [guestDismissedUpdateVer, setGuestDismissedUpdateVer] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('hoppic_dismissed_update_version') || '';
+    } catch {
+      return '';
+    }
+  });
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -183,7 +239,7 @@ export default function App() {
     try {
       return normalizeThemeId(window.localStorage.getItem(THEME_PREF_KEY));
     } catch {
-      return 'charcoal';
+      return 'sapphire';
     }
   });
 
@@ -226,6 +282,8 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [myVideos, setMyVideos] = useState<VideoRecord[]>([]);
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
+  const [replyToVideoForUpload, setReplyToVideoForUpload] = useState<VideoRecord | null>(null);
+  const [momentsOpen, setMomentsOpen] = useState(false);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [androidModalOpen, setAndroidModalOpen] = useState(false);
@@ -290,6 +348,21 @@ export default function App() {
       setRegionStatus(res);
     } catch {
       // ignore transient region fetch error
+    }
+  }, []);
+
+  const refreshUpdates = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        updates: PlatformUpdateAnnouncement[];
+        currentPolicyVersion: string;
+        latestUpdateVersion: string;
+        hasUnacknowledged: boolean;
+        needsPolicyReview: boolean;
+      }>('/api/updates');
+      setUpdatesState(res);
+    } catch {
+      // ignore transient updates fetch error
     }
   }, []);
 
@@ -413,7 +486,15 @@ export default function App() {
       const qs = new URLSearchParams(window.location.search);
       const creatorId = qs.get('creator');
       const soundTitle = qs.get('sound');
-      if (creatorId) {
+      const threadId = qs.get('thread');
+      const liveId = qs.get('live');
+      if (liveId) {
+        setInitialLiveStreamId(liveId);
+        setActiveTab('live');
+      } else if (threadId) {
+        setInboxThreadId(threadId);
+        setActiveTab('inbox');
+      } else if (creatorId) {
         setViewingProfileId(creatorId);
         setActiveTab('profile');
       } else if (soundTitle) {
@@ -424,6 +505,12 @@ export default function App() {
       // ignore deep link parse error
     }
   }, [refreshAuth, refreshStatuses]);
+
+  useEffect(() => {
+    if (activeTab !== 'inbox' && mobileInConversation) {
+      setMobileInConversation(false);
+    }
+  }, [activeTab, mobileInConversation]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -438,7 +525,8 @@ export default function App() {
 
   useEffect(() => {
     void refreshRegionStatus();
-  }, [refreshRegionStatus, currentUser?.id, currentUser?.countryOverride]);
+    void refreshUpdates();
+  }, [refreshRegionStatus, refreshUpdates, currentUser?.id, currentUser?.countryOverride]);
 
   useEffect(() => {
     void refreshFeed(feedTab, searchQuery, feedTopic);
@@ -544,7 +632,7 @@ export default function App() {
   }
 
   function toggleThemeQuick() {
-    const order: ThemeId[] = ['charcoal', 'white', 'forest'];
+    const order: ThemeId[] = ['sapphire', 'charcoal', 'white', 'forest'];
     const idx = order.indexOf(activeTheme);
     const nextTheme = order[(idx + 1) % order.length];
     void setThemeChoice(nextTheme);
@@ -580,6 +668,28 @@ export default function App() {
     setSoundLibraryOpen(true);
   }
 
+  async function openDirectChat(target: {
+    userId: string;
+    username?: string;
+    displayName?: string;
+  }) {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      const res = await apiRequest<{ thread: { id: string } }>('/api/inbox/threads', {
+        method: 'POST',
+        body: JSON.stringify({ userId: target.userId }),
+      });
+      setSoundLibraryOpen(false);
+      setInboxThreadId(res.thread.id);
+      setActiveTab('inbox');
+    } catch (err) {
+      setBootError(err instanceof Error ? err.message : 'Unable to open conversation.');
+    }
+  }
+
   const handleUpdateCommentHeight = async (nextHeight: CommentPanelHeightMode) => {
     if (!currentUser) return;
     try {
@@ -608,7 +718,10 @@ export default function App() {
   const desktopNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'discover', label: 'Search & Trending', icon: Search },
+    { id: 'challenges', label: 'Challenges & Quests', icon: Trophy },
+    { id: 'wrapped', label: '2026 Wrapped', icon: Gift },
     { id: 'friends', label: 'Friends', icon: Users },
+    { id: 'live', label: 'HopPic LIVE', icon: Radio },
     { id: 'upload', label: 'Upload Studio', icon: PlusSquare },
     { id: 'inbox', label: 'Inbox', icon: Inbox },
     { id: 'profile', label: 'Profile', icon: User },
@@ -628,7 +741,7 @@ export default function App() {
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
       {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
-      <aside className="hidden lg:flex w-60 shrink-0 flex-col overflow-hidden border-r border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5">
+      <aside className="hp-glass hidden lg:flex w-60 shrink-0 flex-col overflow-hidden border-r border-[var(--hp-border)] p-3.5">
         <div className="shrink-0 px-1.5 pb-2">
           <HopPicLogo size="md" showWordmark variant="badge" />
           <p className="mt-1 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
@@ -708,7 +821,14 @@ export default function App() {
                 <Moon className="h-3.5 w-3.5" />
               )}
               <span>
-                Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'}
+                Theme:{' '}
+                {activeTheme === 'sapphire'
+                  ? 'Sapphire'
+                  : activeTheme === 'charcoal'
+                  ? 'Charcoal'
+                  : activeTheme === 'white'
+                  ? 'White'
+                  : 'Forest'}
               </span>
             </span>
             <span className="text-[var(--hp-muted)]">Next</span>
@@ -721,6 +841,25 @@ export default function App() {
           >
             <Smartphone className="h-3.5 w-3.5" />
             <span>Get Android &amp; iOS App</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setUpdatesOpen(true)}
+            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <BellRing className="h-3.5 w-3.5 shrink-0 text-[#00CFFF]" />
+              <span className="truncate whitespace-nowrap">Updates &amp; Policies</span>
+            </span>
+            {updatesState &&
+              (currentUser
+                ? updatesState.hasUnacknowledged
+                : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) && (
+                <span className="rounded bg-[#00CFFF] px-1.5 py-0.5 text-[9px] font-bold text-[#071426]">
+                  NEW
+                </span>
+              )}
           </button>
 
           <button
@@ -766,7 +905,9 @@ export default function App() {
       {/* MAIN WORKSPACE VIEWPORT */}
       <main
         className={`relative flex-1 overflow-y-auto overflow-x-hidden ${
-          !soundLibraryOpen && activeTab === 'home' ? '' : 'pb-16 lg:pb-0'
+          (!soundLibraryOpen && activeTab === 'home') || (activeTab === 'inbox' && mobileInConversation)
+            ? ''
+            : 'pb-16 lg:pb-0'
         }`}
       >
         {!isOnline && (
@@ -837,6 +978,33 @@ export default function App() {
             />
           </div>
         )}
+
+        {updatesState &&
+          activeTab !== 'home' &&
+          (currentUser
+            ? updatesState.hasUnacknowledged
+            : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) && (
+            <div className="mx-auto max-w-5xl px-4 pt-3 sm:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00CFFF]/40 bg-[#123B68]/50 px-4 py-2.5 text-xs text-white">
+                <div className="flex items-center gap-2">
+                  <BellRing className="h-4 w-4 shrink-0 text-[#00CFFF]" />
+                  <span>
+                    <strong>{updatesState.updates[0]?.title || 'Platform & Policy Update'}:</strong>{' '}
+                    {updatesState.needsPolicyReview
+                      ? 'Expanded Privacy Policy, Community Guidelines & DMCA terms updated.'
+                      : updatesState.updates[0]?.summary}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUpdatesOpen(true)}
+                  className="shrink-0 rounded-lg bg-[#00CFFF] px-3 py-1.5 text-xs font-bold text-[#071426] hover:bg-[#75AFFF]"
+                >
+                  Review Update
+                </button>
+              </div>
+            </div>
+          )}
 
         {soundLibraryOpen ? (
           <Suspense
@@ -933,6 +1101,11 @@ export default function App() {
                     setViewingProfileId(creatorId);
                     setActiveTab('profile');
                   }}
+                  onReplyToVideo={(video) => {
+                    setReplyToVideoForUpload(video);
+                    setActiveTab('upload');
+                  }}
+                  onOpenMoments={() => setMomentsOpen(true)}
                   onOpenReportModal={(target) => {
                     setReportTarget(target);
                     setSafetyModalTab('safety');
@@ -959,6 +1132,8 @@ export default function App() {
                     setViewingProfileId(creatorId);
                     setActiveTab('profile');
                   }}
+                  onOpenChallenges={() => setActiveTab('challenges')}
+                  onOpenCommunities={() => setActiveTab('friends')}
                   onOpenSupportCentre={() => setActiveTab('support')}
                   onReturnHome={() => {
                     setDiscoverInitialQuery('');
@@ -967,11 +1142,64 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'challenges' && (
+                <HopChallengesView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenVideoInFeed={openVideoInFeed}
+                  onUserUpdated={(user) => setCurrentUser(user)}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
+                />
+              )}
+
+              {activeTab === 'wrapped' && (
+                <HopPicWrappedView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
+                  onOpenFeed={() => setActiveTab('home')}
+                />
+              )}
+
               {activeTab === 'friends' && (
                 <FriendsGroupsView
                   currentUser={currentUser}
                   onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
+                  onOpenDirectChat={(target) => void openDirectChat(target)}
+                  onOpenLiveStream={(streamId) => {
+                    if (streamId) setInitialLiveStreamId(streamId);
+                    setActiveTab('live');
+                  }}
                   onOpenReportModal={(target) => {
+                    setReportTarget(target);
+                    setSafetyModalTab('safety');
+                    setSafetyModalOpen(true);
+                  }}
+                />
+              )}
+
+              {activeTab === 'live' && (
+                <LiveView
+                  currentUser={currentUser}
+                  initialStreamId={initialLiveStreamId}
+                  publicShareOrigin={publicShareOrigin || getSavedPublicShareOrigin()}
+                  onClearInitialStreamId={() => setInitialLiveStreamId(null)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
+                  onReportStream={(target) => {
                     setReportTarget(target);
                     setSafetyModalTab('safety');
                     setSafetyModalOpen(true);
@@ -984,6 +1212,8 @@ export default function App() {
                   currentUser={currentUser}
                   myVideos={myVideos}
                   preselectedSound={preselectedSoundForUpload}
+                  replyToVideo={replyToVideoForUpload}
+                  onClearReplyToVideo={() => setReplyToVideoForUpload(null)}
                   onConsumePreselectedSound={() => setPreselectedSoundForUpload(null)}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onUserUpdated={(user) => {
@@ -1000,10 +1230,18 @@ export default function App() {
               {activeTab === 'inbox' && (
                 <InboxView
                   currentUser={currentUser}
+                  initialThreadId={inboxThreadId}
+                  onConsumeInitialThreadId={() => setInboxThreadId(null)}
+                  onMobileConversationChange={setMobileInConversation}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onOpenSafetyCentre={() => {
                     setSafetyModalTab('safety');
                     setSafetyModalOpen(true);
+                  }}
+                  onOpenVideoInFeed={openVideoInFeed}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
                   }}
                   onReportMessage={(target) => {
                     setReportTarget(target);
@@ -1047,6 +1285,13 @@ export default function App() {
                   }}
                   onOpenAndroidApp={() => setAndroidModalOpen(true)}
                   onSelectVideo={openVideoInFeed}
+                  onMessageCreator={(creator) =>
+                    void openDirectChat({
+                      userId: creator.id,
+                      username: creator.username,
+                      displayName: creator.displayName,
+                    })
+                  }
                   onOpenAccountStanding={() => setActiveTab('standing')}
                   onOpenAppearanceStudio={() => setActiveTab('appearance')}
                   onOpenPlus={() => setActiveTab('plus')}
@@ -1057,6 +1302,7 @@ export default function App() {
                     setLegalDocId('terms');
                     setActiveTab('legal');
                   }}
+                  onOpenWrapped={() => setActiveTab('wrapped')}
                 />
               )}
 
@@ -1076,6 +1322,11 @@ export default function App() {
               {activeTab === 'legal' && (
                 <LegalPoliciesView
                   initialDocId={legalDocId}
+                  currentUser={currentUser}
+                  onUserUpdated={(u) => {
+                    setCurrentUser(u);
+                    void refreshUpdates();
+                  }}
                   onNavigateSupport={() => setActiveTab('support')}
                   onNavigateStanding={() => setActiveTab('standing')}
                   onBack={() => setActiveTab('home')}
@@ -1162,10 +1413,12 @@ export default function App() {
       {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav
         aria-label="Mobile primary navigation"
-        className={`fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-6 items-center lg:hidden ${
+        className={`fixed inset-x-0 bottom-0 z-40 ${
+          activeTab === 'inbox' && mobileInConversation ? 'hidden' : 'grid'
+        } h-14 grid-cols-6 items-center lg:hidden ${
           !soundLibraryOpen && activeTab === 'home' && videos.length > 0
             ? 'border-t border-transparent bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white'
-            : 'border-t border-[var(--hp-border)] bg-[var(--hp-surface)]/95 backdrop-blur-md text-[var(--hp-text)]'
+            : 'hp-glass border-t border-[var(--hp-border)] text-[var(--hp-text)]'
         }`}
       >
         {mobileNavItems.map((item) => {
@@ -1224,6 +1477,35 @@ export default function App() {
           void refreshAuth();
         }}
         onRefreshSession={refreshAuth}
+      />
+
+      <HopMomentsModal
+        open={momentsOpen}
+        onClose={() => setMomentsOpen(false)}
+        currentUserId={currentUser?.id || null}
+        onRequireAuth={() => {
+          setMomentsOpen(false);
+          setAuthModalOpen(true);
+        }}
+      />
+
+      <PlatformUpdatesModal
+        isOpen={updatesOpen}
+        onClose={() => setUpdatesOpen(false)}
+        updates={updatesState?.updates || []}
+        currentPolicyVersion={updatesState?.currentPolicyVersion || '2026.12.18'}
+        latestUpdateVersion={updatesState?.latestUpdateVersion || '2026.12.18-1'}
+        needsPolicyAgreement={Boolean(updatesState?.needsPolicyReview)}
+        currentUser={currentUser}
+        onAcknowledged={({ latestUpdateVersion, user }) => {
+          setGuestDismissedUpdateVer(latestUpdateVersion);
+          if (user !== undefined) setCurrentUser(user);
+          void refreshUpdates();
+        }}
+        onOpenPolicyDoc={(docId) => {
+          setLegalDocId(docId);
+          setActiveTab('legal');
+        }}
       />
 
       {safetyModalOpen && (

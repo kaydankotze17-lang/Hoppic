@@ -2,27 +2,29 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --hp-bg: #202124;
-  --hp-surface: #303134;
-  --hp-surface-2: #3c4043;
-  --hp-border: rgba(232, 234, 237, 0.12);
-  --hp-border-strong: rgba(232, 234, 237, 0.24);
-  --hp-accent: #e8eaed;
-  --hp-accent-text: #202124;
-  --hp-brand: #8b5cf6;
-  --hp-brand-strong: #7c3aed;
-  --hp-brand-soft: rgba(139, 92, 246, 0.16);
-  --hp-text: #e8eaed;
-  --hp-muted: #bdc1c6;
-  --hp-danger-text: #f28b82;
-  --hp-danger-bg: rgba(242, 139, 130, 0.14);
-  --hp-danger-border: rgba(242, 139, 130, 0.35);
-  --hp-warn-text: #fdd663;
-  --hp-font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --hp-font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --hp-panel-bg: #303134;
-  --hp-panel-blur: 0px;
-  --hp-custom-bg: none;
+  --hp-bg: #071426;
+  --hp-surface: #0D223E;
+  --hp-surface-2: #123B68;
+  --hp-border: rgba(117, 175, 255, 0.20);
+  --hp-border-strong: rgba(0, 207, 255, 0.34);
+  --hp-accent: #1677FF;
+  --hp-accent-text: #FFFFFF;
+  --hp-cyan: #00CFFF;
+  --hp-ice: #B8E7FF;
+  --hp-brand: #1677FF;
+  --hp-brand-strong: #00CFFF;
+  --hp-brand-soft: rgba(22, 119, 255, 0.18);
+  --hp-text: #ECF6FF;
+  --hp-muted: #75AFFF;
+  --hp-danger-text: #FF8A9B;
+  --hp-danger-bg: rgba(255, 92, 119, 0.15);
+  --hp-danger-border: rgba(255, 138, 155, 0.38);
+  --hp-warn-text: #FCD34D;
+  --hp-font-body: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --hp-font-display: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --hp-panel-bg: rgba(13, 34, 62, 0.78);
+  --hp-panel-blur: 12px;
+  --hp-custom-bg: radial-gradient(circle at 12% 0%, rgba(22, 119, 255, 0.16), transparent 46%), radial-gradient(circle at 88% 12%, rgba(0, 207, 255, 0.12), transparent 42%);
 }
 
 html,
@@ -35,13 +37,16 @@ body,
   font-family: var(--hp-font-body);
 }
 
-.hp-panel-surface {
+.hp-panel-surface,
+.hp-glass {
   background-color: var(--hp-surface);
 }
 
 @supports (backdrop-filter: blur(1px)) {
   [data-transparency="balanced"] .hp-panel-surface,
-  [data-transparency="glass"] .hp-panel-surface {
+  [data-transparency="glass"] .hp-panel-surface,
+  [data-transparency="balanced"] .hp-glass,
+  [data-transparency="glass"] .hp-glass {
     background-color: var(--hp-panel-bg);
     backdrop-filter: blur(var(--hp-panel-blur));
     -webkit-backdrop-filter: blur(var(--hp-panel-blur));
@@ -49,7 +54,9 @@ body,
 }
 
 [data-transparency="solid"] .hp-panel-surface,
-.reduced-motion .hp-panel-surface {
+[data-transparency="solid"] .hp-glass,
+.reduced-motion .hp-panel-surface,
+.reduced-motion .hp-glass {
   background-color: var(--hp-surface);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;

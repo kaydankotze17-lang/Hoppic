@@ -49,7 +49,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
 }) => {
   const isPlus = Boolean(currentUser?.isPlus);
   const initialAppearance = currentUser?.appearance || createDefaultAppearanceSettings();
-  const [themeId, setThemeId] = useState<ThemeId>(currentUser?.profileTheme || activeTheme || 'charcoal');
+  const [themeId, setThemeId] = useState<ThemeId>(currentUser?.profileTheme || activeTheme || 'sapphire');
   const [draft, setDraft] = useState<AppearanceSettings>(initialAppearance);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -96,8 +96,8 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
 
   const handleReset = () => {
     const defaults = createDefaultAppearanceSettings();
-    previewUpdate('charcoal', defaults);
-    setStatusMsg('Reset live preview to Charcoal + Balanced defaults. Save to persist.');
+    previewUpdate('sapphire', defaults);
+    setStatusMsg('Reset live preview to Electric Sapphire + Balanced defaults. Save to persist.');
   };
 
   return (

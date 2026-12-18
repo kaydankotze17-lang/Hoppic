@@ -114,3 +114,62 @@ export async function apiRequest<T>(
 
   return parsed as T;
 }
+
+export function apiUploadWithProgress<T>(
+  url: string,
+  formData: FormData,
+  onProgressPct?: (pct: number) => void,
+  timeoutMs = 180_000,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.withCredentials = true;
+    xhr.timeout = timeoutMs;
+
+    const storedToken = getStoredSessionToken();
+    if (storedToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${storedToken}`);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0 && onProgressPct) {
+        const pct = Math.min(99, Math.max(1, Math.round((evt.loaded / evt.total) * 100)));
+        onProgressPct(pct);
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new ApiError('Network error while uploading to HopPic.', 0, {}));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new ApiError('Upload timed out. Please try a smaller file or stronger connection.', 0, {}));
+    };
+
+    xhr.onload = () => {
+      if (onProgressPct) onProgressPct(100);
+      let parsed: Record<string, unknown> = {};
+      if (xhr.responseText) {
+        try {
+          parsed = JSON.parse(xhr.responseText) as Record<string, unknown>;
+        } catch {
+          parsed = { error: xhr.responseText };
+        }
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(
+          new ApiError(
+            typeof parsed.error === 'string' ? parsed.error : `Upload failed (${xhr.status})`,
+            xhr.status,
+            parsed,
+          ),
+        );
+        return;
+      }
+      resolve(parsed as T);
+    };
+
+    xhr.send(formData);
+  });
+}

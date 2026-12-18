@@ -11,10 +11,13 @@ import {
   createDefaultAppearanceSettings,
   createDefaultRecommendationState,
   createDefaultRegionPolicies,
+  DEFAULT_PLATFORM_UPDATES,
   detectCountryFromRequestHeaders,
   evaluateRegionRestrictions,
   evaluateSearchQuerySafety,
+  getPendingPlatformUpdates,
   getSupportResourcesForCountry,
+  LEGAL_POLICY_DOCUMENTS,
   rankPersonalizedFeed,
   sanitizeAppearanceForTier,
   selectActiveSponsoredPromotion,
@@ -845,6 +848,35 @@ test('17. Bunny.net no-card storage, Paystack HMAC-SHA512, and Ko-fi helpers ver
 
   assert.equal(normalizeKofiPageUrl('hoppiccreator'), 'https://ko-fi.com/hoppiccreator');
   assert.equal(normalizeKofiPageUrl('https://ko-fi.com/hoppic/'), 'https://ko-fi.com/hoppic');
+});
+
+test('18. Expanded Legal Policy Centre has all 8 documents and filters acknowledged updates cleanly', () => {
+  const ids = LEGAL_POLICY_DOCUMENTS.map((d) => d.id);
+  assert.deepEqual(ids.sort(), [
+    'changelog',
+    'copyright',
+    'enforcement',
+    'guidelines',
+    'privacy',
+    'retention',
+    'terms',
+    'youth_safety',
+  ]);
+  for (const doc of LEGAL_POLICY_DOCUMENTS) {
+    assert.ok(doc.sections.length >= 1, `${doc.id} must have sections`);
+  }
+
+  const pendingAll = getPendingPlatformUpdates(DEFAULT_PLATFORM_UPDATES, null, []);
+  assert.equal(pendingAll.length, DEFAULT_PLATFORM_UPDATES.length);
+
+  const firstVer = DEFAULT_PLATFORM_UPDATES[0].version;
+  const pendingAfterVer = getPendingPlatformUpdates(DEFAULT_PLATFORM_UPDATES, firstVer, []);
+  assert.equal(pendingAfterVer.length, 0);
+
+  const pendingAfterDismiss = getPendingPlatformUpdates(DEFAULT_PLATFORM_UPDATES, null, [
+    DEFAULT_PLATFORM_UPDATES[0].id,
+  ]);
+  assert.equal(pendingAfterDismiss.length, 0);
 });
 
 

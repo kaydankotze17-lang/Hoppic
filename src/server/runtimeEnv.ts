@@ -82,6 +82,8 @@ export interface RuntimeEnv {
   BUNNY_CDN_URL?: string;
   BUNNY_PULL_ZONE?: string;
   BUNNY_STORAGE_ENDPOINT?: string;
+  GIPHY_API_KEY?: string;
+  KLIPY_API_KEY?: string;
   GEMINI_API_KEY?: string;
 }
 

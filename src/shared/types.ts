@@ -25,7 +25,7 @@ export type AgeCategory = 'teen' | 'adult';
 
 export type CreatorApplicationStatus = 'none' | 'pending' | 'approved' | 'revoked';
 
-export type ThemeId = 'charcoal' | 'white' | 'forest';
+export type ThemeId = 'sapphire' | 'charcoal' | 'white' | 'forest';
 
 export type FontChoice = 'system' | 'dm_sans';
 
@@ -96,6 +96,28 @@ export interface PublicUserSummary {
   isVerifiedEmail: boolean;
   twoFactorEnabled: boolean;
   isPendingDeletion?: boolean;
+  hopXp?: {
+    xp: number;
+    level: number;
+    currentLevelXp: number;
+    nextLevelXp: number;
+    featuredAchievements: Array<{
+      id: string;
+      name: string;
+      iconKey: string;
+      rarity: AchievementRarity;
+      unlockedAt: string;
+    }>;
+  };
+  hopEvolution?: {
+    stageId: HopEvolutionStageId;
+    stageName: string;
+    badgeLabel: string;
+    equippedFrameId: string | null;
+    equippedEffectId: string | null;
+    equippedBadgeId: string | null;
+    streakDays?: number;
+  };
   createdAt: string;
 }
 
@@ -123,6 +145,16 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   recommendationHistoryCount: number;
   notInterestedVideoIds?: string[];
   notInterestedTags?: string[];
+  notInterestedCreatorIds?: string[];
+  notificationPrefs?: UserNotificationPreferences;
+  streakSettings?: {
+    timeZone: string;
+    friendStreakOptIn: boolean;
+  };
+  agreedPolicyVersion?: string | null;
+  policyAgreedAt?: string | null;
+  lastAcknowledgedUpdateVersion?: string | null;
+  dismissedUpdateIds?: string[];
   deletionScheduledAt: string | null;
   deactivatedAt: string | null;
   restrictionReason: string | null;
@@ -210,6 +242,26 @@ export interface VideoRecord {
   viewerHasReposted?: boolean;
   viewerFollowsCreator?: boolean;
   recommendationWhy?: string;
+  reactionsSummary?: ContentReactionSummary;
+  kudosSummary?: CreatorKudosSummary;
+  interactivePoll?: InteractivePollRecord | null;
+  creatorPrompt?: CreatorPromptQuestion | null;
+  replyToVideoId?: string | null;
+  replyToSnapshot?: {
+    videoId: string;
+    title: string;
+    creatorId: string;
+    creatorUsername: string;
+    creatorDisplayName: string;
+  } | null;
+  collaborators?: Array<{
+    userId: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string;
+    roleLabel: string;
+  }>;
+  challengeId?: string | null;
 }
 
 export interface ExternalVideoMetadata {
@@ -344,12 +396,29 @@ export interface DirectMessageRecord {
   senderId: string;
   senderName: string;
   senderUsername: string;
+  senderAvatarUrl?: string;
   senderDeletedAccount?: boolean;
   isSystemTrustSafety: boolean;
   isDeletedForAll?: boolean;
   deletedForUserIds?: string[];
+  messageType?: 'text' | 'image' | 'video' | 'gif' | 'shared_video';
   body: string;
+  mediaUrl?: string | null;
+  mediaPosterUrl?: string | null;
+  gifProvider?: 'klipy' | 'giphy' | null;
+  sharedVideoSnapshot?: {
+    id: string;
+    title: string;
+    creatorUsername: string;
+    posterUrl: string;
+  } | null;
   replyToId: string | null;
+  replyPreview?: {
+    id: string;
+    senderName: string;
+    body: string;
+  } | null;
+  readByUserIds?: string[];
   reactions: Record<string, string[]>;
   editedAt: string | null;
   createdAt: string;
@@ -365,6 +434,66 @@ export interface DirectThreadRecord {
   unreadCount: number;
   lastMessagePreview: string;
   updatedAt: string;
+  otherUserId?: string;
+  otherDisplayName?: string;
+  otherUsername?: string;
+  otherAvatarUrl?: string;
+  otherIsOnline?: boolean;
+  otherLastSeenAt?: string | null;
+  typingUserIds?: string[];
+}
+
+export interface GifItem {
+  id: string;
+  title: string;
+  gifUrl: string;
+  previewUrl: string;
+  provider: 'klipy' | 'giphy';
+  width?: number;
+  height?: number;
+}
+
+export interface LiveStreamRecord {
+  id: string;
+  hostUserId: string;
+  hostUsername: string;
+  hostDisplayName: string;
+  hostAvatarUrl: string;
+  title: string;
+  category: string;
+  visibility: 'public' | 'followers' | 'beta_private';
+  allowComments: boolean;
+  status: 'live' | 'ended';
+  thumbnailUrl: string;
+  viewerCount: number;
+  likesCount: number;
+  moderatorIds: string[];
+  bannedUserIds: string[];
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface LiveCommentRecord {
+  id: string;
+  streamId: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface MutualFriendRecord {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  isOnline: boolean;
+  lastSeenAt: string | null;
+  level: number;
+  bio: string;
+  badges: PlatformBadgeRecord[];
 }
 
 export type GroupRole = 'Owner' | 'Admin' | 'Moderator' | 'Helper' | 'VIP' | 'Member';
@@ -378,6 +507,10 @@ export interface CommunityGroupRecord {
   isPublic: boolean;
   ageCategory: AgeCategory;
   bannerUrl: string;
+  coverUrl?: string;
+  creatorId?: string;
+  creatorUsername?: string;
+  roomChatEnabled?: boolean;
   level: number;
   hypePoints: number;
   memberCount: number;
@@ -388,19 +521,40 @@ export interface CommunityGroupRecord {
   viewerRole?: GroupRole | null;
 }
 
+export interface CommunityRoomMessageRecord {
+  id: string;
+  groupId: string;
+  senderId: string;
+  senderUsername: string;
+  senderDisplayName: string;
+  senderAvatarUrl: string;
+  senderRole: GroupRole;
+  body: string;
+  createdAt: string;
+}
+
 export interface GroupEventRecord {
   id: string;
   groupId: string;
+  hostUserId?: string;
+  hostUsername?: string;
+  hostDisplayName?: string;
+  coverUrl?: string;
   title: string;
   description: string;
   category: string;
   startsAt: string;
+  endsAt?: string | null;
   durationMinutes: number;
+  eventStatus?: 'scheduled' | 'live' | 'ended';
+  liveStreamId?: string | null;
   visibility: 'public' | 'members_only';
   capacity: number;
   goingCount: number;
   interestedCount: number;
+  reminderCount?: number;
   viewerRsvp?: 'going' | 'interested' | 'cant_attend' | null;
+  viewerReminded?: boolean;
 }
 
 export interface HypePromoCodeRecord {
@@ -612,7 +766,12 @@ export type UserActivityKind =
   | 'status_post'
   | 'report'
   | 'age_verification'
-  | 'team_application';
+  | 'team_application'
+  | 'collaboration_invite'
+  | 'challenge_reward'
+  | 'room_invite'
+  | 'event_reminder'
+  | 'achievement_unlocked';
 
 export interface UserActivityItem {
   id: string;
@@ -1186,6 +1345,597 @@ export interface StorageProvidersDiagnostics {
     missingKeys: string[];
   };
 }
+
+export type HopXpRuleKey =
+  | 'profile_setup'
+  | 'video_upload'
+  | 'genuine_like_received'
+  | 'constructive_comment'
+  | 'community_join'
+  | 'community_event_rsvp'
+  | 'creator_milestone'
+  | 'collaboration_action'
+  | 'challenge_participation';
+
+export interface HopXpRuleConfig {
+  key: HopXpRuleKey;
+  label: string;
+  xpAmount: number;
+  dailyCap: number | null;
+  description: string;
+}
+
+export interface HopXpTransactionRecord {
+  id: string;
+  userId: string;
+  ruleKey: HopXpRuleKey;
+  xpDelta: number;
+  reason: string;
+  referenceId: string | null;
+  dedupeKey: string;
+  createdAt: string;
+}
+
+export type AchievementCategory =
+  | 'creator'
+  | 'community'
+  | 'collaboration'
+  | 'discovery'
+  | 'consistency';
+
+export type AchievementRarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
+export interface AchievementDefinition {
+  id: string;
+  name: string;
+  description: string;
+  category: AchievementCategory;
+  iconKey: string;
+  requirementLabel: string;
+  targetProgress: number;
+  xpReward: number;
+  rarity: AchievementRarity;
+  rarityBasis: string;
+}
+
+export interface UserAchievementState {
+  achievementId: string;
+  userId: string;
+  progress: number;
+  unlockedAt: string | null;
+}
+
+export interface UserAchievementProgress extends AchievementDefinition {
+  progress: number;
+  unlocked: boolean;
+  unlockedAt: string | null;
+  featured: boolean;
+}
+
+export interface HopXpProfileSummary {
+  userId: string;
+  xpTotal: number;
+  level: number;
+  currentLevelXp: number;
+  nextLevelXp: number;
+  progressPct: number;
+  xpIntoLevel: number;
+  xpNeededForNext: number;
+  featuredAchievementIds: string[];
+  achievements: UserAchievementProgress[];
+  recentTransactions: HopXpTransactionRecord[];
+  rules: HopXpRuleConfig[];
+  latestMilestoneLevel?: number | null;
+}
+
+// ============================================================================
+// SEGMENT 2 — HOPSTREAKS
+// ============================================================================
+
+export interface HopStreakMilestone {
+  days: number;
+  id: string;
+  label: string;
+  rewardLabel: string;
+}
+
+export interface HopStreakDayRecord {
+  userId: string;
+  localDay: string; // YYYY-MM-DD in user's local timezone
+  kind: 'active' | 'freeze';
+  sourceAction: string;
+  createdAt: string;
+}
+
+export interface FriendStreakSummary {
+  friendId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  sharedStreakDays: number;
+  friendCurrentStreak: number;
+  bothOptedIn: boolean;
+}
+
+export interface HopStreakSummary {
+  userId: string;
+  timeZone: string;
+  todayLocalDay: string;
+  currentStreak: number;
+  longestStreak: number;
+  activeToday: boolean;
+  availableFreezes: number;
+  maxFreezes: number;
+  usedFreezesCount: number;
+  friendStreakOptIn: boolean;
+  activeDays: string[];
+  frozenDays: string[];
+  milestones: Array<HopStreakMilestone & { reached: boolean }>;
+  nextMilestone: HopStreakMilestone | null;
+  friendStreaks: FriendStreakSummary[];
+}
+
+// ============================================================================
+// SEGMENT 3 — HOPEVOLUTION
+// ============================================================================
+
+export type HopEvolutionStageId = 'beginner' | 'rising' | 'established' | 'elite' | 'legendary';
+
+export type HopEvolutionCosmeticType = 'frame' | 'effect' | 'badge' | 'accent_element';
+
+export interface HopEvolutionStageConfig {
+  id: HopEvolutionStageId;
+  order: number;
+  name: string;
+  minScore: number;
+  badgeLabel: string;
+  description: string;
+  unlockSummary: string;
+}
+
+export interface HopEvolutionCosmetic {
+  id: string;
+  type: HopEvolutionCosmeticType;
+  name: string;
+  description: string;
+  requiredStageId: HopEvolutionStageId;
+  previewToken: string;
+}
+
+export interface HopEvolutionSignalBreakdown {
+  participationScore: number;
+  creatorScore: number;
+  communityScore: number;
+  collaborationScore: number;
+  achievementScore: number;
+  consistencyScore: number;
+  totalScore: number;
+}
+
+export interface HopEvolutionHistoryMarker {
+  stageId: HopEvolutionStageId;
+  stageName: string;
+  reachedAt: string;
+  scoreAtUnlock: number;
+}
+
+export interface HopEvolutionSummary {
+  userId: string;
+  stage: HopEvolutionStageConfig;
+  nextStage: HopEvolutionStageConfig | null;
+  progressPct: number;
+  signals: HopEvolutionSignalBreakdown;
+  unlockedCosmeticIds: string[];
+  availableCosmetics: Array<HopEvolutionCosmetic & { unlocked: boolean }>;
+  equippedFrameId: string | null;
+  equippedEffectId: string | null;
+  equippedBadgeId: string | null;
+  historyMarkers: HopEvolutionHistoryMarker[];
+  stagesCatalog: HopEvolutionStageConfig[];
+}
+
+// ============================================================================
+// SEGMENT 4 — LIVE REACTIONS & INTERACTIVE POSTS
+// ============================================================================
+
+export type ContentReactionType = 'like' | 'love' | 'laugh' | 'surprised' | 'supportive';
+
+export type ReactionTargetType = 'video' | 'moment' | 'challenge_entry';
+
+export interface ContentReactionRecord {
+  id: string;
+  targetType: ReactionTargetType;
+  targetId: string;
+  userId: string;
+  reactionType: ContentReactionType;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContentReactionSummary {
+  totalCount: number;
+  counts: Record<ContentReactionType, number>;
+  viewerReaction: ContentReactionType | null;
+}
+
+export type InteractivePostType = 'poll' | 'question' | 'quiz' | 'prompt';
+
+export interface InteractivePollOption {
+  id: string;
+  label: string;
+  votesCount: number;
+  pct: number;
+  isCorrectOption?: boolean;
+}
+
+export interface InteractivePollRecord {
+  id: string;
+  videoId: string;
+  creatorId: string;
+  postType: InteractivePostType;
+  question: string;
+  options: InteractivePollOption[];
+  allowVoteChange: boolean;
+  showResultsBeforeVote: boolean;
+  closesAt: string | null;
+  isClosed: boolean;
+  totalVotes: number;
+  viewerVotedOptionId: string | null;
+  createdAt: string;
+}
+
+export interface InteractivePollVoteRecord {
+  pollId: string;
+  userId: string;
+  optionId: string;
+  updatedAt: string;
+}
+
+export interface CreatorPromptQuestion {
+  postType: 'question' | 'prompt';
+  promptText: string;
+  allowReplies: boolean;
+}
+
+// ============================================================================
+// SEGMENT 5 — HOPCHALLENGES
+// ============================================================================
+
+export type ChallengeStatus = 'upcoming' | 'active' | 'completed';
+
+export interface HopChallengeRecord {
+  id: string;
+  title: string;
+  description: string;
+  rules: string;
+  artworkUrl: string;
+  category: EditCategory | 'All Edits';
+  status: ChallengeStatus;
+  isFeatured: boolean;
+  votingEnabled: boolean;
+  startsAt: string;
+  closesAt: string;
+  rewardXp: number;
+  rewardBadgeLabel: string;
+  createdByUserId: string;
+  createdByUsername: string;
+  entriesCount: number;
+  viewerSubmittedEntryId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HopChallengeEntry {
+  id: string;
+  challengeId: string;
+  videoId: string;
+  creatorId: string;
+  creatorUsername: string;
+  creatorDisplayName: string;
+  creatorAvatarUrl: string;
+  videoTitle: string;
+  videoPosterUrl: string;
+  videoUrl: string;
+  note: string;
+  votesCount: number;
+  reactionsSummary?: ContentReactionSummary;
+  viewerHasVoted?: boolean;
+  createdAt: string;
+}
+
+export interface ChallengeVoteRecord {
+  challengeId: string;
+  entryId: string;
+  userId: string;
+  createdAt: string;
+}
+
+// ============================================================================
+// SEGMENT 6 — HOPTOGETHER COLLABORATIONS
+// ============================================================================
+
+export type CollaborationInviteStatus = 'pending' | 'accepted' | 'declined' | 'removed';
+
+export interface CollaborationInviteRecord {
+  id: string;
+  inviterId: string;
+  inviterUsername: string;
+  inviterDisplayName: string;
+  inviterAvatarUrl: string;
+  inviteeId: string;
+  inviteeUsername: string;
+  inviteeDisplayName: string;
+  inviteeAvatarUrl: string;
+  targetType: 'video' | 'draft';
+  targetId: string;
+  targetTitle: string;
+  roleLabel: string;
+  status: CollaborationInviteStatus;
+  createdAt: string;
+  respondedAt: string | null;
+}
+
+export interface DraftRevisionEntry {
+  id: string;
+  actorId: string;
+  actorUsername: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface SharedDraftProject {
+  id: string;
+  ownerId: string;
+  ownerUsername: string;
+  ownerDisplayName: string;
+  title: string;
+  caption: string;
+  hashtags: string[];
+  soundTitle: string;
+  videoFilter: string;
+  textOverlay: string;
+  clipNotes: string;
+  collaboratorIds: string[];
+  collaboratorSummaries?: Array<{
+    userId: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string;
+  }>;
+  revisions: DraftRevisionEntry[];
+  publishedVideoId: string | null;
+  status: 'active' | 'published';
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// SEGMENT 7 — HOPMOMENTS
+// ============================================================================
+
+export type HopMomentAudience = 'public' | 'friends';
+
+export interface HopMomentRecord {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  mediaType: 'text' | 'image' | 'video';
+  mediaUrl: string;
+  caption: string;
+  backgroundTone: string;
+  audience: HopMomentAudience;
+  viewsCount: number;
+  viewerIds: string[];
+  reactionsSummary: ContentReactionSummary;
+  createdAt: string;
+  expiresAt: string;
+}
+
+// ============================================================================
+// SEGMENT 8 — HOPCOLLECTIONS
+// ============================================================================
+
+export type HopCollectionVisibility = 'public' | 'private';
+
+export interface HopCollectionItemResolved {
+  videoId: string;
+  position: number;
+  addedAt: string;
+  available: boolean;
+  unavailableReason: string | null;
+  video: VideoRecord | null;
+}
+
+export interface HopCollectionRecord {
+  id: string;
+  ownerId: string;
+  ownerUsername: string;
+  ownerDisplayName: string;
+  title: string;
+  description: string;
+  coverImageUrl: string;
+  visibility: HopCollectionVisibility;
+  videoIds: string[];
+  itemsCount: number;
+  items?: HopCollectionItemResolved[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// SEGMENT 9 — TRENDING NOW & HOPRADAR
+// ============================================================================
+
+export interface HopRadarCreatorItem {
+  user: PublicUserSummary;
+  reason: string;
+  originalEditsCount: number;
+  evolutionStageName: string;
+  viewerFollows: boolean;
+}
+
+export interface HopRadarCommunityItem {
+  group: CommunityGroupRecord;
+  reason: string;
+}
+
+// ============================================================================
+// SEGMENT 10 — USER NOTIFICATION PREFERENCES
+// ============================================================================
+
+export interface UserNotificationPreferences {
+  roomInvites: boolean;
+  eventReminders: boolean;
+  collaborationInvites: boolean;
+  challengeUpdates: boolean;
+  streakRemindersMuted: boolean;
+}
+
+// ============================================================================
+// EXPANDED LEGAL POLICIES, UPDATE NOTICES, KUDOS, QUESTS & YEARLY WRAPPED
+// ============================================================================
+
+export type LegalPolicyDocumentId =
+  | 'terms'
+  | 'privacy'
+  | 'guidelines'
+  | 'enforcement'
+  | 'copyright'
+  | 'retention'
+  | 'youth_safety'
+  | 'changelog';
+
+export interface PlatformUpdateAnnouncement {
+  id: string;
+  version: string;
+  title: string;
+  summary: string;
+  category: 'feature' | 'policy' | 'security' | 'community';
+  highlights: string[];
+  policyChanged?: boolean;
+  affectedDocIds?: LegalPolicyDocumentId[];
+  publishedAt: string;
+  publishedByUsername: string;
+}
+
+export type CreatorKudosType =
+  | 'craft'
+  | 'transitions'
+  | 'audio_sync'
+  | 'storytelling'
+  | 'inspiring';
+
+export interface CreatorKudosRecord {
+  id: string;
+  videoId: string;
+  creatorId: string;
+  giverId: string;
+  kudosType: CreatorKudosType;
+  createdAt: string;
+}
+
+export interface CreatorKudosSummary {
+  totalCount: number;
+  counts: Record<CreatorKudosType, number>;
+  viewerKudos: CreatorKudosType[];
+}
+
+export interface HopQuestRecord {
+  id: string;
+  period: 'daily' | 'weekly';
+  title: string;
+  description: string;
+  target: number;
+  progress: number;
+  completed: boolean;
+  claimed: boolean;
+  rewardXp: number;
+  rewardLabel: string;
+}
+
+export interface HopQuestsSummary {
+  dailyKey: string;
+  weeklyKey: string;
+  quests: HopQuestRecord[];
+  completedCount: number;
+  claimedCount: number;
+  totalXpAvailable: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  user: PublicUserSummary;
+  score: number;
+  metricLabel: string;
+}
+
+export interface CommunityLeaderboardBundle {
+  xpLeaders: LeaderboardEntry[];
+  streakLeaders: LeaderboardEntry[];
+  kudosLeaders: LeaderboardEntry[];
+  challengeLeaders: LeaderboardEntry[];
+}
+
+export interface UserWrappedCounters {
+  year: number;
+  userId: string;
+  videosWatched: number;
+  watchSeconds: number;
+  topicCounts: Record<string, number>;
+  categoryCounts: Record<string, number>;
+  creatorCounts: Record<string, number>;
+  soundCounts: Record<string, number>;
+  hourCounts: Record<string, number>;
+  lastWatchedAt: string | null;
+}
+
+export interface WrappedYearSummary {
+  year: number;
+  generatedAt: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  hasRealActivity: boolean;
+  videosWatched: number;
+  estimatedMinutesWatched: number;
+  topTopics: Array<{ label: string; count: number }>;
+  topCategories: Array<{ label: string; count: number }>;
+  topCreator: {
+    userId: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string;
+    watchesCount: number;
+  } | null;
+  topSound: { title: string; count: number } | null;
+  likesGiven: number;
+  savesMade: number;
+  reactionsGiven: number;
+  kudosGiven: number;
+  commentsPosted: number;
+  videosUploaded: number;
+  likesReceived: number;
+  kudosReceived: number;
+  challengesJoined: number;
+  streakLongestDays: number;
+  streakActiveDaysInYear: number;
+  xpTotal: number;
+  xpLevel: number;
+  evolutionStageName: string;
+  peakHourLabel: string;
+  archetype: {
+    title: string;
+    tagline: string;
+    badgeLabel: string;
+  };
+  percentileLabel: string;
+  funFacts: string[];
+}
+
+
+
 
 
 

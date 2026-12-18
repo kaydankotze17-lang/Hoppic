@@ -283,6 +283,14 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   const [publicUrlInput, setPublicUrlInput] = useState('');
   const [savingPublicUrl, setSavingPublicUrl] = useState(false);
 
+  // Platform / Policy Update Announcement composer
+  const [updTitle, setUpdTitle] = useState('');
+  const [updVersion, setUpdVersion] = useState('2026.12.19');
+  const [updSummary, setUpdSummary] = useState('');
+  const [updHighlights, setUpdHighlights] = useState('');
+  const [updPolicyChanged, setUpdPolicyChanged] = useState(false);
+  const [publishingUpdate, setPublishingUpdate] = useState(false);
+
   const selectSection = useCallback((next: StaffSectionId) => {
     setSection(next);
     setMobileDrawerOpen(false);
@@ -821,6 +829,37 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       URL.revokeObjectURL(url);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Unable to export backup.');
+    }
+  }
+
+  async function handlePublishPlatformUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setActionMsg(null);
+    setPublishingUpdate(true);
+    try {
+      const highlights = updHighlights
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const res = await apiRequest<{ announcement: { version: string; title: string } }>('/api/admin/updates', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: updTitle,
+          version: updVersion,
+          summary: updSummary,
+          highlights,
+          policyChanged: updPolicyChanged,
+        }),
+      });
+      setUpdTitle('');
+      setUpdSummary('');
+      setUpdHighlights('');
+      setActionMsg(`Published platform update v${res.announcement.version}: "${res.announcement.title}". All active users will see the notice banner.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to publish platform update.');
+    } finally {
+      setPublishingUpdate(false);
     }
   }
 
@@ -2498,6 +2537,72 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                     </button>
                   </div>
                 )}
+
+                <form
+                  onSubmit={(e) => void handlePublishPlatformUpdate(e)}
+                  className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 space-y-3"
+                >
+                  <div>
+                    <h2 className="flex items-center gap-2 text-sm font-semibold">
+                      <Megaphone className="h-4 w-4 text-[#00CFFF]" />
+                      Publish Platform or Policy Update Notice
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                      Broadcast release notes or Terms/Privacy/Community Guidelines updates to all signed-in and visiting HopPic users.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      required
+                      value={updTitle}
+                      onChange={(e) => setUpdTitle(e.target.value)}
+                      placeholder="Update headline (e.g. HopPic 2026 Winter Release)"
+                      className="min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs sm:col-span-2"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={updVersion}
+                      onChange={(e) => setUpdVersion(e.target.value)}
+                      placeholder="Version (e.g. 2026.12.19)"
+                      className="min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 font-mono-nums text-xs"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={updSummary}
+                    onChange={(e) => setUpdSummary(e.target.value)}
+                    placeholder="Short plain-language summary of what changed..."
+                    className="w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={updHighlights}
+                    onChange={(e) => setUpdHighlights(e.target.value)}
+                    placeholder="Bullet highlights (one per line)"
+                    className="w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-xs text-[var(--hp-text)]">
+                      <input
+                        type="checkbox"
+                        checked={updPolicyChanged}
+                        onChange={(e) => setUpdPolicyChanged(e.target.checked)}
+                        className="h-4 w-4 accent-[#1677FF]"
+                      />
+                      <span>Marks Terms / Privacy / Community Guidelines as updated</span>
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={publishingUpdate}
+                      className="min-h-[38px] rounded-lg bg-[#1677FF] px-4 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {publishingUpdate ? 'Publishing...' : 'Publish Update Notice'}
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
           </>

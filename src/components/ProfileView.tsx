@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  Award,
   BarChart3,
   BookOpen,
   Bookmark,
@@ -13,11 +14,15 @@ import {
   Download,
   Film,
   Flag,
+  Flame,
+  FolderHeart,
+  Handshake,
   HelpCircle,
   Image as ImageIcon,
   KeyRound,
   LogOut,
   Megaphone,
+  MessageCircle,
   Moon,
   Palette,
   Play,
@@ -38,7 +43,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { apiRequest, apiUploadWithProgress } from '../lib/api';
 import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
 import { buildHopPicShareUrl } from '../shared/shareUrl';
 import {
@@ -64,9 +69,18 @@ import type {
   TextSizeId,
   ThemeId,
   UserActivityItem,
+  UserNotificationPreferences,
   UserStatusStory,
   VideoRecord,
 } from '../shared/types';
+import { createDefaultNotificationPreferences, HOP_EVOLUTION_COSMETICS } from '../shared/engagement';
+import { HopCollectionsPanel } from './HopCollectionsPanel';
+import { HopCollaborationsPanel } from './HopCollaborationsPanel';
+import { HopEvolutionPanel } from './HopEvolutionPanel';
+import { HopMomentsModal } from './HopMomentsModal';
+import { HopStreaksPanel } from './HopStreaksPanel';
+import { HopXpPanel } from './HopXpPanel';
+import { ImageCropModal } from './ImageCropModal';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
 
@@ -93,6 +107,7 @@ interface ProfileViewProps {
   onOpenGuidelines: () => void;
   onOpenAndroidApp: () => void;
   onSelectVideo: (videoId: string) => void;
+  onMessageCreator?: (creator: PublicUserSummary) => void;
   onOpenAccountStanding?: () => void;
   onOpenAppearanceStudio?: () => void;
   onOpenPlus?: () => void;
@@ -100,6 +115,7 @@ interface ProfileViewProps {
   onOpenSupportCentre?: () => void;
   onOpenStaffApply?: () => void;
   onOpenLegal?: () => void;
+  onOpenWrapped?: () => void;
 }
 
 type SettingsSectionId = 'profile' | 'activity' | 'security' | 'teams' | 'account';
@@ -164,6 +180,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenGuidelines,
   onOpenAndroidApp,
   onSelectVideo,
+  onMessageCreator,
   onOpenAccountStanding,
   onOpenAppearanceStudio,
   onOpenPlus,
@@ -171,6 +188,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenSupportCentre,
   onOpenStaffApply,
   onOpenLegal,
+  onOpenWrapped,
 }) => {
   const targetId = viewingUserId || currentUser?.id || null;
   const isOwnProfile = Boolean(currentUser && targetId === currentUser.id);
@@ -179,8 +197,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [savedVideos, setSavedVideos] = useState<VideoRecord[]>([]);
   const [viewerFollows, setViewerFollows] = useState(false);
-  const [feedTab, setFeedTab] = useState<'videos' | 'saved'>('videos');
+  const [feedTab, setFeedTab] = useState<
+    'videos' | 'saved' | 'hopxp' | 'streaks' | 'evolution' | 'collections' | 'collabs'
+  >('videos');
   const [reportMenuOpen, setReportMenuOpen] = useState(false);
+  const [momentsModalOpen, setMomentsModalOpen] = useState(false);
 
   // Settings Slide-Over Drawer
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -196,7 +217,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editAvatarUrl, setEditAvatarUrl] = useState('');
   const [editBannerUrl, setEditBannerUrl] = useState('');
   const [uploadingSlot, setUploadingSlot] = useState<'avatar' | 'banner' | null>(null);
-  const [editTheme, setEditTheme] = useState<ThemeId>('charcoal');
+  const [uploadProgressPct, setUploadProgressPct] = useState(0);
+  const [cropSlot, setCropSlot] = useState<'avatar' | 'banner'>('avatar');
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [cropError, setCropError] = useState<string | null>(null);
+  const [editTheme, setEditTheme] = useState<ThemeId>('sapphire');
   const [editFont, setEditFont] = useState<FontChoice>('system');
   const [editTextSize, setEditTextSize] = useState<TextSizeId>(activeTextSize);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -401,7 +427,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <Moon className="h-4 w-4" />
               )}
               <span>
-                Theme: {activeTheme === 'charcoal' ? 'Charcoal' : activeTheme === 'white' ? 'White' : 'Forest'}
+                Theme:{' '}
+                {activeTheme === 'sapphire'
+                  ? 'Electric Sapphire'
+                  : activeTheme === 'charcoal'
+                  ? 'Charcoal'
+                  : activeTheme === 'white'
+                  ? 'White'
+                  : 'Forest'}
               </span>
             </button>
           </div>
@@ -475,28 +508,65 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     await loadProfile();
   }
 
-  async function handleUploadProfileAsset(slot: 'avatar' | 'banner', file: File | null) {
+  function openCropForAsset(slot: 'avatar' | 'banner', file: File | null) {
     if (!file) return;
-    setUploadingSlot(slot);
+    setCropError(null);
+    setAssetError(null);
+    setSavedMsg(null);
+    setCropSlot(slot);
+    setCropFile(file);
+    setUploadProgressPct(0);
+    setCropModalOpen(true);
+  }
+
+  async function handleConfirmCroppedAsset(fileToUpload: File) {
+    setUploadingSlot(cropSlot);
+    setUploadProgressPct(2);
+    setCropError(null);
     setAssetError(null);
     setSavedMsg(null);
     try {
       const form = new FormData();
-      form.append('slot', slot);
-      form.append('assetFile', file);
-      const res = await apiRequest<{ url: string; animated: boolean; user: PrivateAccountDetails }>(
-        '/api/profile/assets/upload',
-        { method: 'POST', body: form },
-      );
-      if (slot === 'avatar') setEditAvatarUrl(res.url);
+      form.append('slot', cropSlot);
+      form.append('assetFile', fileToUpload);
+      const res = await apiUploadWithProgress<{
+        url: string;
+        animated: boolean;
+        user: PrivateAccountDetails;
+      }>('/api/profile/assets/upload', form, (pct) => setUploadProgressPct(pct));
+      if (cropSlot === 'avatar') setEditAvatarUrl(res.url);
       else setEditBannerUrl(res.url);
       onUserUpdated(res.user);
-      setSavedMsg(`${slot === 'avatar' ? 'Profile photo' : 'Banner'}${res.animated ? ' (Animated)' : ''} updated.`);
+      setCropModalOpen(false);
+      setCropFile(null);
+      setSavedMsg(
+        `${cropSlot === 'avatar' ? 'Profile photo' : 'Banner'}${res.animated ? ' (Animated)' : ''} saved and synced.`,
+      );
       await loadProfile();
     } catch (err) {
-      setAssetError(err instanceof Error ? err.message : 'Unable to upload asset.');
+      const msg = err instanceof Error ? err.message : 'Unable to upload asset.';
+      setCropError(msg);
+      setAssetError(msg);
     } finally {
       setUploadingSlot(null);
+    }
+  }
+
+  async function handleRemoveProfileAsset(slot: 'avatar' | 'banner') {
+    setAssetError(null);
+    setSavedMsg(null);
+    try {
+      const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile/assets', {
+        method: 'POST',
+        body: JSON.stringify(slot === 'avatar' ? { avatarUrl: '' } : { bannerUrl: '' }),
+      });
+      if (slot === 'avatar') setEditAvatarUrl('');
+      else setEditBannerUrl('');
+      onUserUpdated(res.user);
+      setSavedMsg(`${slot === 'avatar' ? 'Profile photo' : 'Banner'} removed and restored to default.`);
+      await loadProfile();
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : 'Unable to remove asset.');
     }
   }
 
@@ -541,7 +611,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
       method: 'PATCH',
       body: JSON.stringify({
-        profileTheme: 'charcoal',
+        profileTheme: 'sapphire',
         profileFont: 'system',
         profileTextSize: 'default',
         bannerText: '',
@@ -549,11 +619,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     });
     onUserUpdated(res.user);
     onTextSizeChange('default');
-    setEditTheme('charcoal');
+    setEditTheme('sapphire');
     setEditFont('system');
     setEditTextSize('default');
     setEditBannerText('');
-    setSavedMsg('Restored Charcoal default theme and standard text size.');
+    setSavedMsg('Restored Electric Sapphire default theme and standard text size.');
   }
 
   async function handlePostStatus(e: React.FormEvent) {
@@ -705,6 +775,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     val: boolean,
   ) {
     const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ [key]: val }),
+    });
+    onUserUpdated(res.user);
+  }
+
+  async function handleToggleNotificationPref(
+    key: keyof UserNotificationPreferences,
+    val: boolean,
+  ) {
+    const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/notifications/preferences', {
       method: 'PATCH',
       body: JSON.stringify({ [key]: val }),
     });
@@ -886,64 +967,92 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
 
-            {/* Smooth Theme-Adaptive Banner with Bottom Gradient Fade (Zero Harsh Cutoff) */}
-            {(profile.bannerUrl || profile.bannerText) && (
-              <div className="relative h-28 sm:h-36 w-full overflow-hidden bg-[var(--hp-surface-2)]">
-                {profile.bannerUrl && (
-                  <img
-                    src={profile.bannerUrl}
-                    alt={`${profile.displayName} banner`}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
+            {/* Responsive Non-Distorted 3:1 Banner Header with Free HopEvolution Aura Effect */}
+            {(() => {
+              const effectId = profile.hopEvolution?.equippedEffectId;
+              const effectClass =
+                effectId === 'cos_effect_starlight_drift'
+                  ? 'ring-1 ring-[#00CFFF]/40 bg-gradient-to-br from-[#071426] via-[#123B68] to-[#00CFFF]/35'
+                  : effectId === 'cos_effect_aurora_shimmer'
+                  ? 'bg-gradient-to-br from-[#0D223E] via-[#1677FF]/45 to-[#123B68]'
+                  : effectId === 'cos_effect_rising_glow'
+                  ? 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#1677FF]/30'
+                  : 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#0D223E]';
+              return (
+                <div className={`relative aspect-[3/1] max-h-48 sm:max-h-56 w-full overflow-hidden ${effectClass}`}>
+                  {profile.bannerUrl && (
+                    <img
+                      src={profile.bannerUrl}
+                      alt={`${profile.displayName} banner`}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                  {effectId && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(0,207,255,0.22),transparent_60%)]"
+                    />
+                  )}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/45 to-[var(--hp-surface)]"
                   />
-                )}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/55 to-[var(--hp-surface)]"
-                />
-                {profile.bannerText && (
-                  <div className="absolute inset-x-4 bottom-3 z-10 text-center text-sm sm:text-base font-bold tracking-tight text-white drop-shadow">
-                    {profile.bannerText}
-                  </div>
-                )}
-              </div>
-            )}
+                  {profile.bannerText && (
+                    <div className="absolute inset-x-4 bottom-3 z-10 text-center text-sm sm:text-base font-bold tracking-tight text-white drop-shadow">
+                      {profile.bannerText}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
-            {/* Centered TikTok-Style Avatar + Identity + Core Stats + Primary CTAs */}
+            {/* Centered Profile Identity, Level Badge, HopEvolution & Primary CTAs */}
             <div className="px-4 py-6 sm:px-6">
               <div className="flex flex-col items-center text-center">
-                <div className="relative">
-                  <button
-                    type="button"
-                    disabled={profileStatuses.length === 0}
-                    onClick={() => {
-                      if (profileStatuses.length > 0) setViewingStatusIdx(0);
-                    }}
-                    title={profileStatuses.length > 0 ? 'View 24h Status' : undefined}
-                    className={`relative rounded-full ${
-                      profileStatuses.length > 0
-                        ? 'cursor-pointer ring-2 ring-[var(--hp-brand)] ring-offset-2 ring-offset-[var(--hp-surface)]'
-                        : 'cursor-default'
-                    }`}
-                  >
-                    {profile.avatarUrl ? (
-                      <img
-                        src={profile.avatarUrl}
-                        alt={profile.displayName}
-                        referrerPolicy="no-referrer"
-                        className="h-24 w-24 rounded-full border-2 border-[var(--hp-border-strong)] object-cover bg-[var(--hp-bg)]"
-                      />
-                    ) : (
-                      <div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-2xl font-bold text-[var(--hp-text)]">
-                        {initials}
-                      </div>
-                    )}
-                    {profileStatuses.length > 0 && (
-                      <span className="absolute -top-1 left-0 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-white">
-                        {profileStatuses.length}
-                      </span>
-                    )}
-                  </button>
+                <div className="relative -mt-14 sm:-mt-16">
+                  {(() => {
+                    const frameId = profile.hopEvolution?.equippedFrameId;
+                    const frameCosmetic = frameId
+                      ? HOP_EVOLUTION_COSMETICS.find((c) => c.id === frameId && c.type === 'frame')
+                      : null;
+                    const avatarRingClass = frameCosmetic
+                      ? frameCosmetic.previewToken
+                      : profileStatuses.length > 0
+                      ? 'ring-2 ring-[var(--hp-cyan)] ring-offset-2 ring-offset-[var(--hp-surface)]'
+                      : '';
+                    return (
+                      <button
+                        type="button"
+                        disabled={profileStatuses.length === 0}
+                        onClick={() => {
+                          if (profileStatuses.length > 0) setViewingStatusIdx(0);
+                        }}
+                        title={profileStatuses.length > 0 ? 'View 24h Status' : undefined}
+                        className={`relative rounded-full ${
+                          profileStatuses.length > 0 ? 'cursor-pointer' : 'cursor-default'
+                        } ${avatarRingClass}`}
+                      >
+                        {profile.avatarUrl ? (
+                          <img
+                            src={profile.avatarUrl}
+                            alt={profile.displayName}
+                            referrerPolicy="no-referrer"
+                            className="h-24 w-24 sm:h-28 sm:w-28 rounded-full border-4 border-[var(--hp-surface)] object-cover bg-[var(--hp-bg)] shadow-lg"
+                          />
+                        ) : (
+                          <div className="flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-full border-4 border-[var(--hp-surface)] bg-[var(--hp-surface-2)] text-2xl font-bold text-[var(--hp-text)] shadow-lg">
+                            {initials}
+                          </div>
+                        )}
+                        {profileStatuses.length > 0 && (
+                          <span className="absolute -top-1 left-0 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            {profileStatuses.length}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
 
                   {isOwnProfile && (
                     <button
@@ -961,14 +1070,68 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
 
-                <h1 className="mt-3 text-xl font-bold tracking-tight">{profile.displayName}</h1>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <h1 className="text-xl font-bold tracking-tight">{profile.displayName}</h1>
+                  {profile.hopXp && (
+                    <button
+                      type="button"
+                      onClick={() => setFeedTab('hopxp')}
+                      title={`${profile.hopXp.xp} HopXP`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-brand-soft)] px-2 py-0.5 font-mono-nums text-xs font-bold text-[var(--hp-cyan)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      <Award className="h-3.5 w-3.5" />
+                      <span>Lv. {profile.hopXp.level}</span>
+                    </button>
+                  )}
+                  {profile.hopEvolution && (
+                    <button
+                      type="button"
+                      onClick={() => setFeedTab('evolution')}
+                      title={`HopEvolution Stage: ${profile.hopEvolution.stageName}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-2 py-0.5 text-xs font-semibold text-[var(--hp-text)] hover:border-[var(--hp-cyan)]"
+                    >
+                      <Sparkles className="h-3 w-3 text-[var(--hp-cyan)]" />
+                      <span>{profile.hopEvolution.stageName}</span>
+                    </button>
+                  )}
+                  {typeof profile.hopEvolution?.streakDays === 'number' && profile.hopEvolution.streakDays > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isOwnProfile) setFeedTab('streaks');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono-nums text-xs font-bold text-amber-300"
+                    >
+                      <Flame className="h-3.5 w-3.5" />
+                      <span>{profile.hopEvolution.streakDays}d</span>
+                    </button>
+                  )}
+                </div>
+
                 <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
                   @{profile.username}
                   {profile.triageBadge && ` · ${profile.triageBadge}`}
+                  {profile.hopXp && ` · ${profile.hopXp.xp} HopXP`}
+                  {profile.hopEvolution?.equippedBadgeId && (() => {
+                    const eqBadge = HOP_EVOLUTION_COSMETICS.find((c) => c.id === profile.hopEvolution?.equippedBadgeId);
+                    return eqBadge ? ` · ${eqBadge.name}` : '';
+                  })()}
                 </p>
 
-                {((profile.badges && profile.badges.length > 0) || (profile.teams && profile.teams.length > 0)) && (
-                  <div className="mt-2 flex flex-wrap justify-center gap-1.5 text-[11px]">
+                {((profile.badges && profile.badges.length > 0) ||
+                  (profile.teams && profile.teams.length > 0) ||
+                  (profile.hopXp?.featuredAchievements && profile.hopXp.featuredAchievements.length > 0)) && (
+                  <div className="mt-2.5 flex flex-wrap justify-center gap-1.5 text-[11px]">
+                    {profile.hopXp?.featuredAchievements.map((ach) => (
+                      <span
+                        key={ach.id}
+                        title={`${ach.name} (${ach.rarity})`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)]/70 px-2.5 py-0.5 font-medium text-[var(--hp-text)]"
+                      >
+                        <Sparkles className="h-3 w-3 text-[var(--hp-cyan)]" />
+                        <span>{ach.name}</span>
+                      </span>
+                    ))}
                     {profile.badges?.map((b) => (
                       <span
                         key={b.id}
@@ -1020,17 +1183,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {/* Primary CTA Row */}
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                   {!isOwnProfile ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleFollowToggle()}
-                      className={`min-h-[42px] min-w-[136px] rounded-xl px-6 text-sm font-semibold transition-colors ${
-                        viewerFollows
-                          ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
-                          : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                      }`}
-                    >
-                      {viewerFollows ? 'Following' : 'Follow'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleFollowToggle()}
+                        className={`min-h-[42px] min-w-[126px] rounded-xl px-5 text-sm font-semibold transition-colors ${
+                          viewerFollows
+                            ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
+                            : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                        }`}
+                      >
+                        {viewerFollows ? 'Following' : 'Follow'}
+                      </button>
+                      {onMessageCreator && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!currentUser) {
+                              onRequireAuth();
+                              return;
+                            }
+                            onMessageCreator(profile);
+                          }}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 text-sm font-semibold text-[var(--hp-text)] hover:opacity-95"
+                        >
+                          <MessageCircle className="h-4 w-4 text-[var(--hp-cyan)]" />
+                          <span>Message</span>
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <>
                       <button
@@ -1050,6 +1231,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       >
                         Post Status
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setMomentsModalOpen(true)}
+                        className="min-h-[42px] rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-brand-soft)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                      >
+                        HopMoments (24h)
+                      </button>
+                      {onOpenWrapped && (
+                        <button
+                          type="button"
+                          onClick={onOpenWrapped}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#00CFFF]/45 bg-gradient-to-r from-[#1677FF]/25 to-[#00CFFF]/20 px-4 text-xs font-bold text-[#B8E7FF] hover:opacity-95"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-[#00CFFF]" />
+                          <span>Yearly Wrapped</span>
+                        </button>
+                      )}
                       {currentUser && hasStaffConsoleAccess(currentUser.role, currentUser.teams) && (
                         <button
                           type="button"
@@ -1070,101 +1268,190 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             </div>
 
-            {/* Clean Videos / Saved Tab Bar */}
-            <div className="grid grid-cols-2 border-t border-[var(--hp-border)]">
+            {/* Clean Horizontally Scrollable Profile Tabs (No Wrapped Mobile Labels) */}
+            <div className="flex items-center overflow-x-auto no-scrollbar border-t border-[var(--hp-border)]">
               <button
                 type="button"
                 onClick={() => setFeedTab('videos')}
-                className={`flex min-h-[46px] items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors ${
-                  !isOwnProfile ? 'col-span-2' : ''
-                } ${
+                className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
                   feedTab === 'videos'
-                    ? 'border-[var(--hp-brand)] text-[var(--hp-text)]'
+                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
                     : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
-                <Film className="h-4 w-4" />
+                <Film className="h-4 w-4 shrink-0" />
                 <span>Videos ({videos.length})</span>
               </button>
               {isOwnProfile && (
                 <button
                   type="button"
                   onClick={() => setFeedTab('saved')}
-                  className={`flex min-h-[46px] items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
                     feedTab === 'saved'
-                      ? 'border-[var(--hp-brand)] text-[var(--hp-text)]'
+                      ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
                       : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
-                  <Bookmark className="h-4 w-4" />
+                  <Bookmark className="h-4 w-4 shrink-0" />
                   <span>Saved ({savedVideos.length})</span>
                 </button>
               )}
+              {isOwnProfile && (
+                <button
+                  type="button"
+                  onClick={() => setFeedTab('streaks')}
+                  className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                    feedTab === 'streaks'
+                      ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                      : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  <Flame className="h-4 w-4 shrink-0" />
+                  <span>Streaks</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFeedTab('evolution')}
+                className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                  feedTab === 'evolution'
+                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                    : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                <Sparkles className="h-4 w-4 shrink-0" />
+                <span>Evolution</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedTab('collections')}
+                className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                  feedTab === 'collections'
+                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                    : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                <FolderHeart className="h-4 w-4 shrink-0" />
+                <span>Collections</span>
+              </button>
+              {isOwnProfile && (
+                <button
+                  type="button"
+                  onClick={() => setFeedTab('collabs')}
+                  className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                    feedTab === 'collabs'
+                      ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                      : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  <Handshake className="h-4 w-4 shrink-0" />
+                  <span>Collabs</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFeedTab('hopxp')}
+                className={`flex min-h-[46px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                  feedTab === 'hopxp'
+                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                    : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                <Award className="h-4 w-4 shrink-0" />
+                <span>HopXP</span>
+              </button>
             </div>
           </div>
 
-          {/* LIGHTWEIGHT POSTER THUMBNAIL GRID (ZERO <video> DECODERS IN GRIDS) */}
-          <div className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-3 md:grid-cols-4">
-            {gridVideos.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => onSelectVideo(v.id)}
-                className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[#141518] text-left"
-              >
-                {v.posterUrl ? (
-                  <img
-                    src={v.posterUrl}
-                    alt={v.title}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    style={
-                      v.videoFilter && v.videoFilter !== 'none'
-                        ? { filter: getVideoFilterCss(v.videoFilter) }
-                        : undefined
-                    }
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  />
-                ) : (
-                  <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#1f2228] via-[#17181c] to-[#0f1013] p-2 text-center text-white/70">
-                    <Play className="h-6 w-6" />
-                    <span className="mt-1.5 line-clamp-2 text-[10px] font-medium">
-                      {v.title}
-                    </span>
-                  </div>
-                )}
+          {feedTab === 'hopxp' ? (
+            <HopXpPanel
+              targetUserId={profile.id}
+              isOwnProfile={isOwnProfile}
+              onFeaturedUpdated={() => void loadProfile()}
+            />
+          ) : feedTab === 'streaks' ? (
+            <HopStreaksPanel
+              isOwnProfile={isOwnProfile}
+              onUpdatedUser={() => void loadProfile()}
+            />
+          ) : feedTab === 'evolution' ? (
+            <HopEvolutionPanel
+              userId={profile.id}
+              isOwnProfile={isOwnProfile}
+              onCosmeticsUpdated={() => void loadProfile()}
+            />
+          ) : feedTab === 'collections' ? (
+            <HopCollectionsPanel
+              profileUserId={profile.id}
+              isOwnProfile={isOwnProfile}
+              onOpenVideoInFeed={onSelectVideo}
+            />
+          ) : feedTab === 'collabs' && currentUser ? (
+            <HopCollaborationsPanel currentUserId={currentUser.id} />
+          ) : (
+            /* LIGHTWEIGHT POSTER THUMBNAIL GRID (ZERO <video> DECODERS IN GRIDS) */
+            <div className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-3 md:grid-cols-4">
+              {gridVideos.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onSelectVideo(v.id)}
+                  className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[#060f1d] text-left"
+                >
+                  {v.posterUrl ? (
+                    <img
+                      src={v.posterUrl}
+                      alt={v.title}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      style={
+                        v.videoFilter && v.videoFilter !== 'none'
+                          ? { filter: getVideoFilterCss(v.videoFilter) }
+                          : undefined
+                      }
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#123B68] via-[#0D223E] to-[#071426] p-2 text-center text-white/75">
+                      <Play className="h-6 w-6" />
+                      <span className="mt-1.5 line-clamp-2 text-[10px] font-medium">
+                        {v.title}
+                      </span>
+                    </div>
+                  )}
 
-                {v.rightsBasis === 'authorised_embed' && (
-                  <div className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    {v.externalPlatform || 'External'}
-                  </div>
-                )}
+                  {v.rightsBasis === 'authorised_embed' && (
+                    <div className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      {v.externalPlatform || 'External'}
+                    </div>
+                  )}
 
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-2">
-                  <div className="truncate text-[11px] font-semibold text-white">{v.title}</div>
-                  <div className="mt-0.5 flex items-center gap-1 text-[10px] text-white/85 font-mono-nums">
-                    <Play className="h-3 w-3" />
-                    <span>{v.viewsCount}</span>
-                    {v.visibility !== 'public' && (
-                      <>
-                        <span>·</span>
-                        <span className="truncate">{v.visibility}</span>
-                      </>
-                    )}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-2">
+                    <div className="truncate text-[11px] font-semibold text-white">{v.title}</div>
+                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-white/85 font-mono-nums">
+                      <Play className="h-3 w-3" />
+                      <span>{v.viewsCount}</span>
+                      {v.visibility !== 'public' && (
+                        <>
+                          <span>·</span>
+                          <span className="truncate">{v.visibility}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
+                </button>
+              ))}
+
+              {gridVideos.length === 0 && (
+                <div className="col-span-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center text-sm text-[var(--hp-muted)]">
+                  {feedTab === 'saved'
+                    ? 'No saved videos yet. Bookmark clips from the feed to watch later.'
+                    : 'No videos posted yet.'}
                 </div>
-              </button>
-            ))}
-
-            {gridVideos.length === 0 && (
-              <div className="col-span-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center text-sm text-[var(--hp-muted)]">
-                {feedTab === 'saved'
-                  ? 'No saved videos yet. Bookmark clips from the feed to watch later.'
-                  : 'No videos posted yet.'}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -1322,64 +1609,112 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor="profile-avatar-url" className="text-xs font-medium text-[var(--hp-muted)]">
-                          Avatar (GIF/WebP/PNG/JPEG)
+                    <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="profile-avatar-url" className="text-xs font-semibold text-[var(--hp-text)]">
+                          Profile Photo (1:1 Crop)
                         </label>
-                        <label
-                          htmlFor="avatar-file-upload"
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--hp-surface-2)]"
-                        >
-                          <Upload className="h-3 w-3" />
-                          {uploadingSlot === 'avatar' ? 'Uploading...' : 'Upload File'}
-                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <label
+                            htmlFor="avatar-file-upload"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--hp-surface-2)]"
+                          >
+                            <Upload className="h-3 w-3" />
+                            {uploadingSlot === 'avatar' ? `${uploadProgressPct}%` : 'Choose Photo'}
+                          </label>
+                          {editAvatarUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveProfileAsset('avatar')}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-2 py-1 text-[11px] font-medium text-[var(--hp-danger-text)]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          )}
+                        </div>
                         <input
                           id="avatar-file-upload"
                           type="file"
                           accept="image/gif,image/webp,image/png,image/jpeg,.gif,.webp,.png,.jpg,.jpeg"
-                          onChange={(e) => void handleUploadProfileAsset('avatar', e.target.files?.[0] || null)}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            e.target.value = '';
+                            openCropForAsset('avatar', f);
+                          }}
                           className="sr-only"
                         />
                       </div>
-                      <input
-                        id="profile-avatar-url"
-                        type="url"
-                        value={editAvatarUrl}
-                        onChange={(e) => setEditAvatarUrl(e.target.value)}
-                        placeholder="https://... or upload GIF/WebP/PNG"
-                        className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                      />
+                      <div className="flex items-center gap-3">
+                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] flex items-center justify-center text-xs font-bold">
+                          {editAvatarUrl ? (
+                            <img src={editAvatarUrl} alt="Current avatar" className="h-full w-full object-cover" />
+                          ) : (
+                            initials
+                          )}
+                        </div>
+                        <input
+                          id="profile-avatar-url"
+                          type="url"
+                          value={editAvatarUrl}
+                          onChange={(e) => setEditAvatarUrl(e.target.value)}
+                          placeholder="https://... or upload & crop GIF/WebP/PNG/JPEG"
+                          className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        />
+                      </div>
                     </div>
 
-                    <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor="profile-banner-url" className="text-xs font-medium text-[var(--hp-muted)]">
-                          Banner (GIF/WebP/PNG/JPEG)
+                    <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="profile-banner-url" className="text-xs font-semibold text-[var(--hp-text)]">
+                          Profile Banner (3:1 Crop)
                         </label>
-                        <label
-                          htmlFor="banner-file-upload"
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--hp-surface-2)]"
-                        >
-                          <Upload className="h-3 w-3" />
-                          {uploadingSlot === 'banner' ? 'Uploading...' : 'Upload File'}
-                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <label
+                            htmlFor="banner-file-upload"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--hp-surface-2)]"
+                          >
+                            <Upload className="h-3 w-3" />
+                            {uploadingSlot === 'banner' ? `${uploadProgressPct}%` : 'Choose Banner'}
+                          </label>
+                          {editBannerUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveProfileAsset('banner')}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-2 py-1 text-[11px] font-medium text-[var(--hp-danger-text)]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          )}
+                        </div>
                         <input
                           id="banner-file-upload"
                           type="file"
                           accept="image/gif,image/webp,image/png,image/jpeg,.gif,.webp,.png,.jpg,.jpeg"
-                          onChange={(e) => void handleUploadProfileAsset('banner', e.target.files?.[0] || null)}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            e.target.value = '';
+                            openCropForAsset('banner', f);
+                          }}
                           className="sr-only"
                         />
                       </div>
-                      <input
-                        id="profile-banner-url"
-                        type="url"
-                        value={editBannerUrl}
-                        onChange={(e) => setEditBannerUrl(e.target.value)}
-                        placeholder="https://... or upload animated banner"
-                        className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                      />
+                      <div className="space-y-2">
+                        {editBannerUrl && (
+                          <div className="aspect-[3/1] max-h-16 w-full overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+                            <img src={editBannerUrl} alt="Current banner" className="h-full w-full object-cover" />
+                          </div>
+                        )}
+                        <input
+                          id="profile-banner-url"
+                          type="url"
+                          value={editBannerUrl}
+                          onChange={(e) => setEditBannerUrl(e.target.value)}
+                          placeholder="https://... or upload & crop banner"
+                          className="w-full min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -1399,7 +1734,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                   <div>
                     <div className="text-xs font-medium text-[var(--hp-muted)]">Theme</div>
-                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       {Object.values(HOPPIC_THEMES).map((t) => (
                         <button
                           key={t.id}
@@ -1853,6 +2188,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       description="Let contacts see when messages are read"
                     />
                   </div>
+
+                  {/* Notification Preferences (Segment 10) */}
+                  {(() => {
+                    const np = currentUser.notificationPrefs || createDefaultNotificationPreferences();
+                    return (
+                      <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-3">
+                        <div className="text-sm font-semibold">Engagement &amp; Room Notifications</div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <ToggleSwitch
+                            checked={np.roomInvites}
+                            onChange={(val) => void handleToggleNotificationPref('roomInvites', val)}
+                            label="Community Room Invites"
+                            description="Notify when invited to join a room"
+                          />
+                          <ToggleSwitch
+                            checked={np.eventReminders}
+                            onChange={(val) => void handleToggleNotificationPref('eventReminders', val)}
+                            label="Live Event Reminders"
+                            description="Notify for scheduled room sessions"
+                          />
+                          <ToggleSwitch
+                            checked={np.collaborationInvites}
+                            onChange={(val) => void handleToggleNotificationPref('collaborationInvites', val)}
+                            label="Collaboration Invites"
+                            description="Notify on co-creator & shared draft invites"
+                          />
+                          <ToggleSwitch
+                            checked={np.challengeUpdates}
+                            onChange={(val) => void handleToggleNotificationPref('challengeUpdates', val)}
+                            label="Challenge Updates"
+                            description="Notify on HopChallenge milestones & results"
+                          />
+                          <ToggleSwitch
+                            checked={np.streakRemindersMuted}
+                            onChange={(val) => void handleToggleNotificationPref('streakRemindersMuted', val)}
+                            label="Mute Streak Reminders"
+                            description="Keep your HopStreak calendar calm without alerts"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <button
                     type="button"
@@ -2518,6 +2895,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      <ImageCropModal
+        isOpen={cropModalOpen}
+        slot={cropSlot}
+        file={cropFile}
+        uploading={uploadingSlot !== null}
+        uploadProgressPct={uploadProgressPct}
+        error={cropError}
+        onClose={() => {
+          if (uploadingSlot !== null) return;
+          setCropModalOpen(false);
+          setCropFile(null);
+          setCropError(null);
+        }}
+        onConfirm={(croppedOrOriginal) => void handleConfirmCroppedAsset(croppedOrOriginal)}
+      />
+
+      <HopMomentsModal
+        open={momentsModalOpen}
+        onClose={() => setMomentsModalOpen(false)}
+        currentUserId={currentUser?.id || null}
+        onRequireAuth={onRequireAuth}
+        onMomentsChanged={() => {
+          onStatusesChanged?.();
+          void loadProfile();
+        }}
+      />
     </div>
   );
 };

@@ -1,20 +1,70 @@
-import React, { useEffect, useState } from 'react';
-import { Calendar, Flame, Lock, Plus, ShieldAlert, Users } from 'lucide-react';
-import { apiRequest } from '../lib/api';
-import type { AgeCategory, CommunityGroupRecord, GroupEventRecord, PrivateAccountDetails } from '../shared/types';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Award,
+  Bell,
+  Calendar,
+  Flame,
+  Loader2,
+  Lock,
+  MessageCircle,
+  Plus,
+  Radio,
+  Search,
+  Send,
+  ShieldAlert,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { apiRequest, getStoredSessionToken } from '../lib/api';
+import type {
+  AgeCategory,
+  CommunityGroupRecord,
+  CommunityRoomMessageRecord,
+  GroupEventRecord,
+  GroupRole,
+  MutualFriendRecord,
+  PrivateAccountDetails,
+} from '../shared/types';
+import { formatCommentDateTime } from '../shared/videoPlayback';
 import { CustomSelect } from './ui/CustomSelect';
+
+interface RoomMemberSummary {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  role: GroupRole;
+}
 
 interface FriendsGroupsViewProps {
   currentUser: PrivateAccountDetails | null;
   onRequireAuth: () => void;
+  onOpenCreatorProfile?: (userId: string) => void;
+  onOpenDirectChat?: (target: { userId: string; username: string; displayName: string }) => void;
+  onOpenLiveStream?: (streamId?: string) => void;
   onOpenReportModal: (target: { targetType: 'group'; targetId: string; targetLabel: string }) => void;
 }
 
 export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   currentUser,
   onRequireAuth,
+  onOpenCreatorProfile,
+  onOpenDirectChat,
+  onOpenLiveStream,
   onOpenReportModal,
 }) => {
+  const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>('mutual');
+
+  // Mutual Friends state
+  const [mutualFriends, setMutualFriends] = useState<MutualFriendRecord[]>([]);
+  const [mutualTotalCount, setMutualTotalCount] = useState(0);
+  const [mutualHasMore, setMutualHasMore] = useState(false);
+  const [mutualSearch, setMutualSearch] = useState('');
+  const [loadingMutual, setLoadingMutual] = useState(false);
+  const [loadingMoreMutual, setLoadingMoreMutual] = useState(false);
+  const [mutualError, setMutualError] = useState<string | null>(null);
+
   const [groups, setGroups] = useState<CommunityGroupRecord[]>([]);
   const [events, setEvents] = useState<GroupEventRecord[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -36,6 +86,50 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newEventDesc, setNewEventDesc] = useState('');
 
+  // Segment 10: Room detail, members, chat & invites
+  const [roomMembers, setRoomMembers] = useState<RoomMemberSummary[]>([]);
+  const [roomMessages, setRoomMessages] = useState<CommunityRoomMessageRecord[]>([]);
+  const [roomMessageInput, setRoomMessageInput] = useState('');
+  const [sendingRoomMsg, setSendingRoomMsg] = useState(false);
+  const [inviteUsername, setInviteUsername] = useState('');
+  const [loadingRoom, setLoadingRoom] = useState(false);
+
+  const loadMutualFriends = useCallback(
+    async (opts: { q?: string; append?: boolean; offset?: number } = {}) => {
+      if (!currentUser) {
+        setMutualFriends([]);
+        setMutualTotalCount(0);
+        setMutualHasMore(false);
+        return;
+      }
+      const q = typeof opts.q === 'string' ? opts.q : mutualSearch;
+      const offset = typeof opts.offset === 'number' ? opts.offset : 0;
+      if (opts.append) setLoadingMoreMutual(true);
+      else setLoadingMutual(true);
+      setMutualError(null);
+      try {
+        const res = await apiRequest<{
+          friends: MutualFriendRecord[];
+          totalCount: number;
+          hasMore: boolean;
+        }>(`/api/friends/mutual?q=${encodeURIComponent(q.trim())}&offset=${offset}&limit=24`);
+        setMutualTotalCount(res.totalCount || 0);
+        setMutualHasMore(Boolean(res.hasMore));
+        setMutualFriends((prev) => {
+          if (!opts.append) return res.friends;
+          const seen = new Set(prev.map((f) => f.id));
+          return [...prev, ...res.friends.filter((f) => !seen.has(f.id))];
+        });
+      } catch (err) {
+        setMutualError(err instanceof Error ? err.message : 'Unable to load mutual friends.');
+      } finally {
+        setLoadingMutual(false);
+        setLoadingMoreMutual(false);
+      }
+    },
+    [currentUser?.id, mutualSearch],
+  );
+
   async function loadGroups() {
     setLoading(true);
     try {
@@ -51,8 +145,19 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   }
 
   useEffect(() => {
-    loadGroups();
+    void loadGroups();
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setMutualFriends([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadMutualFriends({ q: mutualSearch, append: false, offset: 0 });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [currentUser?.id, mutualSearch, loadMutualFriends]);
 
   async function handleCreateGroup(e: React.FormEvent) {
     e.preventDefault();
@@ -170,50 +275,429 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const activeGroup = groups.find((g) => g.id === selectedGroupId) || filteredGroups[0] || null;
   const activeEvents = events.filter((e) => e.groupId === activeGroup?.id);
 
+  const loadActiveRoom = useCallback(async (groupId: string) => {
+    setLoadingRoom(true);
+    try {
+      const res = await apiRequest<{
+        group: CommunityGroupRecord;
+        members: RoomMemberSummary[];
+        messages: CommunityRoomMessageRecord[];
+        events: GroupEventRecord[];
+      }>(`/api/groups/${encodeURIComponent(groupId)}/room`);
+      setRoomMembers(res.members || []);
+      setRoomMessages(res.messages || []);
+      if (Array.isArray(res.events)) {
+        setEvents((prev) => {
+          const other = prev.filter((e) => e.groupId !== groupId);
+          return [...other, ...res.events];
+        });
+      }
+    } catch {
+      setRoomMembers([]);
+      setRoomMessages([]);
+    } finally {
+      setLoadingRoom(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sectionTab === 'communities' && activeGroup?.id) {
+      void loadActiveRoom(activeGroup.id);
+    }
+  }, [sectionTab, activeGroup?.id, activeGroup?.viewerJoined, currentUser?.id, loadActiveRoom]);
+
+  // Live room_message SSE listener
+  useEffect(() => {
+    if (!currentUser || sectionTab !== 'communities' || !activeGroup?.id || typeof EventSource === 'undefined') {
+      return;
+    }
+    const token = getStoredSessionToken();
+    const sseUrl = token
+      ? `/api/realtime/stream?token=${encodeURIComponent(token)}`
+      : '/api/realtime/stream';
+    const sse = new EventSource(sseUrl);
+    sse.onmessage = (e) => {
+      try {
+        const evt = JSON.parse(e.data) as { type?: string; payload?: Record<string, unknown> };
+        if (evt.type === 'room_message' && evt.payload?.message) {
+          const msg = evt.payload.message as CommunityRoomMessageRecord;
+          if (msg.groupId === activeGroup.id) {
+            setRoomMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          }
+        }
+      } catch {
+        // ignore parse failure
+      }
+    };
+    return () => {
+      sse.close();
+    };
+  }, [currentUser?.id, sectionTab, activeGroup?.id]);
+
+  async function handleSendRoomMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeGroup) return;
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    const body = roomMessageInput.trim();
+    if (!body || sendingRoomMsg) return;
+    setSendingRoomMsg(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ body }),
+        },
+      );
+      setRoomMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
+      setRoomMessageInput('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send room message.');
+    } finally {
+      setSendingRoomMsg(false);
+    }
+  }
+
+  async function handleInviteToRoom(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeGroup || !inviteUsername.trim()) return;
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ invitedUsername: string }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/invite`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ username: inviteUsername.trim() }),
+        },
+      );
+      setInviteUsername('');
+      setFeedback(`Added @${res.invitedUsername} to ${activeGroup.name}.`);
+      await loadActiveRoom(activeGroup.id);
+      await loadGroups();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not invite member.');
+    }
+  }
+
+  async function handleRoleChange(userId: string, role: GroupRole) {
+    if (!activeGroup) return;
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${encodeURIComponent(activeGroup.id)}/members/${encodeURIComponent(userId)}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      });
+      await loadActiveRoom(activeGroup.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update member role.');
+    }
+  }
+
+  async function handleToggleEventReminder(groupId: string, eventId: string) {
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/events/${encodeURIComponent(eventId)}/remind`, {
+        method: 'POST',
+      });
+      await loadActiveRoom(groupId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update reminder.');
+    }
+  }
+
+  async function handleUpdateEventStatus(groupId: string, eventId: string, eventStatus: 'scheduled' | 'live' | 'ended') {
+    setError(null);
+    try {
+      await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/events/${encodeURIComponent(eventId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ eventStatus }),
+      });
+      await loadActiveRoom(groupId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update live status.');
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
-      <div className="flex flex-col gap-3 border-b border-[var(--hp-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-[var(--hp-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Friends &amp; Communities</h1>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            Create or join communities · Age eligibility checked privately on the server
+            {sectionTab === 'mutual'
+              ? 'Mutual friends appear when you and another creator follow each other.'
+              : 'Create or join communities · Age eligibility checked privately on the server'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1">
-            {(['recommended', 'popular', 'new'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilter(tab)}
-                className={`min-h-[36px] rounded-md px-3 text-xs font-semibold capitalize transition-colors ${
-                  filter === tab
-                    ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
-                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1">
+            <button
+              type="button"
+              onClick={() => setSectionTab('mutual')}
+              className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                sectionTab === 'mutual'
+                  ? 'bg-[var(--hp-accent)] text-white'
+                  : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+              }`}
+            >
+              Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSectionTab('communities')}
+              className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+                sectionTab === 'communities'
+                  ? 'bg-[var(--hp-accent)] text-white'
+                  : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+              }`}
+            >
+              Communities ({groups.length})
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (!currentUser) {
-                onRequireAuth();
-                return;
-              }
-              setCreateOpen((v) => !v);
-            }}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Community</span>
-          </button>
+          {sectionTab === 'communities' && (
+            <>
+              <div className="flex items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1">
+                {(['recommended', 'popular', 'new'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setFilter(tab)}
+                    className={`min-h-[36px] rounded-md px-3 text-xs font-semibold capitalize transition-colors ${
+                      filter === tab
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) {
+                    onRequireAuth();
+                    return;
+                  }
+                  setCreateOpen((v) => !v);
+                }}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>New Community</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {sectionTab === 'mutual' ? (
+        <div className="mt-6 space-y-5">
+          {!currentUser ? (
+            <div className="hp-glass rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center">
+              <UserCheck className="mx-auto h-10 w-10 text-[var(--hp-cyan)]" />
+              <h2 className="mt-3 text-lg font-bold">See Your Mutual Friends</h2>
+              <p className="mt-1 text-sm text-[var(--hp-muted)]">
+                Sign in to see creators you mutually follow and jump directly into a conversation.
+              </p>
+              <button
+                type="button"
+                onClick={onRequireAuth}
+                className="mt-5 min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-6 text-sm font-semibold text-white"
+              >
+                Sign In
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-1 items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3.5">
+                  <Search className="h-4 w-4 text-[var(--hp-muted)]" />
+                  <input
+                    type="search"
+                    aria-label="Search mutual friends"
+                    value={mutualSearch}
+                    onChange={(e) => setMutualSearch(e.target.value)}
+                    placeholder="Search mutual friends by name or @username..."
+                    className="min-h-[42px] w-full bg-transparent text-sm text-[var(--hp-text)] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadMutualFriends({ q: mutualSearch, append: false, offset: 0 })}
+                  className="min-h-[42px] shrink-0 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                >
+                  Refresh List
+                </button>
+              </div>
+
+              {mutualError && (
+                <div
+                  style={{
+                    backgroundColor: 'var(--hp-danger-bg)',
+                    borderColor: 'var(--hp-danger-border)',
+                    color: 'var(--hp-danger-text)',
+                  }}
+                  className="rounded-xl border px-4 py-3 text-xs"
+                >
+                  {mutualError}
+                </div>
+              )}
+
+              {loadingMutual ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {[1, 2, 3].map((k) => (
+                    <div
+                      key={k}
+                      className="h-32 animate-pulse rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4"
+                    />
+                  ))}
+                </div>
+              ) : mutualFriends.length === 0 ? (
+                <div className="hp-glass rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center">
+                  <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
+                  <h2 className="mt-3 text-base font-bold">
+                    {mutualSearch.trim() ? 'No matching mutual friends' : 'No mutual friends yet'}
+                  </h2>
+                  <p className="mt-1 text-sm text-[var(--hp-muted)]">
+                    {mutualSearch.trim()
+                      ? `No mutual friend matched "${mutualSearch.trim()}".`
+                      : 'Mutual friends appear automatically when two HopPic accounts follow each other.'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {mutualFriends.map((friend) => {
+                      const initials = (friend.displayName || friend.username).slice(0, 2).toUpperCase();
+                      return (
+                        <div
+                          key={friend.id}
+                          className="hp-glass flex flex-col justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 transition-colors hover:border-[var(--hp-border-strong)]"
+                        >
+                          <div className="flex items-start gap-3">
+                            <button
+                              type="button"
+                              onClick={() => onOpenCreatorProfile?.(friend.id)}
+                              className="relative h-12 w-12 shrink-0 rounded-full"
+                              aria-label={`Open ${friend.displayName}'s profile`}
+                            >
+                              {friend.avatarUrl ? (
+                                <img
+                                  src={friend.avatarUrl}
+                                  alt={friend.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="h-12 w-12 rounded-full border border-[var(--hp-border-strong)] object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] text-sm font-bold">
+                                  {initials}
+                                </div>
+                              )}
+                              {friend.isOnline && (
+                                <span
+                                  aria-label="Online now"
+                                  className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[var(--hp-surface)] bg-emerald-500"
+                                />
+                              )}
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenCreatorProfile?.(friend.id)}
+                                  className="truncate text-sm font-bold text-[var(--hp-text)] hover:underline"
+                                >
+                                  {friend.displayName}
+                                </button>
+                                <span className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[var(--hp-cyan)]">
+                                  <Award className="h-3 w-3" />
+                                  Lv.{friend.level || 1}
+                                </span>
+                              </div>
+                              <div className="truncate text-xs text-[var(--hp-muted)]">
+                                @{friend.username} ·{' '}
+                                {friend.isOnline
+                                  ? 'Active now'
+                                  : friend.lastSeenAt
+                                  ? `Seen ${formatCommentDateTime(friend.lastSeenAt)}`
+                                  : 'Mutual'}
+                              </div>
+                              {friend.bio && (
+                                <p className="mt-1.5 line-clamp-2 text-xs text-[var(--hp-text)]/85">
+                                  {friend.bio}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 border-t border-[var(--hp-border)] pt-3">
+                            <button
+                              type="button"
+                              onClick={() => onOpenCreatorProfile?.(friend.id)}
+                              className="min-h-[38px] flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                            >
+                              Profile
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDirectChat?.({
+                                  userId: friend.id,
+                                  username: friend.username,
+                                  displayName: friend.displayName,
+                                })
+                              }
+                              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3 text-xs font-semibold text-white hover:opacity-95"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>Message</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {mutualHasMore && (
+                    <div className="flex justify-center pt-2">
+                      <button
+                        type="button"
+                        disabled={loadingMoreMutual}
+                        onClick={() =>
+                          void loadMutualFriends({
+                            q: mutualSearch,
+                            append: true,
+                            offset: mutualFriends.length,
+                          })
+                        }
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-5 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                      >
+                        {loadingMoreMutual && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>Load more friends</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <>
 
       {createOpen && (
         <form
@@ -337,6 +821,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           {activeGroup && (
             <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] overflow-hidden lg:col-span-7">
               <div className="border-b border-[var(--hp-border)] bg-[var(--hp-surface-2)] px-5 py-5">
+                {(activeGroup.coverUrl || activeGroup.bannerUrl) && (
+                  <img
+                    src={activeGroup.coverUrl || activeGroup.bannerUrl}
+                    alt={`${activeGroup.name} banner`}
+                    className="mb-3 h-28 w-full rounded-lg object-cover border border-[var(--hp-border)]"
+                  />
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs text-[var(--hp-muted)]">{activeGroup.category}</p>
@@ -386,6 +877,140 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     <div className="text-xs text-[var(--hp-muted)]">Hype Points</div>
                   </div>
                 </div>
+
+                {/* Member-Only Room Chat */}
+                <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <MessageCircle className="h-4 w-4 text-[var(--hp-cyan)]" />
+                      <span>Community Room Chat</span>
+                    </h3>
+                    <span className="text-[11px] text-[var(--hp-muted)]">
+                      {activeGroup.viewerJoined ? 'Live members chat' : 'Members only'}
+                    </span>
+                  </div>
+
+                  {!activeGroup.viewerJoined ? (
+                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 text-center text-xs text-[var(--hp-muted)]">
+                      Join this community to access member-only room chat and event reminders.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {loadingRoom && roomMessages.length === 0 ? (
+                          <p className="text-xs text-[var(--hp-muted)]">Loading room messages...</p>
+                        ) : roomMessages.length === 0 ? (
+                          <p className="text-xs text-[var(--hp-muted)]">No messages yet. Say hello to the room!</p>
+                        ) : (
+                          roomMessages.map((m) => (
+                            <div
+                              key={m.id}
+                              className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-[var(--hp-text)]">
+                                  @{m.senderUsername}{' '}
+                                  <span className="text-[10px] font-normal text-[var(--hp-cyan)]">
+                                    · {m.senderRole}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] text-[var(--hp-muted)]">
+                                  {formatCommentDateTime(m.createdAt)}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[var(--hp-text)]/90">{m.body}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <form onSubmit={(e) => void handleSendRoomMessage(e)} className="flex gap-2">
+                        <input
+                          type="text"
+                          value={roomMessageInput}
+                          onChange={(e) => setRoomMessageInput(e.target.value)}
+                          placeholder={`Message ${activeGroup.name}...`}
+                          aria-label="Community room message"
+                          className="min-h-[40px] flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        />
+                        <button
+                          type="submit"
+                          disabled={sendingRoomMsg || !roomMessageInput.trim()}
+                          aria-label="Send room message"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Send</span>
+                        </button>
+                      </form>
+                    </>
+                  )}
+                </div>
+
+                {/* Members & Invite Panel */}
+                {activeGroup.viewerJoined && (
+                  <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-2 text-sm font-semibold">
+                        <UserPlus className="h-4 w-4 text-[var(--hp-cyan)]" />
+                        <span>Room Members ({roomMembers.length})</span>
+                      </h3>
+                      <form onSubmit={(e) => void handleInviteToRoom(e)} className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={inviteUsername}
+                          onChange={(e) => setInviteUsername(e.target.value)}
+                          placeholder="Invite @username"
+                          aria-label="Invite user by username"
+                          className="min-h-[34px] w-36 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-xs"
+                        />
+                        <button
+                          type="submit"
+                          className="min-h-[34px] rounded-lg bg-[var(--hp-surface-2)] px-3 text-xs font-semibold text-[var(--hp-text)]"
+                        >
+                          Invite
+                        </button>
+                      </form>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {roomMembers.slice(0, 10).map((mem) => {
+                        const canManageRoles =
+                          ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole || '') &&
+                          mem.role !== 'Owner' &&
+                          mem.userId !== currentUser?.id;
+                        return (
+                          <div
+                            key={mem.userId}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenCreatorProfile?.(mem.userId)}
+                              className="min-w-0 truncate text-left font-medium hover:underline"
+                            >
+                              @{mem.username}
+                            </button>
+                            {canManageRoles ? (
+                              <select
+                                aria-label={`Role for @${mem.username}`}
+                                value={mem.role}
+                                onChange={(e) => void handleRoleChange(mem.userId, e.target.value as GroupRole)}
+                                className="rounded border border-[var(--hp-border)] bg-[var(--hp-bg)] px-1.5 py-0.5 text-[11px]"
+                              >
+                                <option value="Member">Member</option>
+                                <option value="Helper">Helper</option>
+                                <option value="VIP">VIP</option>
+                                <option value="Moderator">Moderator</option>
+                                <option value="Admin">Admin</option>
+                              </select>
+                            ) : (
+                              <span className="shrink-0 text-[11px] font-semibold text-[var(--hp-cyan)]">{mem.role}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -446,40 +1071,98 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     <p className="mt-2 text-sm text-[var(--hp-muted)]">No scheduled events yet.</p>
                   ) : (
                     <div className="mt-3 space-y-3">
-                      {activeEvents.map((ev) => (
-                        <div key={ev.id} className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="font-semibold text-sm">{ev.title}</div>
-                            <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
-                              {ev.goingCount} going · {ev.interestedCount} interested
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                            {ev.category} · {ev.durationMinutes} min
-                          </p>
-                          <p className="mt-2 text-sm text-[var(--hp-text)]/90">{ev.description}</p>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {(['going', 'interested', 'cant_attend'] as const).map((status) => (
+                      {activeEvents.map((ev) => {
+                        const isHostOrMod =
+                          Boolean(currentUser && ev.hostUserId === currentUser.id) ||
+                          ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole || '');
+                        return (
+                          <div key={ev.id} className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-sm">{ev.title}</span>
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    ev.eventStatus === 'live'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : ev.eventStatus === 'ended'
+                                      ? 'bg-white/10 text-[var(--hp-muted)]'
+                                      : 'bg-[var(--hp-accent)]/20 text-[var(--hp-cyan)]'
+                                  }`}
+                                >
+                                  {ev.eventStatus || 'scheduled'}
+                                </span>
+                              </div>
+                              <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
+                                {ev.goingCount} going · {ev.interestedCount} interested
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs text-[var(--hp-muted)]">
+                              {ev.category} · {ev.durationMinutes} min
+                            </p>
+                            <p className="mt-2 text-sm text-[var(--hp-text)]/90">{ev.description}</p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {(['going', 'interested', 'cant_attend'] as const).map((status) => (
+                                <button
+                                  key={status}
+                                  type="button"
+                                  onClick={() => handleRsvp(activeGroup.id, ev.id, status)}
+                                  className={`min-h-[36px] rounded-md px-3 text-xs font-medium ${
+                                    ev.viewerRsvp === status
+                                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                                      : 'border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                                  }`}
+                                >
+                                  {status === 'going'
+                                    ? 'Going'
+                                    : status === 'interested'
+                                    ? 'Interested'
+                                    : "Can't Attend"}
+                                </button>
+                              ))}
                               <button
-                                key={status}
                                 type="button"
-                                onClick={() => handleRsvp(activeGroup.id, ev.id, status)}
-                                className={`min-h-[36px] rounded-md px-3 text-xs font-medium ${
-                                  ev.viewerRsvp === status
-                                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                                onClick={() => void handleToggleEventReminder(activeGroup.id, ev.id)}
+                                className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-3 text-xs font-medium ${
+                                  ev.viewerReminded
+                                    ? 'border border-[var(--hp-cyan)] text-[var(--hp-cyan)]'
                                     : 'border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                                 }`}
                               >
-                                {status === 'going'
-                                  ? 'Going'
-                                  : status === 'interested'
-                                  ? 'Interested'
-                                  : "Can't Attend"}
+                                <Bell className="h-3.5 w-3.5" />
+                                <span>{ev.viewerReminded ? 'Reminder On' : 'Remind Me'}</span>
                               </button>
-                            ))}
+                              {onOpenLiveStream && ev.eventStatus === 'live' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenLiveStream(ev.liveStreamId || undefined)}
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-emerald-600 px-3 text-xs font-semibold text-white"
+                                >
+                                  <Radio className="h-3.5 w-3.5" />
+                                  <span>Open HopPic LIVE</span>
+                                </button>
+                              )}
+                              {isHostOrMod && ev.eventStatus !== 'live' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleUpdateEventStatus(activeGroup.id, ev.id, 'live')}
+                                  className="min-h-[36px] rounded-md border border-[var(--hp-border)] px-3 text-xs font-medium text-[var(--hp-cyan)]"
+                                >
+                                  Go Live
+                                </button>
+                              )}
+                              {isHostOrMod && ev.eventStatus === 'live' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleUpdateEventStatus(activeGroup.id, ev.id, 'ended')}
+                                  className="min-h-[36px] rounded-md border border-[var(--hp-border)] px-3 text-xs font-medium text-[var(--hp-muted)]"
+                                >
+                                  End Live
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -510,6 +1193,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );

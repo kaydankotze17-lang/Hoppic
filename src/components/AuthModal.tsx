@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, FileText, KeyRound, MailCheck, RefreshCw, X } from 'lucide-react';
 import { apiRequest, ApiError, setStoredSessionToken } from '../lib/api';
 import { isTrustedOAuthOrigin } from '../lib/oauthOrigin';
-import type { PrivateAccountDetails } from '../shared/types';
+import { CURRENT_POLICY_VERSION, LEGAL_POLICY_DOCUMENTS } from '../shared/platformEngines';
+import type { LegalPolicyDocumentId, PrivateAccountDetails } from '../shared/types';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -29,6 +30,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regUsername, setRegUsername] = useState('');
   const [regDisplayName, setRegDisplayName] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [agreedToPolicies, setAgreedToPolicies] = useState(false);
+  const [policyPreviewDoc, setPolicyPreviewDoc] = useState<LegalPolicyDocumentId | null>(null);
 
   const [verifyEmail, setVerifyEmail] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
@@ -61,7 +64,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setAgreedToPolicies(false);
+      setPolicyPreviewDoc(null);
+      return;
+    }
     let cancelled = false;
     void apiRequest<{
       googleOAuthEnabled?: boolean;
@@ -229,6 +236,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (!agreedToPolicies) {
+      setError(
+        'You must agree to the HopPic Community Guidelines, Terms of Service, and Privacy Policy before creating an account.',
+      );
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiRequest<{
@@ -244,6 +257,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           username: regUsername,
           displayName: regDisplayName,
           password: regPassword,
+          agreedToPolicies: true,
         }),
       });
       setVerifyEmail(res.email);
@@ -628,12 +642,92 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--hp-muted)]">
               All new accounts start in standard safety mode. Adult 18+ communities unlock later inside Profile Settings using human-reviewed Selfie + ID checks (never AI, never sold or shared).
             </div>
+
+            <div className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] p-3 space-y-2.5">
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-[var(--hp-text)]">
+                <input
+                  id="reg-policy-agree"
+                  type="checkbox"
+                  checked={agreedToPolicies}
+                  onChange={(e) => setAgreedToPolicies(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#1677FF]"
+                />
+                <span>
+                  I agree to HopPic&apos;s{' '}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPolicyPreviewDoc((curr) => (curr === 'guidelines' ? null : 'guidelines'))
+                    }
+                    className="font-semibold text-[#00CFFF] underline"
+                  >
+                    Community Guidelines
+                  </button>
+                  ,{' '}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPolicyPreviewDoc((curr) => (curr === 'terms' ? null : 'terms'))
+                    }
+                    className="font-semibold text-[#00CFFF] underline"
+                  >
+                    Terms of Service
+                  </button>
+                  , and{' '}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPolicyPreviewDoc((curr) => (curr === 'privacy' ? null : 'privacy'))
+                    }
+                    className="font-semibold text-[#00CFFF] underline"
+                  >
+                    Privacy Policy
+                  </button>{' '}
+                  <span className="text-[var(--hp-muted)]">(v{CURRENT_POLICY_VERSION})</span>.
+                </span>
+              </label>
+
+              {policyPreviewDoc && (() => {
+                const doc = LEGAL_POLICY_DOCUMENTS.find((d) => d.id === policyPreviewDoc);
+                if (!doc) return null;
+                return (
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3 text-[11px] space-y-2">
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--hp-border)] pb-1.5">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#B8E7FF]">
+                        <FileText className="h-3.5 w-3.5 text-[#00CFFF]" />
+                        {doc.title} ({doc.lastUpdated})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPolicyPreviewDoc(null)}
+                        className="text-[10px] text-[var(--hp-muted)] hover:text-[var(--hp-text)] underline"
+                      >
+                        Hide
+                      </button>
+                    </div>
+                    {doc.sections.map((sec) => (
+                      <div key={sec.heading} className="space-y-0.5">
+                        <div className="font-semibold text-[var(--hp-text)]">{sec.heading}</div>
+                        <p className="text-[var(--hp-muted)]">{sec.summary}</p>
+                        <ul className="list-disc pl-4 text-[var(--hp-text)]/85 space-y-0.5">
+                          {sec.points.slice(0, 2).map((pt) => (
+                            <li key={pt}>{pt}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+
             <button
               type="submit"
-              disabled={loading}
-              className="w-full min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
+              disabled={loading || !agreedToPolicies}
+              className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--hp-accent-text)] disabled:opacity-50"
             >
-              {loading ? 'Creating Account...' : 'Create Account & Verify Email'}
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{loading ? 'Creating Account...' : 'Agree & Create Account'}</span>
             </button>
           </form>
         )}

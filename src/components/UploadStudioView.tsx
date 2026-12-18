@@ -33,6 +33,7 @@ import type {
   AccountStorageInsights,
   EditCategory,
   ExternalVideoMetadata,
+  HopChallengeRecord,
   PrivateAccountDetails,
   RightsBasis,
   SoundSummary,
@@ -48,6 +49,8 @@ interface UploadStudioViewProps {
   currentUser: PrivateAccountDetails | null;
   myVideos: VideoRecord[];
   preselectedSound?: { slug: string; title: string } | null;
+  replyToVideo?: VideoRecord | null;
+  onClearReplyToVideo?: () => void;
   onConsumePreselectedSound?: () => void;
   onRequireAuth: () => void;
   onUserUpdated: (user: PrivateAccountDetails) => void;
@@ -65,6 +68,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   currentUser,
   myVideos,
   preselectedSound = null,
+  replyToVideo = null,
+  onClearReplyToVideo,
   onConsumePreselectedSound,
   onRequireAuth,
   onUserUpdated,
@@ -108,6 +113,17 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const [videoFilter, setVideoFilter] = useState<string>('none');
   const [madeForKidsChoice, setMadeForKidsChoice] = useState<'yes' | 'no' | null>(null);
   const [editCategory, setEditCategory] = useState<'' | EditCategory>('');
+  const [interactiveExtrasOpen, setInteractiveExtrasOpen] = useState(false);
+  const [pollMode, setPollMode] = useState<'none' | 'poll' | 'quiz' | 'prompt'>('none');
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptionA, setPollOptionA] = useState('');
+  const [pollOptionB, setPollOptionB] = useState('');
+  const [pollOptionC, setPollOptionC] = useState('');
+  const [pollAllowVoteChange, setPollAllowVoteChange] = useState(true);
+  const [promptText, setPromptText] = useState('');
+  const [collaboratorUsername, setCollaboratorUsername] = useState('');
+  const [selectedChallengeId, setSelectedChallengeId] = useState('');
+  const [activeChallenges, setActiveChallenges] = useState<HopChallengeRecord[]>([]);
   const [uploadLimits, setUploadLimits] = useState<{
     maxDirectUploadBytes: number;
     maxDirectUploadMb: number;
@@ -161,6 +177,13 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       .then((res) => {
         if (active && res.maxDirectUploadBytes > 0) {
           setUploadLimits(res);
+        }
+      })
+      .catch(() => {});
+    apiRequest<{ challenges: HopChallengeRecord[] }>('/api/challenges?status=active')
+      .then((res) => {
+        if (active && Array.isArray(res.challenges)) {
+          setActiveChallenges(res.challenges);
         }
       })
       .catch(() => {});
@@ -514,6 +537,33 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       form.append('trimStartSec', String(trimStartSec));
       form.append('trimEndSec', String(trimEndSec));
       form.append('durationSec', String(durationSec));
+      if (replyToVideo?.id) {
+        form.append('replyToVideoId', replyToVideo.id);
+      }
+      if ((pollMode === 'poll' || pollMode === 'quiz') && pollQuestion.trim().length >= 4) {
+        const opts = [pollOptionA, pollOptionB, pollOptionC].map((s) => s.trim()).filter(Boolean);
+        if (opts.length >= 2) {
+          form.append(
+            'pollJson',
+            JSON.stringify({
+              postType: pollMode,
+              question: pollQuestion.trim(),
+              options: opts,
+              allowVoteChange: pollAllowVoteChange,
+            }),
+          );
+        }
+      }
+      if (pollMode === 'prompt' && promptText.trim().length >= 4) {
+        form.append('promptText', promptText.trim());
+        form.append('promptType', 'prompt');
+      }
+      if (collaboratorUsername.trim()) {
+        form.append('collaboratorUsername', collaboratorUsername.trim());
+      }
+      if (selectedChallengeId) {
+        form.append('challengeId', selectedChallengeId);
+      }
 
       const res = await apiRequest<{ video: VideoRecord; duplicateHashDetected?: boolean }>(
         '/api/videos/upload',
@@ -533,6 +583,15 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       setVideoFilter('none');
       setMadeForKidsChoice(null);
       setEditCategory('');
+      setPollMode('none');
+      setPollQuestion('');
+      setPollOptionA('');
+      setPollOptionB('');
+      setPollOptionC('');
+      setPromptText('');
+      setCollaboratorUsername('');
+      setSelectedChallengeId('');
+      onClearReplyToVideo?.();
       setSelectedFile(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -947,6 +1006,26 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
               </button>
             </div>
           </div>
+
+          {replyToVideo && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[#00CFFF]/40 bg-[#123B68]/40 px-3.5 py-2.5 text-xs">
+              <div className="min-w-0">
+                <span className="font-semibold text-[#00CFFF]">Replying to Video: </span>
+                <span className="truncate text-[var(--hp-text)]">
+                  {replyToVideo.title} (@{replyToVideo.creatorUsername})
+                </span>
+              </div>
+              {onClearReplyToVideo && (
+                <button
+                  type="button"
+                  onClick={onClearReplyToVideo}
+                  className="shrink-0 rounded border border-[var(--hp-border)] px-2 py-1 text-[11px] font-medium hover:bg-[var(--hp-surface-2)]"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
 
           {uploadError && (
             <div
@@ -1601,6 +1680,135 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                   )}
                 </>
               )}
+
+              {/* Segments 4, 5 & 6: Optional Poll, Prompt, Collaborator & Challenge */}
+              <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setInteractiveExtrasOpen((v) => !v)}
+                  className="flex w-full items-center justify-between text-left text-xs font-semibold text-[var(--hp-text)]"
+                >
+                  <span>Poll, Prompt, Collaborator &amp; Challenge (Optional)</span>
+                  <span className="text-[var(--hp-cyan)]">{interactiveExtrasOpen ? 'Hide' : 'Expand'}</span>
+                </button>
+
+                {interactiveExtrasOpen && (
+                  <div className="space-y-3 border-t border-[var(--hp-border)] pt-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--hp-muted)] mb-1">
+                        Interactive Attachment
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'none', label: 'None' },
+                            { id: 'poll', label: 'Live Poll' },
+                            { id: 'quiz', label: 'Quiz' },
+                            { id: 'prompt', label: 'Creator Prompt' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPollMode(opt.id)}
+                            className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
+                              pollMode === opt.id
+                                ? 'bg-[var(--hp-accent)] text-white'
+                                : 'border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {(pollMode === 'poll' || pollMode === 'quiz') && (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={pollQuestion}
+                          onChange={(e) => setPollQuestion(e.target.value)}
+                          placeholder="Ask viewers a poll or quiz question..."
+                          className="w-full min-h-[38px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        />
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <input
+                            type="text"
+                            value={pollOptionA}
+                            onChange={(e) => setPollOptionA(e.target.value)}
+                            placeholder="Option 1"
+                            className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={pollOptionB}
+                            onChange={(e) => setPollOptionB(e.target.value)}
+                            placeholder="Option 2"
+                            className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={pollOptionC}
+                            onChange={(e) => setPollOptionC(e.target.value)}
+                            placeholder="Option 3 (optional)"
+                            className="min-h-[36px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                          />
+                        </div>
+                        <ToggleSwitch
+                          checked={pollAllowVoteChange}
+                          onChange={setPollAllowVoteChange}
+                          label="Allow viewers to change vote"
+                        />
+                      </div>
+                    )}
+
+                    {pollMode === 'prompt' && (
+                      <input
+                        type="text"
+                        value={promptText}
+                        onChange={(e) => setPromptText(e.target.value)}
+                        placeholder="Prompt question shown above comments..."
+                        className="w-full min-h-[38px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                      />
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="vid-collab" className="block text-xs font-medium text-[var(--hp-muted)]">
+                          Invite Co-Creator (@username)
+                        </label>
+                        <input
+                          id="vid-collab"
+                          type="text"
+                          value={collaboratorUsername}
+                          onChange={(e) => setCollaboratorUsername(e.target.value)}
+                          placeholder="@collaborator"
+                          className="mt-1 w-full min-h-[38px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="vid-challenge" className="block text-xs font-medium text-[var(--hp-muted)]">
+                          Enter Active HopChallenge
+                        </label>
+                        <select
+                          id="vid-challenge"
+                          value={selectedChallengeId}
+                          onChange={(e) => setSelectedChallengeId(e.target.value)}
+                          className="mt-1 w-full min-h-[38px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                        >
+                          <option value="">None (Regular upload)</option>
+                          {activeChallenges.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.title} (+{c.rewardXp} HopXP)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="flex flex-wrap gap-2">
                 <button

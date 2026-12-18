@@ -13,11 +13,16 @@ import type {
   AgeVerificationSubmission,
   AppearanceSettings,
   AuditLogRecord,
+  ChallengeVoteRecord,
   CleanupJobRecord,
+  CollaborationInviteRecord,
   CommentRecord,
   CommunityGroupRecord,
+  CommunityRoomMessageRecord,
+  ContentReactionRecord,
   CreatorApplicationRecord,
   CreatorApplicationStatus,
+  CreatorKudosRecord,
   DeletionJobRecord,
   DirectMessageRecord,
   DirectThreadRecord,
@@ -25,12 +30,25 @@ import type {
   ExternalScrapeStatus,
   FontChoice,
   GroupEventRecord,
+  HopChallengeEntry,
+  HopChallengeRecord,
+  HopCollectionRecord,
+  HopEvolutionHistoryMarker,
+  HopEvolutionStageId,
+  HopMomentRecord,
+  HopStreakDayRecord,
+  HopXpTransactionRecord,
   HypePromoCodeRecord,
   IndexerRunRecord,
+  InteractivePollRecord,
+  InteractivePollVoteRecord,
+  LiveCommentRecord,
+  LiveStreamRecord,
   MediaAssetRecord,
   PlatformBadgeRecord,
   PlatformConfigState,
   PlatformRole,
+  PlatformUpdateAnnouncement,
   PlusPlanId,
   PrivateAccountDetails,
   PromotionCampaignRecord,
@@ -42,18 +60,28 @@ import type {
   SearchRestrictionReport,
   SearchSafetyPolicyConfig,
   SearchSafetyStats,
+  SharedDraftProject,
   StaffApplicationRecord,
   StorageContributionRecord,
   TeamApplicationRecord,
   TeamId,
   TextSizeId,
   ThemeId,
+  UserAchievementState,
   UserActivityItem,
+  UserNotificationPreferences,
   UserRecommendationState,
   UserStatusStory,
+  UserWrappedCounters,
   VideoProcessingJobRecord,
   VideoRecord,
 } from '../shared/types';
+import {
+  HOP_EVOLUTION_STAGES,
+  createDefaultNotificationPreferences,
+  validateTimeZone,
+} from '../shared/engagement';
+import { computeLevelFromXp, mergeUserAchievements } from '../shared/hopxp';
 import {
   CURRENT_SCRAPE_CATALOG_VERSION,
   EXTERNAL_SOURCE_ACCOUNT,
@@ -62,6 +90,7 @@ import {
   createEmptyScrapeCounts,
 } from '../shared/feedScrollRules';
 import {
+  DEFAULT_PLATFORM_UPDATES,
   DEFAULT_SEARCH_SAFETY_CONFIG,
   classifyEditCategory,
   computeEditQualityScore,
@@ -129,6 +158,26 @@ export interface StoredUser {
   restrictionReason: string | null;
   restrictionExpiresAt: string | null;
   selfbotStrikes: number;
+  lastSeenAt?: string | null;
+  xpTotal?: number;
+  xpLevel?: number;
+  featuredAchievementIds?: string[];
+  dismissedMilestoneLevel?: number;
+  streakTimeZone?: string;
+  friendStreakOptIn?: boolean;
+  streakAvailableFreezes?: number;
+  streakUsedFreezesCount?: number;
+  evolutionStageId?: HopEvolutionStageId;
+  equippedEvolutionFrameId?: string | null;
+  equippedEvolutionEffectId?: string | null;
+  equippedEvolutionBadgeId?: string | null;
+  evolutionHistory?: HopEvolutionHistoryMarker[];
+  notInterestedCreatorIds?: string[];
+  notificationPrefs?: UserNotificationPreferences;
+  agreedPolicyVersion?: string | null;
+  policyAgreedAt?: string | null;
+  lastAcknowledgedUpdateVersion?: string | null;
+  dismissedUpdateIds?: string[];
   createdAt: string;
 }
 
@@ -186,6 +235,28 @@ export interface StoredDatabase {
   ageVerifications: AgeVerificationSubmission[];
   activities: UserActivityItem[];
   statuses: UserStatusStory[];
+  liveStreams?: LiveStreamRecord[];
+  liveComments?: LiveCommentRecord[];
+  xpTransactions?: HopXpTransactionRecord[];
+  userAchievements?: UserAchievementState[];
+  streakDays?: HopStreakDayRecord[];
+  contentReactions?: ContentReactionRecord[];
+  interactivePolls?: InteractivePollRecord[];
+  interactivePollVotes?: InteractivePollVoteRecord[];
+  challenges?: HopChallengeRecord[];
+  challengeEntries?: HopChallengeEntry[];
+  challengeVotes?: ChallengeVoteRecord[];
+  collaborationInvites?: CollaborationInviteRecord[];
+  sharedDrafts?: SharedDraftProject[];
+  moments?: HopMomentRecord[];
+  collections?: HopCollectionRecord[];
+  roomMessages?: CommunityRoomMessageRecord[];
+  eventReminders?: Array<{ eventId: string; userId: string; createdAt: string }>;
+  platformUpdates?: PlatformUpdateAnnouncement[];
+  creatorKudos?: CreatorKudosRecord[];
+  claimedQuests?: Array<{ key: string; userId: string; questId: string; xpAwarded: number; claimedAt: string }>;
+  questDailyProgress?: Record<string, { watches: number; reactions: number; saves: number; comments: number }>;
+  userWrappedCounters?: Record<string, UserWrappedCounters>;
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }
@@ -326,6 +397,28 @@ export function createCleanInitialDatabase(
     ageVerifications: [],
     activities: [],
     statuses: [],
+    liveStreams: [],
+    liveComments: [],
+    xpTransactions: [],
+    userAchievements: [],
+    streakDays: [],
+    contentReactions: [],
+    interactivePolls: [],
+    interactivePollVotes: [],
+    challenges: [],
+    challengeEntries: [],
+    challengeVotes: [],
+    collaborationInvites: [],
+    sharedDrafts: [],
+    moments: [],
+    collections: [],
+    roomMessages: [],
+    eventReminders: [],
+    platformUpdates: DEFAULT_PLATFORM_UPDATES.map((u) => ({ ...u, highlights: [...u.highlights] })),
+    creatorKudos: [],
+    claimedQuests: [],
+    questDailyProgress: {},
+    userWrappedCounters: {},
     auditLogs: [
       {
         id: 'aud_init_1',
@@ -406,6 +499,41 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   if (!parsed.statuses) parsed.statuses = [];
   const nowMs = Date.now();
   parsed.statuses = parsed.statuses.filter((s) => Date.parse(s.expiresAt || '') > nowMs);
+  if (!Array.isArray(parsed.liveStreams)) parsed.liveStreams = [];
+  if (!Array.isArray(parsed.liveComments)) parsed.liveComments = [];
+  if (!Array.isArray(parsed.xpTransactions)) parsed.xpTransactions = [];
+  if (!Array.isArray(parsed.userAchievements)) parsed.userAchievements = [];
+  if (!Array.isArray(parsed.streakDays)) parsed.streakDays = [];
+  if (!Array.isArray(parsed.contentReactions)) parsed.contentReactions = [];
+  if (!Array.isArray(parsed.interactivePolls)) parsed.interactivePolls = [];
+  if (!Array.isArray(parsed.interactivePollVotes)) parsed.interactivePollVotes = [];
+  if (!Array.isArray(parsed.challenges)) parsed.challenges = [];
+  if (!Array.isArray(parsed.challengeEntries)) parsed.challengeEntries = [];
+  if (!Array.isArray(parsed.challengeVotes)) parsed.challengeVotes = [];
+  if (!Array.isArray(parsed.collaborationInvites)) parsed.collaborationInvites = [];
+  if (!Array.isArray(parsed.sharedDrafts)) parsed.sharedDrafts = [];
+  if (!Array.isArray(parsed.moments)) parsed.moments = [];
+  parsed.moments = parsed.moments.filter((m) => Date.parse(m.expiresAt || '') > nowMs);
+  if (!Array.isArray(parsed.collections)) parsed.collections = [];
+  if (!Array.isArray(parsed.roomMessages)) parsed.roomMessages = [];
+  if (!Array.isArray(parsed.eventReminders)) parsed.eventReminders = [];
+  if (!Array.isArray(parsed.platformUpdates) || parsed.platformUpdates.length === 0) {
+    parsed.platformUpdates = DEFAULT_PLATFORM_UPDATES.map((u) => ({ ...u, highlights: [...u.highlights] }));
+  } else {
+    for (const def of DEFAULT_PLATFORM_UPDATES) {
+      if (!parsed.platformUpdates.some((u) => u.id === def.id)) {
+        parsed.platformUpdates.unshift({ ...def, highlights: [...def.highlights] });
+      }
+    }
+  }
+  if (!Array.isArray(parsed.creatorKudos)) parsed.creatorKudos = [];
+  if (!Array.isArray(parsed.claimedQuests)) parsed.claimedQuests = [];
+  if (!parsed.questDailyProgress || typeof parsed.questDailyProgress !== 'object') {
+    parsed.questDailyProgress = {};
+  }
+  if (!parsed.userWrappedCounters || typeof parsed.userWrappedCounters !== 'object') {
+    parsed.userWrappedCounters = {};
+  }
   if (!parsed.auditLogs) parsed.auditLogs = [];
   if (!parsed.creatorApplications) parsed.creatorApplications = [];
 
@@ -456,6 +584,21 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
     if (!u.plusPlan) u.plusPlan = u.isPlus ? 'plus_monthly' : 'free';
     if (!u.appearance) u.appearance = createDefaultAppearanceSettings();
     if (!u.recState) u.recState = createDefaultRecommendationState();
+    if (typeof u.xpTotal !== 'number' || u.xpTotal < 0) u.xpTotal = 0;
+    if (typeof u.xpLevel !== 'number' || u.xpLevel < 1) u.xpLevel = 1;
+    if (!Array.isArray(u.featuredAchievementIds)) u.featuredAchievementIds = [];
+    if (!u.streakTimeZone) u.streakTimeZone = 'UTC';
+    if (typeof u.friendStreakOptIn !== 'boolean') u.friendStreakOptIn = false;
+    if (typeof u.streakAvailableFreezes !== 'number') u.streakAvailableFreezes = 1;
+    if (typeof u.streakUsedFreezesCount !== 'number') u.streakUsedFreezesCount = 0;
+    if (!u.evolutionStageId) u.evolutionStageId = 'beginner';
+    if (u.equippedEvolutionFrameId === undefined) u.equippedEvolutionFrameId = null;
+    if (u.equippedEvolutionEffectId === undefined) u.equippedEvolutionEffectId = null;
+    if (u.equippedEvolutionBadgeId === undefined) u.equippedEvolutionBadgeId = null;
+    if (!Array.isArray(u.evolutionHistory)) u.evolutionHistory = [];
+    if (!Array.isArray(u.notInterestedCreatorIds)) u.notInterestedCreatorIds = [];
+    if (!u.notificationPrefs) u.notificationPrefs = createDefaultNotificationPreferences();
+    if (!Array.isArray(u.dismissedUpdateIds)) u.dismissedUpdateIds = [];
   }
   for (const v of parsed.videos) {
     if (typeof v.downloadsCount !== 'number') v.downloadsCount = 0;
@@ -621,9 +764,40 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
   const userVideoIds = new Set(db.videos.filter((v) => v.creatorId === user.id && !v.isArchived).map((v) => v.id));
   const totalLikesReceived = db.videoLikes.filter((l) => userVideoIds.has(l.videoId)).length;
   const theme: ThemeId =
-    user.profileTheme === 'white' ? 'white' : user.profileTheme === 'forest' ? 'forest' : 'charcoal';
+    user.profileTheme === 'sapphire'
+      ? 'sapphire'
+      : user.profileTheme === 'white'
+      ? 'white'
+      : user.profileTheme === 'forest'
+      ? 'forest'
+      : 'charcoal';
 
   const appearance = user.appearance || createDefaultAppearanceSettings();
+  const xpTotal = typeof user.xpTotal === 'number' ? user.xpTotal : 0;
+  const levelInfo = computeLevelFromXp(xpTotal, user.xpLevel || 1);
+  const mergedAchievements = mergeUserAchievements(
+    user.id,
+    db.userAchievements || [],
+    user.featuredAchievementIds || [],
+  );
+  const featuredAchievements = mergedAchievements
+    .filter((a) => a.featured && a.unlocked && a.unlockedAt)
+    .slice(0, 3)
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      iconKey: a.iconKey,
+      rarity: a.rarity,
+      unlockedAt: a.unlockedAt!,
+    }));
+
+  const stageCfg =
+    HOP_EVOLUTION_STAGES.find((s) => s.id === (user.evolutionStageId || 'beginner')) ||
+    HOP_EVOLUTION_STAGES[0];
+  const streakDaysCount = (db.streakDays || []).filter(
+    (s) => s.userId === user.id && s.kind === 'active',
+  ).length;
+
   return {
     id: user.id,
     username: user.username,
@@ -656,6 +830,22 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     isVerifiedEmail: user.isVerifiedEmail,
     twoFactorEnabled: user.twoFactorEnabled,
     isPendingDeletion: Boolean(user.deletionScheduledAt),
+    hopXp: {
+      xp: xpTotal,
+      level: levelInfo.level,
+      currentLevelXp: levelInfo.currentLevelXp,
+      nextLevelXp: levelInfo.nextLevelXp,
+      featuredAchievements,
+    },
+    hopEvolution: {
+      stageId: stageCfg.id,
+      stageName: stageCfg.name,
+      badgeLabel: stageCfg.badgeLabel,
+      equippedFrameId: user.equippedEvolutionFrameId ?? null,
+      equippedEffectId: user.equippedEvolutionEffectId ?? null,
+      equippedBadgeId: user.equippedEvolutionBadgeId ?? null,
+      streakDays: streakDaysCount,
+    },
     createdAt: user.createdAt,
   };
 }
@@ -684,6 +874,16 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
     mutedUserIds: user.mutedUserIds || [],
     notInterestedVideoIds: user.notInterestedVideoIds || [],
     notInterestedTags: user.notInterestedTags || [],
+    notInterestedCreatorIds: user.notInterestedCreatorIds || [],
+    notificationPrefs: user.notificationPrefs || createDefaultNotificationPreferences(),
+    streakSettings: {
+      timeZone: validateTimeZone(user.streakTimeZone),
+      friendStreakOptIn: Boolean(user.friendStreakOptIn),
+    },
+    agreedPolicyVersion: user.agreedPolicyVersion ?? null,
+    policyAgreedAt: user.policyAgreedAt ?? null,
+    lastAcknowledgedUpdateVersion: user.lastAcknowledgedUpdateVersion ?? null,
+    dismissedUpdateIds: user.dismissedUpdateIds || [],
     recommendationHistoryCount: user.recommendationHistoryCount,
     deletionScheduledAt: user.deletionScheduledAt,
     deactivatedAt: user.deactivatedAt,
