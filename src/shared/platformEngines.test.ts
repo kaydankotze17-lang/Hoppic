@@ -326,6 +326,33 @@ test('Email provider resolution discards placeholder senders and defaults Resend
   assert.equal(sendgridAuto.fromAddress, 'verify@hoppic.example');
 });
 
+test('Free Gmail SMTP takes priority without a custom domain and strips spaces from 16-char App Passwords', () => {
+  const gmailPrimary = resolveEmailProviderConfig({
+    GMAIL_USER: 'my.hoppic.app@gmail.com',
+    GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop',
+    RESEND_API_KEY: 're_should_be_fallback_only',
+  });
+  assert.equal(gmailPrimary.configured, true);
+  assert.equal(gmailPrimary.provider, 'gmail_smtp');
+  assert.equal(gmailPrimary.smtpHost, 'smtp.gmail.com');
+  assert.equal(gmailPrimary.smtpPort, 465);
+  assert.equal(gmailPrimary.smtpUser, 'my.hoppic.app@gmail.com');
+  assert.equal(gmailPrimary.smtpPass, 'abcdefghijklmnop');
+  assert.equal(gmailPrimary.fromAddress, '"HopPic" <my.hoppic.app@gmail.com>');
+
+  const tlsCustom = resolveEmailProviderConfig({
+    SMTP_USER: 'sender@gmail.com',
+    SMTP_PASS: '1234 5678 9012 3456',
+    SMTP_PORT: '587',
+    SMTP_FROM_NAME: 'HopPic Verify',
+  });
+  assert.equal(tlsCustom.configured, true);
+  assert.equal(tlsCustom.provider, 'gmail_smtp');
+  assert.equal(tlsCustom.smtpPort, 587);
+  assert.equal(tlsCustom.smtpPass, '1234567890123456');
+  assert.equal(tlsCustom.fromAddress, '"HopPic Verify" <sender@gmail.com>');
+});
+
 test('OAuth helpers prioritize active non-loopback request origin and validate stateless Worker state cookies', () => {
   const url = getAppUrl('https://hoppic.kaydankotze.workers.dev', {
     APP_URL: 'https://ais-dev-old.europe-west2.run.app',

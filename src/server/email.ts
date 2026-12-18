@@ -1,14 +1,20 @@
 /**
  * @file src/server/email.ts
  * @description Runtime-agnostic server-side email delivery for HopPic verification and recovery codes.
- * Supports Resend, SendGrid, Brevo, and Postmark via Worker bindings or process.env,
- * automatically rejecting placeholder sender domains and falling back to Resend's verified
- * `onboarding@resend.dev` sender when a custom domain fails domain verification.
+ * Prioritizes Free Gmail SMTP (via Nodemailer + 16-char Google App Password, no custom domain needed,
+ * up to 500 emails/day on Node.js hosts) and keeps Resend, SendGrid, Brevo, and Postmark as seamless
+ * API fallbacks for environments that block outbound SMTP ports 465/587 or run on Workers.
  */
 
-import { getEnvVar, getEnvVarAny, getEnvVarByName, type RuntimeEnv } from './runtimeEnv';
+import {
+  getEnvVar,
+  getEnvVarAny,
+  getEnvVarByName,
+  isNodeRuntime,
+  type RuntimeEnv,
+} from './runtimeEnv';
 
-export type EmailProviderType = 'resend' | 'sendgrid' | 'brevo' | 'postmark';
+export type EmailProviderType = 'gmail_smtp' | 'resend' | 'sendgrid' | 'brevo' | 'postmark';
 
 export interface EmailProviderResolution {
   configured: boolean;
@@ -16,6 +22,11 @@ export interface EmailProviderResolution {
   apiKey: string;
   fromAddress: string;
   hasExplicitSender: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpUser?: string;
+  smtpPass?: string;
+  smtpFromName?: string;
 }
 
 export interface EmailSendResult {
@@ -26,6 +37,8 @@ export interface EmailSendResult {
 }
 
 const DEFAULT_RESEND_FROM = 'HopPic <onboarding@resend.dev>';
+const DEFAULT_SMTP_HOST = 'smtp.gmail.com';
+const DEFAULT_SMTP_PORT = 465;
 
 function escapeHtml(value: string): string {
   return value
@@ -36,12 +49,22 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function extractEmailOnly(fromHeader: string): string {
-  const match = fromHeader.match(/<([^>]+)>/);
-  return (match ? match[1] : fromHeader).trim();
+function stripHeaderNewlines(value: string): string {
+  return value.replace(/[\r\n"]/g, '').trim();
 }
 
-export function resolveEmailProviderConfig(env?: RuntimeEnv): EmailProviderResolution {
+function extractEmailOnly(fromHeader: string): string {
+  const match = fromHeader.match(/<([^>]+)>/);
+  return stripHeaderNewlines(match ? match[1] : fromHeader);
+}
+
+function normalizeAppPassword(raw: string): string {
+  // Google displays App Passwords in 4x4 spaced blocks (e.g. "abcd efgh ijkl mnop").
+  // Strip whitespace so pasted values work cleanly with Nodemailer.
+  return raw.replace(/\s+/g, '').trim();
+}
+
+function resolveApiFallbackConfig(env?: RuntimeEnv): EmailProviderResolution {
   const sendgridKey = getEnvVarByName('SENDGRID_API_KEY', env);
   const brevoKey = getEnvVarByName('BREVO_API_KEY', env);
   const postmarkKey = getEnvVarByName('POSTMARK_API_KEY', env);
@@ -96,7 +119,6 @@ export function resolveEmailProviderConfig(env?: RuntimeEnv): EmailProviderResol
     };
   }
 
-  // SendGrid / Brevo / Postmark require a configured verified sender email
   return {
     configured: Boolean(explicitFrom),
     provider,
@@ -106,8 +128,130 @@ export function resolveEmailProviderConfig(env?: RuntimeEnv): EmailProviderResol
   };
 }
 
+export function resolveEmailProviderConfig(env?: RuntimeEnv): EmailProviderResolution {
+  const smtpUser = getEnvVar('GMAIL_USER', env).trim();
+  const smtpPass = normalizeAppPassword(getEnvVar('GMAIL_APP_PASSWORD', env));
+  const rawHost = getEnvVarByName('SMTP_HOST', env).trim();
+  const smtpHost = rawHost || DEFAULT_SMTP_HOST;
+  const rawPort = Number.parseInt(getEnvVarByName('SMTP_PORT', env), 10);
+  const smtpPort = Number.isFinite(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : DEFAULT_SMTP_PORT;
+  const smtpFromName = stripHeaderNewlines(getEnvVarByName('SMTP_FROM_NAME', env) || 'HopPic') || 'HopPic';
+
+  if (smtpUser && smtpPass && smtpUser.includes('@')) {
+    return {
+      configured: true,
+      provider: 'gmail_smtp',
+      apiKey: '',
+      fromAddress: `"${smtpFromName}" <${stripHeaderNewlines(smtpUser)}>`,
+      hasExplicitSender: true,
+      smtpHost,
+      smtpPort,
+      smtpUser: stripHeaderNewlines(smtpUser),
+      smtpPass,
+      smtpFromName,
+    };
+  }
+
+  return resolveApiFallbackConfig(env);
+}
+
 export function isEmailProviderConfigured(env?: RuntimeEnv): boolean {
   return resolveEmailProviderConfig(env).configured;
+}
+
+export function getEmailProviderSummary(env?: RuntimeEnv): {
+  configured: boolean;
+  provider: EmailProviderType | null;
+  requiresCustomDomain: boolean;
+} {
+  const cfg = resolveEmailProviderConfig(env);
+  return {
+    configured: cfg.configured,
+    provider: cfg.provider,
+    requiresCustomDomain: Boolean(
+      cfg.provider && cfg.provider !== 'gmail_smtp' && cfg.provider !== 'resend',
+    ),
+  };
+}
+
+async function sendViaGmailSmtp(
+  config: EmailProviderResolution,
+  to: string,
+  subject: string,
+  text: string,
+  html: string,
+): Promise<{ ok: boolean; error?: string; blockedOrTimeout?: boolean }> {
+  if (!isNodeRuntime()) {
+    return {
+      ok: false,
+      blockedOrTimeout: true,
+      error: 'Direct SMTP sockets require a Node.js runtime.',
+    };
+  }
+
+  try {
+    const nodemailerMod = await import('nodemailer');
+    const nodemailer = nodemailerMod.default ?? nodemailerMod;
+
+    const host = config.smtpHost || DEFAULT_SMTP_HOST;
+    const port = config.smtpPort || DEFAULT_SMTP_PORT;
+    const isGmail = host.toLowerCase() === 'smtp.gmail.com' || host.toLowerCase() === 'gmail.com';
+    const secure = port === 465;
+
+    const transporter = nodemailer.createTransport({
+      ...(isGmail ? { host: 'smtp.gmail.com', port, secure } : { host, port, secure }),
+      auth: {
+        user: config.smtpUser,
+        pass: config.smtpPass,
+      },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
+    });
+
+    await transporter.sendMail({
+      from: config.fromAddress,
+      to,
+      subject: stripHeaderNewlines(subject),
+      text,
+      html,
+    });
+
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err || '');
+    const code = (err as { code?: string } | null)?.code || '';
+    const isTimeoutOrNetwork =
+      code === 'ETIMEDOUT' ||
+      code === 'ECONNREFUSED' ||
+      code === 'EHOSTUNREACH' ||
+      code === 'ESOCKET' ||
+      /timeout|timed out|econnrefused|connection closed/i.test(msg);
+    const isAuthError =
+      code === 'EAUTH' || /invalid login|bad credentials|username and password not accepted|535/i.test(msg);
+
+    if (isAuthError) {
+      return {
+        ok: false,
+        error:
+          'Gmail SMTP login was rejected. Confirm 2-Step Verification is ON and GMAIL_APP_PASSWORD is your 16-character Google App Password (not your regular password).',
+      };
+    }
+
+    if (isTimeoutOrNetwork) {
+      return {
+        ok: false,
+        blockedOrTimeout: true,
+        error:
+          'SMTP connection timed out (this host may block ports 465/587). Try SMTP_PORT=587, configure a fallback API key, or use Continue with Google.',
+      };
+    }
+
+    return {
+      ok: false,
+      error: 'Gmail SMTP could not deliver the email right now. Please try again or use Continue with Google.',
+    };
+  }
 }
 
 async function sendViaResend(
@@ -146,6 +290,148 @@ async function sendViaResend(
   return { ok: false, status: resp.status, detail };
 }
 
+async function sendViaApiProvider(
+  config: EmailProviderResolution,
+  to: string,
+  subject: string,
+  textBody: string,
+  htmlBody: string,
+): Promise<EmailSendResult> {
+  if (config.provider === 'resend') {
+    let result = await sendViaResend(
+      config.apiKey,
+      config.fromAddress,
+      to,
+      subject,
+      textBody,
+      htmlBody,
+    );
+
+    // Self-heal if user set an unverified custom EMAIL_FROM_ADDRESS domain
+    if (
+      !result.ok &&
+      config.fromAddress !== DEFAULT_RESEND_FROM &&
+      (result.status === 403 || result.status === 422 || /domain|verify|from/i.test(result.detail))
+    ) {
+      result = await sendViaResend(
+        config.apiKey,
+        DEFAULT_RESEND_FROM,
+        to,
+        subject,
+        textBody,
+        htmlBody,
+      );
+    }
+
+    if (!result.ok) {
+      const lower = result.detail.toLowerCase();
+      const friendly =
+        result.status === 401
+          ? 'Email API key was rejected by Resend. Check EMAIL_PROVIDER_API_KEY / RESEND_API_KEY in server secrets.'
+          : lower.includes('testing emails') || lower.includes('verify a domain')
+          ? 'Resend sandbox mode only sends to your own verified email until you verify a domain, or switch to free Gmail SMTP (GMAIL_USER + GMAIL_APP_PASSWORD).'
+          : `Email provider rejected delivery (${result.status}). Please verify sender settings or use Continue with Google.`;
+      return {
+        configured: true,
+        delivered: false,
+        provider: 'resend',
+        error: friendly,
+      };
+    }
+
+    return { configured: true, delivered: true, provider: 'resend' };
+  }
+
+  if (config.provider === 'sendgrid') {
+    const fromEmail = extractEmailOnly(config.fromAddress);
+    const resp = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        personalizations: [{ to: [{ email: to }] }],
+        from: { email: fromEmail, name: 'HopPic' },
+        subject,
+        content: [
+          { type: 'text/plain', value: textBody },
+          { type: 'text/html', value: htmlBody },
+        ],
+      }),
+    });
+    if (!resp.ok) {
+      return {
+        configured: true,
+        delivered: false,
+        provider: 'sendgrid',
+        error: `SendGrid rejected email delivery (${resp.status}). Verify SENDGRID_API_KEY and EMAIL_FROM_ADDRESS.`,
+      };
+    }
+    return { configured: true, delivered: true, provider: 'sendgrid' };
+  }
+
+  if (config.provider === 'brevo') {
+    const fromEmail = extractEmailOnly(config.fromAddress);
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': config.apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: 'HopPic', email: fromEmail },
+        to: [{ email: to }],
+        subject,
+        textContent: textBody,
+        htmlContent: htmlBody,
+      }),
+    });
+    if (!resp.ok) {
+      return {
+        configured: true,
+        delivered: false,
+        provider: 'brevo',
+        error: `Brevo rejected email delivery (${resp.status}). Verify BREVO_API_KEY and EMAIL_FROM_ADDRESS.`,
+      };
+    }
+    return { configured: true, delivered: true, provider: 'brevo' };
+  }
+
+  if (config.provider === 'postmark') {
+    const fromEmail = extractEmailOnly(config.fromAddress);
+    const resp = await fetch('https://api.postmarkapp.com/email', {
+      method: 'POST',
+      headers: {
+        'X-Postmark-Server-Token': config.apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        From: fromEmail,
+        To: to,
+        Subject: subject,
+        TextBody: textBody,
+        HtmlBody: htmlBody,
+      }),
+    });
+    if (!resp.ok) {
+      return {
+        configured: true,
+        delivered: false,
+        provider: 'postmark',
+        error: `Postmark rejected email delivery (${resp.status}). Verify POSTMARK_API_KEY and EMAIL_FROM_ADDRESS.`,
+      };
+    }
+    return { configured: true, delivered: true, provider: 'postmark' };
+  }
+
+  return {
+    configured: false,
+    delivered: false,
+    error: 'Unsupported email provider configuration.',
+  };
+}
+
 export async function sendTransactionalCodeEmail(
   options: {
     to: string;
@@ -157,6 +443,15 @@ export async function sendTransactionalCodeEmail(
   },
   env?: RuntimeEnv,
 ): Promise<EmailSendResult> {
+  const recipient = stripHeaderNewlines(options.to);
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    return {
+      configured: isEmailProviderConfigured(env),
+      delivered: false,
+      error: 'Invalid recipient email address.',
+    };
+  }
+
   const config = resolveEmailProviderConfig(env);
   if (!config.configured || !config.provider) {
     return {
@@ -164,7 +459,7 @@ export async function sendTransactionalCodeEmail(
       delivered: false,
       provider: config.provider,
       error:
-        'Email delivery is not configured on this server (missing EMAIL_PROVIDER_API_KEY / RESEND_API_KEY). You can sign in instantly with Continue with Google.',
+        'Email delivery is not configured yet. Add GMAIL_USER and GMAIL_APP_PASSWORD (free Gmail SMTP, no domain needed) in server environment variables, or sign in with Continue with Google.',
     };
   }
 
@@ -192,139 +487,33 @@ export async function sendTransactionalCodeEmail(
   `.trim();
 
   try {
-    if (config.provider === 'resend') {
-      let result = await sendViaResend(
-        config.apiKey,
-        config.fromAddress,
-        options.to,
+    if (config.provider === 'gmail_smtp') {
+      const smtpResult = await sendViaGmailSmtp(
+        config,
+        recipient,
         options.subject,
         textBody,
         htmlBody,
       );
-
-      // Self-heal if user set an unverified custom EMAIL_FROM_ADDRESS domain
-      if (
-        !result.ok &&
-        config.fromAddress !== DEFAULT_RESEND_FROM &&
-        (result.status === 403 || result.status === 422 || /domain|verify|from/i.test(result.detail))
-      ) {
-        result = await sendViaResend(
-          config.apiKey,
-          DEFAULT_RESEND_FROM,
-          options.to,
-          options.subject,
-          textBody,
-          htmlBody,
-        );
+      if (smtpResult.ok) {
+        return { configured: true, delivered: true, provider: 'gmail_smtp' };
       }
-
-      if (!result.ok) {
-        const lower = result.detail.toLowerCase();
-        const friendly =
-          result.status === 401
-            ? 'Email API key was rejected by Resend. Check EMAIL_PROVIDER_API_KEY / RESEND_API_KEY in server secrets.'
-            : lower.includes('testing emails') || lower.includes('verify a domain')
-            ? 'Resend sandbox mode only sends to your own verified Resend email until you verify a domain in Resend, or use Continue with Google.'
-            : `Email provider rejected delivery (${result.status}). Please verify sender settings or use Continue with Google.`;
-        return {
-          configured: true,
-          delivered: false,
-          provider: 'resend',
-          error: friendly,
-        };
+      // If SMTP ports are blocked or running outside Node, seamlessly try HTTP API fallback if configured
+      if (smtpResult.blockedOrTimeout) {
+        const fallback = resolveApiFallbackConfig(env);
+        if (fallback.configured && fallback.provider) {
+          return await sendViaApiProvider(fallback, recipient, options.subject, textBody, htmlBody);
+        }
       }
-
-      return { configured: true, delivered: true, provider: 'resend' };
+      return {
+        configured: true,
+        delivered: false,
+        provider: 'gmail_smtp',
+        error: smtpResult.error,
+      };
     }
 
-    if (config.provider === 'sendgrid') {
-      const fromEmail = extractEmailOnly(config.fromAddress);
-      const resp = await fetch('https://api.sendgrid.com/v3/mail/send', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          personalizations: [{ to: [{ email: options.to }] }],
-          from: { email: fromEmail, name: 'HopPic' },
-          subject: options.subject,
-          content: [
-            { type: 'text/plain', value: textBody },
-            { type: 'text/html', value: htmlBody },
-          ],
-        }),
-      });
-      if (!resp.ok) {
-        return {
-          configured: true,
-          delivered: false,
-          provider: 'sendgrid',
-          error: `SendGrid rejected email delivery (${resp.status}). Verify SENDGRID_API_KEY and EMAIL_FROM_ADDRESS.`,
-        };
-      }
-      return { configured: true, delivered: true, provider: 'sendgrid' };
-    }
-
-    if (config.provider === 'brevo') {
-      const fromEmail = extractEmailOnly(config.fromAddress);
-      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': config.apiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: { name: 'HopPic', email: fromEmail },
-          to: [{ email: options.to }],
-          subject: options.subject,
-          textContent: textBody,
-          htmlContent: htmlBody,
-        }),
-      });
-      if (!resp.ok) {
-        return {
-          configured: true,
-          delivered: false,
-          provider: 'brevo',
-          error: `Brevo rejected email delivery (${resp.status}). Verify BREVO_API_KEY and EMAIL_FROM_ADDRESS.`,
-        };
-      }
-      return { configured: true, delivered: true, provider: 'brevo' };
-    }
-
-    if (config.provider === 'postmark') {
-      const fromEmail = extractEmailOnly(config.fromAddress);
-      const resp = await fetch('https://api.postmarkapp.com/email', {
-        method: 'POST',
-        headers: {
-          'X-Postmark-Server-Token': config.apiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          From: fromEmail,
-          To: options.to,
-          Subject: options.subject,
-          TextBody: textBody,
-          HtmlBody: htmlBody,
-        }),
-      });
-      if (!resp.ok) {
-        return {
-          configured: true,
-          delivered: false,
-          provider: 'postmark',
-          error: `Postmark rejected email delivery (${resp.status}). Verify POSTMARK_API_KEY and EMAIL_FROM_ADDRESS.`,
-        };
-      }
-      return { configured: true, delivered: true, provider: 'postmark' };
-    }
-
-    return {
-      configured: false,
-      delivered: false,
-      error: 'Unsupported email provider configuration.',
-    };
+    return await sendViaApiProvider(config, recipient, options.subject, textBody, htmlBody);
   } catch {
     return {
       configured: true,

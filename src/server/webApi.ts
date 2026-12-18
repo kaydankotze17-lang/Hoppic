@@ -189,7 +189,11 @@ import {
   recordBandwidthTelemetry,
   setCatalogCache,
 } from './catalogCache';
-import { isEmailProviderConfigured, sendTransactionalCodeEmail } from './email';
+import {
+  getEmailProviderSummary,
+  isEmailProviderConfigured,
+  sendTransactionalCodeEmail,
+} from './email';
 import { inspectExternalVideoSource } from './externalMedia';
 import {
   consumeOAuthState,
@@ -1729,7 +1733,7 @@ register('POST', '/api/auth/forgot-password', async (ctx) => {
     return jsonResponse(
       {
         error:
-          'Password recovery emails are unavailable until EMAIL_PROVIDER_API_KEY (or RESEND_API_KEY) is configured on the server.',
+          'Password recovery emails are unavailable until GMAIL_USER + GMAIL_APP_PASSWORD (free Gmail SMTP, no domain needed) or an email API key is configured on the server.',
       },
       503,
     );
@@ -10396,9 +10400,12 @@ register('POST', '/api/pets/care', async (ctx) => {
 
 register('GET', '/api/system/persistence-status', (ctx) => {
   const diag = getSupabaseDiagnostics(ctx.adapter.env);
+  const email = getEmailProviderSummary(ctx.adapter.env);
   return jsonResponse({
     supabaseConfigured: diag.configured,
     statePersistenceMode: diag.statePersistenceMode,
+    emailConfigured: email.configured,
+    emailProvider: email.provider,
     runtime: ctx.adapter.runtime,
     hasActiveSession: Boolean(ctx.currentUser),
   });

@@ -32,6 +32,18 @@ export interface RuntimeEnv {
   OAUTH_GOOGLE_CLIENT_ID?: string;
   OAUTH_GOOGLE_CLIENT_SECRET?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  GMAIL_USER?: string;
+  GMAIL_EMAIL?: string;
+  GMAIL_APP_PASSWORD?: string;
+  GMAIL_PASS?: string;
+  GMAIL_PASSWORD?: string;
+  SMTP_HOST?: string;
+  SMTP_PORT?: string;
+  SMTP_USER?: string;
+  SMTP_USERNAME?: string;
+  SMTP_PASS?: string;
+  SMTP_PASSWORD?: string;
+  SMTP_FROM_NAME?: string;
   EMAIL_PROVIDER_API_KEY?: string;
   EMAIL_API_KEY?: string;
   RESEND_API_KEY?: string;
@@ -161,6 +173,14 @@ const KEY_ALIASES: Partial<Record<keyof RuntimeEnv, string[]>> = {
     'GOOGLE_CLIENT_SECRET',
     'GOOGLE_OAUTH_CLIENT_SECRET',
     'OAUTH_GOOGLE_CLIENT_SECRET',
+  ],
+  GMAIL_USER: ['GMAIL_USER', 'GMAIL_EMAIL', 'SMTP_USER', 'SMTP_USERNAME'],
+  GMAIL_APP_PASSWORD: [
+    'GMAIL_APP_PASSWORD',
+    'GMAIL_PASS',
+    'GMAIL_PASSWORD',
+    'SMTP_PASS',
+    'SMTP_PASSWORD',
   ],
   EMAIL_PROVIDER_API_KEY: [
     'EMAIL_PROVIDER_API_KEY',
