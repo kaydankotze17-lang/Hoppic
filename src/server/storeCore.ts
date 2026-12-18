@@ -6,8 +6,10 @@
  */
 
 import crypto from 'node:crypto';
+import { computeAccountAgeBadge } from '../shared/companions';
 import type {
   AccountState,
+  HopPetRecord,
   AdReportRecord,
   AgeCategory,
   AgeVerificationSubmission,
@@ -257,6 +259,8 @@ export interface StoredDatabase {
   claimedQuests?: Array<{ key: string; userId: string; questId: string; xpAwarded: number; claimedAt: string }>;
   questDailyProgress?: Record<string, { watches: number; reactions: number; saves: number; comments: number }>;
   userWrappedCounters?: Record<string, UserWrappedCounters>;
+  videoViews?: Record<string, string>;
+  userPets?: HopPetRecord[];
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }
@@ -419,6 +423,8 @@ export function createCleanInitialDatabase(
     claimedQuests: [],
     questDailyProgress: {},
     userWrappedCounters: {},
+    videoViews: {},
+    userPets: [],
     auditLogs: [
       {
         id: 'aud_init_1',
@@ -533,6 +539,12 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   }
   if (!parsed.userWrappedCounters || typeof parsed.userWrappedCounters !== 'object') {
     parsed.userWrappedCounters = {};
+  }
+  if (!parsed.videoViews || typeof parsed.videoViews !== 'object') {
+    parsed.videoViews = {};
+  }
+  if (!Array.isArray(parsed.userPets)) {
+    parsed.userPets = [];
   }
   if (!parsed.auditLogs) parsed.auditLogs = [];
   if (!parsed.creatorApplications) parsed.creatorApplications = [];
@@ -824,12 +836,13 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     appearanceSummary: {
       transparencyMode: appearance.transparencyMode,
       accentHex: appearance.accentHex,
-      profileLayout: user.isPlus ? appearance.profileLayout : 'classic',
-      profileDecoration: user.isPlus ? appearance.profileDecoration : 'none',
+      profileLayout: appearance.profileLayout || 'classic',
+      profileDecoration: appearance.profileDecoration || 'none',
     },
     isVerifiedEmail: user.isVerifiedEmail,
     twoFactorEnabled: user.twoFactorEnabled,
     isPendingDeletion: Boolean(user.deletionScheduledAt),
+    accountAgeBadge: computeAccountAgeBadge(user.createdAt),
     hopXp: {
       xp: xpTotal,
       level: levelInfo.level,

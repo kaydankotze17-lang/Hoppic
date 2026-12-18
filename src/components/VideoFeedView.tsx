@@ -152,6 +152,7 @@ interface VideoFeedViewProps {
     targetLabel: string;
     timestampSec?: number;
   }) => void;
+  onUserUpdated?: (user: PrivateAccountDetails) => void;
 }
 
 export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
@@ -188,7 +189,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onReplyToVideo,
   onOpenMoments,
   onOpenReportModal,
+  onUserUpdated,
 }) => {
+  const viewedSessionIdsRef = useRef<Set<string>>(new Set());
   const [activeIndex, setActiveIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [pausedById, setPausedById] = useState<Record<string, boolean>>({});
@@ -718,7 +721,18 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       .catch(() => setComments([]))
       .finally(() => setCommentsLoading(false));
 
-    apiRequest(`/api/videos/${currentVideo.id}/view`, { method: 'POST' }).catch(() => {});
+    if (!viewedSessionIdsRef.current.has(currentVideo.id)) {
+      viewedSessionIdsRef.current.add(currentVideo.id);
+      apiRequest<{ viewsCount?: number; counted?: boolean }>(`/api/videos/${currentVideo.id}/view`, {
+        method: 'POST',
+      })
+        .then((res) => {
+          if (res.counted && typeof res.viewsCount === 'number') {
+            onVideoUpdated({ ...currentVideo, viewsCount: res.viewsCount });
+          }
+        })
+        .catch(() => {});
+    }
   }, [currentVideo?.id, currentUser?.id]);
 
   function scrollToIndex(targetIdx: number) {
@@ -777,10 +791,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       return;
     }
     try {
-      const res = await apiRequest<{ video: VideoRecord }>(`/api/videos/${video.id}/${action}`, {
-        method: 'POST',
-      });
+      const res = await apiRequest<{ video: VideoRecord; user?: PrivateAccountDetails }>(
+        `/api/videos/${video.id}/${action}`,
+        { method: 'POST' },
+      );
       onVideoUpdated(res.video);
+      if (res.user && onUserUpdated) onUserUpdated(res.user);
     } catch {
       // handled silently
     }
@@ -1275,18 +1291,22 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }
 
     try {
-      const res = await apiRequest<{ comment: CommentRecord }>(`/api/videos/${currentVideo.id}/comments`, {
-        method: 'POST',
-        body: JSON.stringify({
-          body: trimmed,
-          parentId: replyTo?.id || null,
-          imageAttachmentUrl: commentImageUrl.trim() || null,
-          attachmentMime: commentImageUrl.trim() ? 'image/jpeg' : null,
-          acknowledgeSecretWarning,
-        }),
-      });
+      const res = await apiRequest<{ comment: CommentRecord; user?: PrivateAccountDetails }>(
+        `/api/videos/${currentVideo.id}/comments`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            body: trimmed,
+            parentId: replyTo?.id || null,
+            imageAttachmentUrl: commentImageUrl.trim() || null,
+            attachmentMime: commentImageUrl.trim() ? 'image/jpeg' : null,
+            acknowledgeSecretWarning,
+          }),
+        },
+      );
       setComments((prev) => [res.comment, ...prev]);
       onVideoUpdated({ ...currentVideo, commentsCount: currentVideo.commentsCount + 1 });
+      if (res.user && onUserUpdated) onUserUpdated(res.user);
       setCommentBody('');
       setCommentImageUrl('');
       setShowImageAttach(false);

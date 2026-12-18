@@ -12,6 +12,7 @@ import { externalScraper } from './externalScraper';
 import { runWithRuntimeEnv, type RuntimeEnv } from './runtimeEnv';
 import {
   ensureExternalSourceAccount,
+  hydrateDatabaseFromSupabase,
   loadDb,
   saveDb,
   UPLOADS_DIR,
@@ -31,12 +32,13 @@ function createNodeWebAdapter(): WebApiPlatformAdapter {
     runtime: 'node',
     env,
     loadDb: async () => {
+      await hydrateDatabaseFromSupabase(env);
       const db = loadDb();
       ensureExternalSourceAccount(db);
       return db;
     },
     saveDb: async (db) => {
-      saveDb(db);
+      saveDb(db, env);
     },
     saveLocalUpload: async (fileName, bytes) => {
       fs.mkdirSync(UPLOADS_DIR, { recursive: true });

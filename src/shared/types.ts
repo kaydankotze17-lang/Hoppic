@@ -96,6 +96,7 @@ export interface PublicUserSummary {
   isVerifiedEmail: boolean;
   twoFactorEnabled: boolean;
   isPendingDeletion?: boolean;
+  accountAgeBadge?: AccountAgeBadge;
   hopXp?: {
     xp: number;
     level: number;
@@ -324,7 +325,8 @@ export type ReportTargetType =
   | 'message'
   | 'group'
   | 'group_message'
-  | 'livestream';
+  | 'livestream'
+  | 'bug_exploit';
 
 export type ReportCategory =
   | 'harassment'
@@ -1932,6 +1934,40 @@ export interface WrappedYearSummary {
   };
   percentileLabel: string;
   funFacts: string[];
+}
+
+export interface AccountAgeBadge {
+  id: 'newcomer' | 'week' | 'month' | 'quarter' | 'half_year' | 'year' | 'multi_year';
+  label: string;
+  shortLabel: string;
+  daysOld: number;
+  colorHex: string;
+  iconKey: 'sparkles' | 'clock' | 'calendar' | 'shield' | 'award' | 'crown';
+  joinedAt: string;
+}
+
+export type HopPetSpecies = 'hopfox' | 'pulsecat' | 'bytebunny' | 'glowowl';
+export type HopPetStageId = 'egg' | 'hatchling' | 'buddy' | 'companion' | 'legend';
+
+export interface HopPetRecord {
+  id: string;
+  userId: string;
+  name: string;
+  species: HopPetSpecies;
+  xp: number;
+  level: number;
+  stageId: HopPetStageId;
+  happiness: number;
+  dailyStreak: number;
+  longestStreak: number;
+  lastActiveDay: string | null;
+  lastFedDay: string | null;
+  lastPlayedDay: string | null;
+  lastChatBonusDay: string | null;
+  totalMessagesFed: number;
+  adoptedAt: string;
+  updatedAt: string;
+  history: Array<{ date: string; action: string; xpDelta: number }>;
 }
 
 

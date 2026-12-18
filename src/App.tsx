@@ -3,9 +3,10 @@
  * @description Root application shell for HopPic.
  */
 
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   BellRing,
   FileText,
   Gift,
@@ -13,18 +14,20 @@ import {
   Home,
   Inbox,
   Layers,
+  ListChecks,
   Loader2,
   Megaphone,
   Moon,
+  PawPrint,
   PlusSquare,
   Radio,
   RefreshCw,
   Scale,
   Search,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Sun,
   Trees,
   Trophy,
@@ -37,8 +40,10 @@ import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
 import { HopMomentsModal } from './components/HopMomentsModal';
 import { HopPicLogo } from './components/HopPicLogo';
+import { LevelUpCelebration, type LevelUpEvent } from './components/LevelUpCelebration';
 import { PlatformUpdatesModal } from './components/PlatformUpdatesModal';
 import { RegionalNoticeCard } from './components/RegionalNoticeCard';
+import type { ReportPrefillTarget } from './components/ReportCentreView';
 import { StaffRecruitmentPopup } from './components/StaffRecruitmentPopup';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest, getStoredSessionToken, setStoredSessionToken } from './lib/api';
@@ -83,9 +88,6 @@ const StaffApplicationView = lazy(() =>
 const AppearanceStudioView = lazy(() =>
   import('./components/AppearanceStudioView').then((m) => ({ default: m.AppearanceStudioView })),
 );
-const HopPicPlusView = lazy(() =>
-  import('./components/HopPicPlusView').then((m) => ({ default: m.HopPicPlusView })),
-);
 const HopPicPromoteView = lazy(() =>
   import('./components/HopPicPromoteView').then((m) => ({ default: m.HopPicPromoteView })),
 );
@@ -94,6 +96,15 @@ const LiveView = lazy(() =>
 );
 const HopChallengesView = lazy(() =>
   import('./components/HopChallengesView').then((m) => ({ default: m.HopChallengesView })),
+);
+const HopQuestsAndBoard = lazy(() =>
+  import('./components/HopQuestsAndBoard').then((m) => ({ default: m.HopQuestsAndBoard })),
+);
+const HopPetsView = lazy(() =>
+  import('./components/HopPetsView').then((m) => ({ default: m.HopPetsView })),
+);
+const ReportCentreView = lazy(() =>
+  import('./components/ReportCentreView').then((m) => ({ default: m.ReportCentreView })),
 );
 const HopPicWrappedView = lazy(() =>
   import('./components/HopPicWrappedView').then((m) => ({ default: m.HopPicWrappedView })),
@@ -126,6 +137,9 @@ type PrimaryTab =
   | 'home'
   | 'discover'
   | 'challenges'
+  | 'quests'
+  | 'leaderboard'
+  | 'pets'
   | 'wrapped'
   | 'friends'
   | 'live'
@@ -136,9 +150,9 @@ type PrimaryTab =
   | 'legal'
   | 'standing'
   | 'support'
+  | 'report'
   | 'staff-apply'
   | 'appearance'
-  | 'plus'
   | 'promote';
 
 const THEME_PREF_KEY = 'hoppic_guest_theme';
@@ -161,21 +175,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<PrimaryTab>(() => {
     try {
       const p = new URLSearchParams(window.location.search);
-      if (
-        p.has('storage_session_id') ||
-        p.has('storage_cancelled') ||
-        p.has('paypal_storage_order') ||
-        p.has('paystack_ref') ||
-        p.has('reference') ||
-        p.has('trxref')
-      ) {
-        return 'plus';
-      }
       if (p.has('live')) {
         return 'live';
       }
       if (p.has('thread')) {
         return 'inbox';
+      }
+      if (p.has('pets')) {
+        return 'pets';
+      }
+      if (p.has('report')) {
+        return 'report';
       }
     } catch {
       // ignore
@@ -295,6 +305,34 @@ export default function App() {
     targetLabel: string;
     timestampSec?: number;
   } | null>(null);
+  const [reportPrefill, setReportPrefill] = useState<ReportPrefillTarget | null>(null);
+  const [levelUpEvent, setLevelUpEvent] = useState<LevelUpEvent | null>(null);
+  const prevLevelRef = useRef<{ userId: string; level: number } | null>(null);
+
+  const applyUserUpdate = useCallback((nextUser: PrivateAccountDetails | null) => {
+    if (nextUser && nextUser.hopXp) {
+      const nextLevel = nextUser.hopXp.level;
+      const prev = prevLevelRef.current;
+      if (prev && prev.userId === nextUser.id && nextLevel > prev.level) {
+        setLevelUpEvent({
+          previousLevel: prev.level,
+          newLevel: nextLevel,
+          xpTotal: nextUser.hopXp.xp,
+          stageName: nextUser.hopEvolution?.stageName || undefined,
+        });
+      }
+      prevLevelRef.current = { userId: nextUser.id, level: nextLevel };
+    } else if (!nextUser) {
+      prevLevelRef.current = null;
+    }
+    setCurrentUser(nextUser);
+  }, []);
+
+  const openReportPage = useCallback((target?: ReportPrefillTarget) => {
+    setSoundLibraryOpen(false);
+    setReportPrefill(target || null);
+    setActiveTab('report');
+  }, []);
 
   const refreshAuth = useCallback(async (): Promise<PrivateAccountDetails | null> => {
     try {
@@ -307,10 +345,10 @@ export default function App() {
       if (res.sessionToken) {
         setStoredSessionToken(res.sessionToken);
       }
-      if (!res.user) {
+      if (res.user === null) {
         setStoredSessionToken(null);
       }
-      setCurrentUser(res.user);
+      applyUserUpdate(res.user);
       setPreviewAppearance(null);
       if (res.config) setPlatformConfig(res.config);
       const remembered = rememberLivePublicOrigin();
@@ -718,7 +756,10 @@ export default function App() {
   const desktopNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'discover', label: 'Search & Trending', icon: Search },
-    { id: 'challenges', label: 'Challenges & Quests', icon: Trophy },
+    { id: 'challenges', label: 'HopChallenges', icon: Trophy },
+    { id: 'quests', label: 'Daily Quests', icon: ListChecks },
+    { id: 'leaderboard', label: 'Leaderboards', icon: Award },
+    { id: 'pets', label: 'HopPets', icon: PawPrint },
     { id: 'wrapped', label: '2026 Wrapped', icon: Gift },
     { id: 'friends', label: 'Friends', icon: Users },
     { id: 'live', label: 'HopPic LIVE', icon: Radio },
@@ -730,8 +771,8 @@ export default function App() {
 
   const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
-    { id: 'plus', label: 'HopPic Plus', icon: Sparkles },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
+    { id: 'report', label: 'Report & Safety', icon: ShieldAlert },
     { id: 'standing', label: 'Account Standing', icon: Scale },
     { id: 'support', label: 'Support Centre', icon: HeartHandshake },
     { id: 'staff-apply', label: 'Apply for Staff', icon: UserPlus },
@@ -1107,10 +1148,14 @@ export default function App() {
                   }}
                   onOpenMoments={() => setMomentsOpen(true)}
                   onOpenReportModal={(target) => {
-                    setReportTarget(target);
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
+                    openReportPage({
+                      targetType: target.targetType,
+                      targetId: target.targetId,
+                      targetLabel: target.targetLabel,
+                      timestampSec: target.timestampSec,
+                    });
                   }}
+                  onUserUpdated={applyUserUpdate}
                 />
               )
             )}
@@ -1147,11 +1192,51 @@ export default function App() {
                   currentUser={currentUser}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onOpenVideoInFeed={openVideoInFeed}
-                  onUserUpdated={(user) => setCurrentUser(user)}
+                  onUserUpdated={applyUserUpdate}
                   onOpenCreatorProfile={(creatorId) => {
                     setViewingProfileId(creatorId);
                     setActiveTab('profile');
                   }}
+                  onOpenQuests={() => setActiveTab('quests')}
+                  onOpenLeaderboard={() => setActiveTab('leaderboard')}
+                />
+              )}
+
+              {activeTab === 'quests' && (
+                <div className="mx-auto max-w-5xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
+                  <HopQuestsAndBoard
+                    currentUser={currentUser}
+                    mode="quests"
+                    onRequireAuth={() => setAuthModalOpen(true)}
+                    onUserUpdated={applyUserUpdate}
+                    onOpenCreatorProfile={(creatorId) => {
+                      setViewingProfileId(creatorId);
+                      setActiveTab('profile');
+                    }}
+                  />
+                </div>
+              )}
+
+              {activeTab === 'leaderboard' && (
+                <div className="mx-auto max-w-5xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
+                  <HopQuestsAndBoard
+                    currentUser={currentUser}
+                    mode="leaderboard"
+                    onRequireAuth={() => setAuthModalOpen(true)}
+                    onUserUpdated={applyUserUpdate}
+                    onOpenCreatorProfile={(creatorId) => {
+                      setViewingProfileId(creatorId);
+                      setActiveTab('profile');
+                    }}
+                  />
+                </div>
+              )}
+
+              {activeTab === 'pets' && (
+                <HopPetsView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onUserUpdated={applyUserUpdate}
                 />
               )}
 
@@ -1181,9 +1266,11 @@ export default function App() {
                     setActiveTab('live');
                   }}
                   onOpenReportModal={(target) => {
-                    setReportTarget(target);
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
+                    openReportPage({
+                      targetType: target.targetType,
+                      targetId: target.targetId,
+                      targetLabel: target.targetLabel,
+                    });
                   }}
                 />
               )}
@@ -1200,9 +1287,11 @@ export default function App() {
                     setActiveTab('profile');
                   }}
                   onReportStream={(target) => {
-                    setReportTarget(target);
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
+                    openReportPage({
+                      targetType: target.targetType,
+                      targetId: target.targetId,
+                      targetLabel: target.targetLabel,
+                    });
                   }}
                 />
               )}
@@ -1217,13 +1306,12 @@ export default function App() {
                   onConsumePreselectedSound={() => setPreselectedSoundForUpload(null)}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onUserUpdated={(user) => {
-                    setCurrentUser(user);
+                    applyUserUpdate(user);
                     setPreviewAppearance(null);
                   }}
                   onVideoCreated={handleVideoCreated}
                   onVideoUpdated={handleVideoUpdated}
                   onVideoDeleted={handleVideoDeleted}
-                  onOpenPlus={() => setActiveTab('plus')}
                 />
               )}
 
@@ -1244,9 +1332,11 @@ export default function App() {
                     setActiveTab('profile');
                   }}
                   onReportMessage={(target) => {
-                    setReportTarget(target);
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
+                    openReportPage({
+                      targetType: target.targetType,
+                      targetId: target.targetId,
+                      targetLabel: target.targetLabel,
+                    });
                   }}
                 />
               )}
@@ -1264,7 +1354,7 @@ export default function App() {
                   onResetToSelf={() => setViewingProfileId(null)}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onUserUpdated={(user) => {
-                    setCurrentUser(user);
+                    applyUserUpdate(user);
                     setPreviewAppearance(null);
                     void refreshAuth();
                   }}
@@ -1274,9 +1364,11 @@ export default function App() {
                     setSafetyModalOpen(true);
                   }}
                   onOpenReportModal={(target) => {
-                    setReportTarget(target);
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
+                    openReportPage({
+                      targetType: target.targetType,
+                      targetId: target.targetId,
+                      targetLabel: target.targetLabel,
+                    });
                   }}
                   onOpenAdminConsole={() => setActiveTab('staff')}
                   onOpenGuidelines={() => {
@@ -1294,7 +1386,8 @@ export default function App() {
                   }
                   onOpenAccountStanding={() => setActiveTab('standing')}
                   onOpenAppearanceStudio={() => setActiveTab('appearance')}
-                  onOpenPlus={() => setActiveTab('plus')}
+                  onOpenPets={() => setActiveTab('pets')}
+                  onOpenReportCentre={() => openReportPage()}
                   onOpenPromote={() => setActiveTab('promote')}
                   onOpenSupportCentre={() => setActiveTab('support')}
                   onOpenStaffApply={() => setActiveTab('staff-apply')}
@@ -1346,14 +1439,21 @@ export default function App() {
 
               {activeTab === 'support' && (
                 <SupportCentreView
-                  onOpenReportModal={() => {
-                    setSafetyModalTab('safety');
-                    setSafetyModalOpen(true);
-                  }}
+                  onOpenReportModal={() => openReportPage()}
                   onOpenPolicies={() => {
                     setLegalDocId('terms');
                     setActiveTab('legal');
                   }}
+                  onBack={() => setActiveTab('home')}
+                />
+              )}
+
+              {activeTab === 'report' && (
+                <ReportCentreView
+                  currentUser={currentUser}
+                  prefill={reportPrefill}
+                  onClearPrefill={() => setReportPrefill(null)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
                   onBack={() => setActiveTab('home')}
                 />
               )}
@@ -1375,27 +1475,14 @@ export default function App() {
                   currentUser={currentUser}
                   activeTheme={activeTheme}
                   onUserUpdated={(user) => {
-                    setCurrentUser(user);
+                    applyUserUpdate(user);
                     setPreviewAppearance(null);
                     setGuestTheme(normalizeThemeId(user.profileTheme));
                   }}
                   onThemePreviewChange={(theme, appearance) =>
                     setPreviewAppearance({ theme, appearance })
                   }
-                  onOpenPlus={() => setActiveTab('plus')}
                   onRequireAuth={() => setAuthModalOpen(true)}
-                />
-              )}
-
-              {activeTab === 'plus' && (
-                <HopPicPlusView
-                  currentUser={currentUser}
-                  onUserUpdated={(user) => {
-                    setCurrentUser(user);
-                    setPreviewAppearance(null);
-                  }}
-                  onRequireAuth={() => setAuthModalOpen(true)}
-                  onOpenAppearance={() => setActiveTab('appearance')}
                 />
               )}
 
@@ -1451,7 +1538,7 @@ export default function App() {
         })}
       </nav>
 
-      {(androidModalOpen || !['plus', 'upload', 'staff-apply', 'appearance', 'promote'].includes(activeTab)) && (
+      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets'].includes(activeTab)) && (
         <AndroidAppPopup
           modalOpen={androidModalOpen}
           onOpenModal={() => setAndroidModalOpen(true)}
@@ -1459,7 +1546,7 @@ export default function App() {
         />
       )}
 
-      {!['plus', 'upload', 'staff-apply', 'appearance', 'promote'].includes(activeTab) && (
+      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets'].includes(activeTab) && (
         <StaffRecruitmentPopup
           isAlreadyStaff={canSeeStaff}
           onApply={() => {
@@ -1524,6 +1611,11 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <LevelUpCelebration
+        event={levelUpEvent}
+        onDismiss={() => setLevelUpEvent(null)}
+      />
     </div>
   );
 }

@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
-  CreditCard,
   Download,
   Film,
   Flag,
@@ -25,6 +24,7 @@ import {
   MessageCircle,
   Moon,
   Palette,
+  PawPrint,
   Play,
   Plus,
   Scale,
@@ -46,6 +46,7 @@ import {
 import { apiRequest, apiUploadWithProgress } from '../lib/api';
 import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
 import { buildHopPicShareUrl } from '../shared/shareUrl';
+import { AccountAgeBadgePill } from './AccountAgeBadgePill';
 import {
   formatRoleLabel,
   HOPPIC_FONTS,
@@ -110,7 +111,8 @@ interface ProfileViewProps {
   onMessageCreator?: (creator: PublicUserSummary) => void;
   onOpenAccountStanding?: () => void;
   onOpenAppearanceStudio?: () => void;
-  onOpenPlus?: () => void;
+  onOpenPets?: () => void;
+  onOpenReportCentre?: () => void;
   onOpenPromote?: () => void;
   onOpenSupportCentre?: () => void;
   onOpenStaffApply?: () => void;
@@ -183,7 +185,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onMessageCreator,
   onOpenAccountStanding,
   onOpenAppearanceStudio,
-  onOpenPlus,
+  onOpenPets,
+  onOpenReportCentre,
   onOpenPromote,
   onOpenSupportCentre,
   onOpenStaffApply,
@@ -1105,6 +1108,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <Flame className="h-3.5 w-3.5" />
                       <span>{profile.hopEvolution.streakDays}d</span>
                     </button>
+                  )}
+                  {profile.accountAgeBadge && (
+                    <AccountAgeBadgePill badge={profile.accountAgeBadge} />
                   )}
                 </div>
 
@@ -2591,18 +2597,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </button>
                     )}
 
-                    {onOpenPlus && (
+                    {onOpenPets && (
                       <button
                         type="button"
                         onClick={() => {
                           setSettingsOpen(false);
-                          onOpenPlus();
+                          onOpenPets();
                         }}
                         className="flex min-h-[48px] items-center justify-between rounded-xl border border-[var(--hp-brand)]/40 bg-[var(--hp-brand-soft)] px-4 text-xs font-semibold hover:opacity-90"
                       >
                         <span className="flex items-center gap-2">
-                          <CreditCard className="h-4 w-4 text-[var(--hp-brand)]" />
-                          <span>{currentUser.isPlus ? 'HopPic Plus Active' : 'HopPic Plus'}</span>
+                          <PawPrint className="h-4 w-4 text-[var(--hp-brand)]" />
+                          <span>HopPets Sanctuary</span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-[var(--hp-muted)]" />
+                      </button>
+                    )}
+
+                    {onOpenReportCentre && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          onOpenReportCentre();
+                        }}
+                        className="flex min-h-[48px] items-center justify-between rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-xs font-semibold hover:bg-[var(--hp-surface-2)]"
+                      >
+                        <span className="flex items-center gap-2">
+                          <ShieldAlert className="h-4 w-4 text-rose-400" />
+                          <span>Report &amp; Safety Centre</span>
                         </span>
                         <ChevronRight className="h-4 w-4 text-[var(--hp-muted)]" />
                       </button>

@@ -1,17 +1,26 @@
 /**
  * @file src/server/store.ts
- * @description Node.js persistent local datastore for HopPic (`server/data/db.json`)
- * re-exporting all runtime-agnostic storeCore types and helpers.
+ * @description Node.js persistent datastore for HopPic combining local atomic `server/data/db.json`
+ * with automatic zero-SQL Supabase cloud sync whenever `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`
+ * environment variables are set, so sessions, XP, likes, saves, views, and pets never vanish.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   createCleanInitialDatabase,
+  ensureExternalSourceAccount,
   getConfiguredStorageQuotaBytes,
   normalizeExistingDb,
   type StoredDatabase,
 } from './storeCore';
+import {
+  ensureSupabaseReady,
+  isSupabaseConfigured,
+  loadPlatformStateFromSupabase,
+  savePlatformStateToSupabase,
+} from './supabaseClient';
+import type { RuntimeEnv } from './runtimeEnv';
 
 export * from './storeCore';
 
@@ -41,6 +50,142 @@ export function computeActualStorageUsedBytes(): number {
 }
 
 let cachedDb: StoredDatabase | null = null;
+let supabaseHydrated = false;
+let supabaseHydratePromise: Promise<void> | null = null;
+let supabaseSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let supabaseSaveInFlight: Promise<void> | null = null;
+let pendingSupabaseSnapshot: StoredDatabase | null = null;
+
+function mergeUniqueById<T extends { id?: string }>(primary: T[] = [], secondary: T[] = []): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of [...primary, ...secondary]) {
+    if (item && typeof item.id === 'string' && item.id) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+function mergeUniqueByKey<T>(primary: T[] = [], secondary: T[] = [], keyFn: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of [...primary, ...secondary]) {
+    if (!item) continue;
+    const k = keyFn(item);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(item);
+  }
+  return out;
+}
+
+function mergeLocalAndCloudDb(local: StoredDatabase, cloud: StoredDatabase): StoredDatabase {
+  const merged = normalizeExistingDb(cloud);
+  // Preserve any users/sessions/videos/likes/saves/pets that existed only locally before sync
+  merged.users = mergeUniqueById(merged.users, local.users);
+  merged.sessions = mergeUniqueById(merged.sessions, local.sessions);
+  merged.videos = mergeUniqueById(merged.videos, local.videos);
+  merged.videoLikes = mergeUniqueByKey(merged.videoLikes, local.videoLikes, (x) => `${x.userId}:${x.videoId}`);
+  merged.videoSaves = mergeUniqueByKey(
+    merged.videoSaves,
+    local.videoSaves,
+    (x) => `${x.userId}:${x.videoId}:${x.collection || 'saved'}`,
+  );
+  merged.comments = mergeUniqueById(merged.comments, local.comments);
+  merged.reports = mergeUniqueById(merged.reports, local.reports);
+  merged.xpTransactions = mergeUniqueById(merged.xpTransactions || [], local.xpTransactions || []);
+  merged.userPets = mergeUniqueById(merged.userPets || [], local.userPets || []);
+  merged.auditLogs = mergeUniqueById(merged.auditLogs, local.auditLogs);
+  if (local.videoViews && typeof local.videoViews === 'object') {
+    merged.videoViews = { ...(merged.videoViews || {}), ...local.videoViews };
+  }
+  ensureExternalSourceAccount(merged);
+  return merged;
+}
+
+function writeLocalAtomic(db: StoredDatabase): void {
+  ensureDirs();
+  const baseQuota = getConfiguredStorageQuotaBytes();
+  db.config.storageUsedBytes = computeActualStorageUsedBytes();
+  db.config.storageQuotaBytes = Math.max(Number(db.config.storageQuotaBytes) || 0, baseQuota);
+  const payload = db.videos.length > 300 ? JSON.stringify(db) : JSON.stringify(db, null, 2);
+  const tmpPath = `${DB_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, payload, 'utf8');
+  fs.renameSync(tmpPath, DB_PATH);
+}
+
+async function flushSupabaseSave(env?: RuntimeEnv): Promise<void> {
+  if (!isSupabaseConfigured(env) || !pendingSupabaseSnapshot) return;
+  if (supabaseSaveInFlight) {
+    await supabaseSaveInFlight;
+    if (!pendingSupabaseSnapshot) return;
+  }
+  const snap = pendingSupabaseSnapshot;
+  pendingSupabaseSnapshot = null;
+  supabaseSaveInFlight = (async () => {
+    try {
+      const res = await savePlatformStateToSupabase(snap, env);
+      if (!res.ok) {
+        console.warn('[HopPic Storage] Cloud state sync failed:', res.error);
+      }
+    } catch (err) {
+      console.warn(
+        '[HopPic Storage] Cloud state sync error:',
+        err instanceof Error ? err.message : err,
+      );
+    } finally {
+      supabaseSaveInFlight = null;
+    }
+  })();
+  await supabaseSaveInFlight;
+}
+
+function scheduleSupabaseSync(db: StoredDatabase, env?: RuntimeEnv): void {
+  if (!isSupabaseConfigured(env)) return;
+  pendingSupabaseSnapshot = db;
+  if (supabaseSaveTimer) return;
+  supabaseSaveTimer = setTimeout(() => {
+    supabaseSaveTimer = null;
+    void flushSupabaseSave(env);
+  }, 650);
+}
+
+export async function hydrateDatabaseFromSupabase(env?: RuntimeEnv): Promise<void> {
+  if (supabaseHydrated) return;
+  if (supabaseHydratePromise) return supabaseHydratePromise;
+  supabaseHydratePromise = (async () => {
+    const localDb = loadDb();
+    if (!isSupabaseConfigured(env)) {
+      supabaseHydrated = true;
+      return;
+    }
+    const ready = await ensureSupabaseReady(env);
+    console.log(`[HopPic Persistence] ${ready.detail}`);
+    const loaded = await loadPlatformStateFromSupabase<StoredDatabase>(env);
+    if (loaded.ok && loaded.state) {
+      const merged = mergeLocalAndCloudDb(localDb, loaded.state);
+      cachedDb = merged;
+      writeLocalAtomic(merged);
+      console.log(
+        `[HopPic Persistence] Restored ${merged.users.length} users, ${merged.sessions.length} active sessions, and ${merged.videos.length} videos from Supabase (${loaded.mode}).`,
+      );
+    } else if (loaded.ok && !loaded.state) {
+      const saved = await savePlatformStateToSupabase(localDb, env);
+      if (saved.ok) {
+        console.log(
+          `[HopPic Persistence] Initialized Supabase cloud state automatically (${saved.mode}).`,
+        );
+      }
+    } else if (!loaded.ok) {
+      console.warn('[HopPic Persistence] Cloud restore skipped:', loaded.error);
+    }
+    supabaseHydrated = true;
+  })();
+  await supabaseHydratePromise;
+}
 
 export function loadDb(): StoredDatabase {
   ensureDirs();
@@ -52,7 +197,7 @@ export function loadDb(): StoredDatabase {
   }
   if (!fs.existsSync(DB_PATH)) {
     const initial = createCleanInitialDatabase(computeActualStorageUsedBytes());
-    fs.writeFileSync(DB_PATH, JSON.stringify(initial, null, 2), 'utf8');
+    writeLocalAtomic(initial);
     cachedDb = initial;
     return cachedDb;
   }
@@ -67,7 +212,7 @@ export function loadDb(): StoredDatabase {
     Boolean(rawObj.videos?.some((v) => 'isDemoSeed' in v && Boolean(v['isDemoSeed'])));
   if (hasLegacyDemoSeed) {
     const clean = createCleanInitialDatabase(computeActualStorageUsedBytes());
-    fs.writeFileSync(DB_PATH, JSON.stringify(clean, null, 2), 'utf8');
+    writeLocalAtomic(clean);
     cachedDb = clean;
     return cachedDb;
   }
@@ -77,17 +222,25 @@ export function loadDb(): StoredDatabase {
   return cachedDb;
 }
 
-export function saveDb(db: StoredDatabase): void {
-  ensureDirs();
-  const baseQuota = getConfiguredStorageQuotaBytes();
-  db.config.storageUsedBytes = computeActualStorageUsedBytes();
-  db.config.storageQuotaBytes = Math.max(Number(db.config.storageQuotaBytes) || 0, baseQuota);
-  const payload = db.videos.length > 300 ? JSON.stringify(db) : JSON.stringify(db, null, 2);
-  const tmpPath = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, payload, 'utf8');
-  fs.renameSync(tmpPath, DB_PATH);
+export function saveDb(db: StoredDatabase, env?: RuntimeEnv): void {
+  writeLocalAtomic(db);
+  scheduleSupabaseSync(db, env);
+}
+
+export async function saveDbImmediate(db: StoredDatabase, env?: RuntimeEnv): Promise<void> {
+  writeLocalAtomic(db);
+  if (isSupabaseConfigured(env)) {
+    pendingSupabaseSnapshot = db;
+    if (supabaseSaveTimer) {
+      clearTimeout(supabaseSaveTimer);
+      supabaseSaveTimer = null;
+    }
+    await flushSupabaseSave(env);
+  }
 }
 
 export function resetCachedDbForTests(): void {
   cachedDb = null;
+  supabaseHydrated = false;
+  supabaseHydratePromise = null;
 }

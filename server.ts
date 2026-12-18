@@ -9,6 +9,8 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { externalScraper } from './src/server/externalScraper';
 import { createApiRouter, handleGoogleOAuthCallback } from './src/server/routes';
+import { hydrateDatabaseFromSupabase } from './src/server/store';
+import type { RuntimeEnv } from './src/server/runtimeEnv';
 
 const PORT = Number(process.env['PORT']) || 3000;
 
@@ -70,7 +72,11 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`HopPic server running on http://localhost:${PORT}`);
-    externalScraper.ensureBackgroundScrapeStarted();
+    void hydrateDatabaseFromSupabase(process.env as unknown as RuntimeEnv)
+      .catch((err) => console.warn('[HopPic Persistence] Startup hydrate error:', err))
+      .finally(() => {
+        externalScraper.ensureBackgroundScrapeStarted();
+      });
   });
 }
 

@@ -809,4 +809,157 @@ describe('HopPic Upgrade Integration (Profile Assets, Mutual Friends, Messaging,
     assert.ok(wrappedRes.data.wrapped.archetype.title);
     assert.ok(Array.isArray(wrappedRes.data.wrapped.funFacts));
   });
+
+  it('deduplicates video views, computes immutable account age badge, unlocks appearance, and runs HopPets + bug_exploit reports', async () => {
+    const { api, registerUser, getDb } = createTestHarness();
+    const db = getDb();
+
+    const alice = await registerUser('pet_alice', 'Pet Alice', 'petalice@example.com');
+    const bob = await registerUser('pet_bob', 'Pet Bob', 'petbob@example.com');
+
+    // Backdate alice's immutable createdAt to test OG age badge
+    const aliceDb = db.users.find((u) => u.id === alice.user.id)!;
+    aliceDb.createdAt = new Date(Date.now() - 400 * 86_400_000).toISOString();
+
+    const meRes = await api('GET', '/api/auth/me', { token: alice.token });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.user.accountAgeBadge.id, 'year');
+
+    // Appearance unlocks layouts & decorations for everyone (Plus removed)
+    const appRes = await api('PATCH', '/api/appearance', {
+      token: alice.token,
+      body: {
+        profileTheme: 'sapphire',
+        profileLayout: 'spotlight',
+        profileDecoration: 'aurora_frame',
+      },
+    });
+    assert.equal(appRes.status, 200);
+    assert.equal(appRes.data.user.appearance.profileLayout, 'spotlight');
+    assert.equal(appRes.data.user.appearance.profileDecoration, 'aurora_frame');
+
+    // 24h view deduplication prevents reload inflation
+    db.videos.push({
+      id: 'vid_view_dedupe',
+      creatorId: bob.user.id,
+      creatorUsername: bob.user.username,
+      creatorDisplayName: bob.user.displayName,
+      creatorAvatarUrl: '',
+      title: 'Dedupe Test Clip',
+      caption: 'Testing reload view guard',
+      hashtags: ['test'],
+      topics: ['Entertainment'],
+      soundTitle: 'Original',
+      soundPermittedReuse: true,
+      videoUrl: '/api/media/local/vid_view_dedupe.mp4',
+      posterUrl: '',
+      mimeType: 'video/mp4',
+      fileSizeBytes: 1024,
+      durationSec: 12,
+      trimStartSec: 0,
+      trimEndSec: 12,
+      textOverlay: '',
+      visibility: 'public',
+      processingStatus: 'ready',
+      rightsBasis: 'original_creator',
+      sourceAttribution: 'Self',
+      allowComments: 'everyone',
+      allowDownloads: true,
+      isFeatured: false,
+      editQualityScore: 80,
+      likesCount: 0,
+      commentsCount: 0,
+      repostsCount: 0,
+      savesCount: 0,
+      downloadsCount: 0,
+      viewsCount: 0,
+      createdAt: new Date().toISOString(),
+    });
+
+    const firstView = await api('POST', '/api/videos/vid_view_dedupe/view', { token: alice.token });
+    assert.equal(firstView.status, 200);
+    assert.equal(firstView.data.counted, true);
+    assert.equal(firstView.data.viewsCount, 1);
+
+    const reloadView = await api('POST', '/api/videos/vid_view_dedupe/view', { token: alice.token });
+    assert.equal(reloadView.status, 200);
+    assert.equal(reloadView.data.counted, false);
+    assert.equal(reloadView.data.viewsCount, 1);
+
+    // HopPets adopt, daily feed/play once per day, and DM daily chat bonus
+    const emptyPet = await api('GET', '/api/pets/me', { token: alice.token });
+    assert.equal(emptyPet.status, 200);
+    assert.equal(emptyPet.data.pet, null);
+
+    const adoptRes = await api('POST', '/api/pets/adopt', {
+      token: alice.token,
+      body: { species: 'hopfox', name: 'Mochi' },
+    });
+    assert.equal(adoptRes.status, 201);
+    assert.equal(adoptRes.data.pet.name, 'Mochi');
+    assert.equal(adoptRes.data.pet.species, 'hopfox');
+
+    const feed1 = await api('POST', '/api/pets/care', {
+      token: alice.token,
+      body: { action: 'feed' },
+    });
+    assert.equal(feed1.status, 200);
+    assert.ok(feed1.data.pet.xp > 0);
+
+    const feedDup = await api('POST', '/api/pets/care', {
+      token: alice.token,
+      body: { action: 'feed' },
+    });
+    assert.equal(feedDup.status, 409);
+
+    const play1 = await api('POST', '/api/pets/care', {
+      token: alice.token,
+      body: { action: 'play' },
+    });
+    assert.equal(play1.status, 200);
+
+    // Sending a DM to Bob triggers daily chat bonus for Alice's pet
+    const xpBeforeChat = play1.data.pet.xp;
+    const threadRes = await api('POST', '/api/inbox/threads', {
+      token: alice.token,
+      body: { userId: bob.user.id },
+    });
+    assert.equal(threadRes.status, 201);
+    const dm1 = await api('POST', `/api/inbox/threads/${threadRes.data.thread.id}/messages`, {
+      token: alice.token,
+      body: { body: 'Hey Bob, checking in today!' },
+    });
+    assert.equal(dm1.status, 201);
+
+    const petAfterChat = await api('GET', '/api/pets/me', { token: alice.token });
+    assert.ok(petAfterChat.data.pet.xp > xpBeforeChat, 'Daily DM should grant pet XP bonus');
+    const xpAfterFirstDm = petAfterChat.data.pet.xp;
+
+    await api('POST', `/api/inbox/threads/${threadRes.data.thread.id}/messages`, {
+      token: alice.token,
+      body: { body: 'Second message same day' },
+    });
+    const petAfterSecondDm = await api('GET', '/api/pets/me', { token: alice.token });
+    assert.equal(petAfterSecondDm.data.pet.xp, xpAfterFirstDm, 'Daily chat bonus must fire once per day');
+
+    // Dedicated report centre supports bug_exploit reports
+    const reportRes = await api('POST', '/api/safety/reports', {
+      token: alice.token,
+      body: {
+        targetType: 'bug_exploit',
+        targetId: 'vid_view_dedupe',
+        category: 'spam_abuse',
+        reason: 'Testing exploit report pipeline',
+        details: 'Testing exploit report pipeline end-to-end.',
+      },
+    });
+    assert.equal(reportRes.status, 201);
+    assert.equal(reportRes.data.report.targetType, 'bug_exploit');
+
+    // Persistence status returns safe booleans only (never leaks secrets)
+    const statusRes = await api('GET', '/api/system/persistence-status');
+    assert.equal(statusRes.status, 200);
+    assert.equal(typeof statusRes.data.supabaseConfigured, 'boolean');
+    assert.equal('serviceRoleKey' in statusRes.data, false);
+  });
 });

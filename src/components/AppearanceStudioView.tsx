@@ -35,7 +35,6 @@ export interface AppearanceStudioViewProps {
   activeTheme: ThemeId;
   onUserUpdated: (user: PrivateAccountDetails) => void;
   onThemePreviewChange?: (theme: ThemeId, appearance: AppearanceSettings) => void;
-  onOpenPlus: () => void;
   onRequireAuth: () => void;
 }
 
@@ -44,10 +43,8 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
   activeTheme,
   onUserUpdated,
   onThemePreviewChange,
-  onOpenPlus,
   onRequireAuth,
 }) => {
-  const isPlus = Boolean(currentUser?.isPlus);
   const initialAppearance = currentUser?.appearance || createDefaultAppearanceSettings();
   const [themeId, setThemeId] = useState<ThemeId>(currentUser?.profileTheme || activeTheme || 'sapphire');
   const [draft, setDraft] = useState<AppearanceSettings>(initialAppearance);
@@ -77,7 +74,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const sanitized = sanitizeAppearanceForTier(draft, isPlus, currentUser.appearance);
+      const sanitized = sanitizeAppearanceForTier(draft, true, currentUser.appearance);
       const res = await apiRequest<{ user: PrivateAccountDetails; appearance: AppearanceSettings }>(
         '/api/appearance',
         {
@@ -155,8 +152,8 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
 
             <div>
               <label className="mb-2 block text-xs font-medium text-[var(--hp-muted)]">Base Surface Theme</label>
-              <div className="grid grid-cols-3 gap-2.5">
-                {(['charcoal', 'white', 'forest'] as ThemeId[]).map((id) => (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {(['sapphire', 'charcoal', 'white', 'forest'] as ThemeId[]).map((id) => (
                   <button
                     key={id}
                     type="button"
@@ -213,15 +210,13 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
                       style={{ backgroundColor: hex }}
                     />
                   ))}
-                  {isPlus && (
-                    <input
-                      type="color"
-                      aria-label="Custom Plus accent color picker"
-                      value={draft.accentHex}
-                      onChange={(e) => previewUpdate(themeId, { ...draft, accentHex: e.target.value })}
-                      className="h-10 w-12 cursor-pointer rounded-lg border border-[var(--hp-border-strong)] bg-transparent p-0.5"
-                    />
-                  )}
+                  <input
+                    type="color"
+                    aria-label="Custom accent color picker"
+                    value={draft.accentHex}
+                    onChange={(e) => previewUpdate(themeId, { ...draft, accentHex: e.target.value })}
+                    className="h-10 w-12 cursor-pointer rounded-lg border border-[var(--hp-border-strong)] bg-transparent p-0.5"
+                  />
                 </div>
               </div>
 
@@ -240,35 +235,25 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
             </div>
           </section>
 
-          {/* HopPic Plus Studio Section */}
+          {/* Backdrop & Profile Styling Section */}
           <section className="hp-panel-surface rounded-2xl border border-[var(--hp-border)] p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-[var(--hp-text)]">
-                  HopPic Plus Studio {isPlus ? '· Unlocked' : '· Plus Upgrade'}
+                  Backdrop &amp; Profile Studio · Unlocked for Everyone
                 </h2>
                 <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                  Custom backdrop gradients, fine glass intensity, and profile spotlight layouts.
+                  Custom backdrop gradients, fine glass intensity, and profile spotlight layouts are free for all members.
                 </p>
               </div>
-              {!isPlus && (
-                <button
-                  type="button"
-                  onClick={onOpenPlus}
-                  className="min-h-[40px] rounded-xl bg-[var(--hp-brand)] px-4 py-1.5 text-xs font-medium text-white hover:opacity-90"
-                >
-                  Explore HopPic Plus
-                </button>
-              )}
             </div>
 
-            <div className={`space-y-4 ${!isPlus ? 'opacity-60' : ''}`}>
+            <div className="space-y-4">
               <CustomSelect
                 label="Custom Background Gradient"
                 value={draft.gradientPreset}
                 options={PLUS_GRADIENTS.map((g) => ({ value: g.id, label: g.label }))}
                 onChange={(val) => {
-                  if (!isPlus) return onOpenPlus();
                   const found = PLUS_GRADIENTS.find((g) => g.id === val);
                   previewUpdate(themeId, {
                     ...draft,
@@ -287,7 +272,6 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
                   type="range"
                   min={6}
                   max={28}
-                  disabled={!isPlus}
                   value={draft.glassIntensity}
                   onChange={(e) =>
                     previewUpdate(themeId, { ...draft, glassIntensity: Number(e.target.value) })
@@ -306,7 +290,6 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
                     { value: 'showcase', label: 'Cinema Showcase' },
                   ]}
                   onChange={(val) => {
-                    if (!isPlus) return onOpenPlus();
                     previewUpdate(themeId, { ...draft, profileLayout: val as ProfileLayoutStyle });
                   }}
                 />
@@ -320,7 +303,6 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
                     { value: 'sage_crest', label: 'Sage Crest Border' },
                   ]}
                   onChange={(val) => {
-                    if (!isPlus) return onOpenPlus();
                     previewUpdate(themeId, { ...draft, profileDecoration: val as ProfileDecorationId });
                   }}
                 />

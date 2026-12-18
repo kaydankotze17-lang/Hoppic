@@ -107,3 +107,70 @@ body,
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@keyframes hp-pet-float {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.03);
+  }
+}
+
+@keyframes hp-level-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.78);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes hp-level-ring {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.6);
+  }
+}
+
+@keyframes hp-level-spark {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 0px) scale(0.2) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(calc(var(--spark-x, 0px) * 0.55), calc(var(--spark-y, 0px) * 0.55)) scale(1.2) rotate(90deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--spark-x, 0px), var(--spark-y, 0px)) scale(0) rotate(180deg);
+  }
+}
+
+.hp-pet-float {
+  animation: hp-pet-float 3.1s ease-in-out infinite;
+}
+
+.hp-level-pop {
+  animation: hp-level-pop 0.48s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+
+.hp-level-ring {
+  animation: hp-level-ring 1.25s ease-out both;
+}
+
+.hp-level-spark {
+  animation: hp-level-spark 1.35s ease-out both;
+}
+

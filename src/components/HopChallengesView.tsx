@@ -40,6 +40,8 @@ interface HopChallengesViewProps {
   onOpenVideoInFeed: (videoId: string) => void;
   onUserUpdated?: (user: PrivateAccountDetails) => void;
   onOpenCreatorProfile?: (userId: string) => void;
+  onOpenQuests?: () => void;
+  onOpenLeaderboard?: () => void;
 }
 
 export const HopChallengesView: React.FC<HopChallengesViewProps> = ({
@@ -48,6 +50,8 @@ export const HopChallengesView: React.FC<HopChallengesViewProps> = ({
   onOpenVideoInFeed,
   onUserUpdated,
   onOpenCreatorProfile,
+  onOpenQuests,
+  onOpenLeaderboard,
 }) => {
   const [sectionTab, setSectionTab] = useState<'challenges' | 'quests' | 'leaderboard'>('challenges');
   const [challenges, setChallenges] = useState<HopChallengeRecord[]>([]);
@@ -269,26 +273,31 @@ export const HopChallengesView: React.FC<HopChallengesViewProps> = ({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-b border-[var(--hp-border)] pb-3">
-          {(
-            [
-              { id: 'challenges', label: 'HopChallenges' },
-              { id: 'quests', label: 'Daily & Weekly Quests' },
-              { id: 'leaderboard', label: 'Community Leaderboards' },
-            ] as const
-          ).map((mode) => (
-            <button
-              key={mode.id}
-              type="button"
-              onClick={() => setSectionTab(mode.id)}
-              className={`min-h-[36px] rounded-xl px-4 text-xs font-bold transition-colors ${
-                sectionTab === mode.id
-                  ? 'bg-[#00CFFF] text-[#071426]'
-                  : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              {mode.label}
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={() => setSectionTab('challenges')}
+            className={`min-h-[36px] rounded-xl px-4 text-xs font-bold transition-colors ${
+              sectionTab === 'challenges'
+                ? 'bg-[#00CFFF] text-[#071426]'
+                : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+            }`}
+          >
+            Active Challenges
+          </button>
+          <button
+            type="button"
+            onClick={() => (onOpenQuests ? onOpenQuests() : setSectionTab('quests'))}
+            className="min-h-[36px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-xs font-bold text-[var(--hp-muted)] transition-colors hover:text-[var(--hp-text)]"
+          >
+            Daily Quests Page →
+          </button>
+          <button
+            type="button"
+            onClick={() => (onOpenLeaderboard ? onOpenLeaderboard() : setSectionTab('leaderboard'))}
+            className="min-h-[36px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-xs font-bold text-[var(--hp-muted)] transition-colors hover:text-[var(--hp-text)]"
+          >
+            Leaderboards Page →
+          </button>
         </div>
 
         {sectionTab === 'challenges' && (

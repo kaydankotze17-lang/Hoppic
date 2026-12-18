@@ -5,6 +5,13 @@
  */
 
 import crypto from 'node:crypto';
+import { shouldCountVideoView } from '../shared/companions';
+import {
+  adoptOrUpdatePet,
+  awardDailyPetChatBonus,
+  buildPetSummary,
+  performDailyPetCare,
+} from './petService';
 import {
   calculateGroupLevel,
   canAccessGroupAgeCategory,
@@ -4539,25 +4546,47 @@ register('DELETE', '/api/videos/:id', async (ctx) => {
 register('POST', '/api/videos/:id/view', async (ctx) => {
   const video = ctx.db.videos.find((v) => v.id === ctx.params.id);
   if (!video) return jsonResponse({ error: 'Video not found.' }, 404);
-  video.viewsCount += 1;
   const viewerKey = ctx.currentUser
-    ? ctx.currentUser.id
-    : `guest:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
-  if (video.viralBoostActive) {
-    if (!Array.isArray(video.viralSeenViewerIds)) video.viralSeenViewerIds = [];
-    if (!video.viralSeenViewerIds.includes(viewerKey)) {
-      video.viralSeenViewerIds.push(viewerKey);
-      if (video.viralSeenViewerIds.length > 5000) {
-        video.viralSeenViewerIds = video.viralSeenViewerIds.slice(-4000);
+    ? `u:${ctx.currentUser.id}`
+    : `g:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
+  if (!ctx.db.videoViews || typeof ctx.db.videoViews !== 'object') {
+    ctx.db.videoViews = {};
+  }
+  const viewKey = `${video.id}:${viewerKey}`;
+  const nowMs = Date.now();
+  const counted = shouldCountVideoView(ctx.db.videoViews[viewKey], nowMs);
+
+  if (counted) {
+    video.viewsCount += 1;
+    ctx.db.videoViews[viewKey] = new Date(nowMs).toISOString();
+    // Bound map size safely by dropping entries older than 7 days
+    const keys = Object.keys(ctx.db.videoViews);
+    if (keys.length > 15_000) {
+      const cutoff = nowMs - 7 * 86_400_000;
+      for (const k of keys) {
+        const ts = Date.parse(ctx.db.videoViews[k] || '');
+        if (!Number.isFinite(ts) || ts < cutoff) {
+          delete ctx.db.videoViews[k];
+        }
       }
     }
+    if (video.viralBoostActive) {
+      const viralViewerKey = ctx.currentUser ? ctx.currentUser.id : viewerKey;
+      if (!Array.isArray(video.viralSeenViewerIds)) video.viralSeenViewerIds = [];
+      if (!video.viralSeenViewerIds.includes(viralViewerKey)) {
+        video.viralSeenViewerIds.push(viralViewerKey);
+        if (video.viralSeenViewerIds.length > 5000) {
+          video.viralSeenViewerIds = video.viralSeenViewerIds.slice(-4000);
+        }
+      }
+    }
+    if (ctx.currentUser) {
+      ctx.currentUser.recommendationHistoryCount += 1;
+      recordWrappedWatchEvent(ctx.db, ctx.currentUser, video, 0, true);
+    }
+    await ctx.adapter.saveDb(ctx.db);
   }
-  if (ctx.currentUser) {
-    ctx.currentUser.recommendationHistoryCount += 1;
-    recordWrappedWatchEvent(ctx.db, ctx.currentUser, video, 0, true);
-  }
-  await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ viewsCount: video.viewsCount });
+  return jsonResponse({ viewsCount: video.viewsCount, counted });
 });
 
 register('POST', '/api/videos/:id/make-viral', async (ctx) => {
@@ -4619,7 +4648,10 @@ register('POST', '/api/videos/:id/like', async (ctx) => {
   }
   syncUserAchievements(ctx.db, video.creatorId);
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ video: enrichVideo(ctx.db, video, ctx.currentUser) });
+  return jsonResponse({
+    video: enrichVideo(ctx.db, video, ctx.currentUser),
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  });
 });
 
 register('POST', '/api/videos/:id/save', async (ctx) => {
@@ -4636,7 +4668,10 @@ register('POST', '/api/videos/:id/save', async (ctx) => {
     recordUserActivity(ctx.db, ctx.currentUser!.id, 'video_save', `Saved "${video.title}"`, `@${video.creatorUsername}`, video.id);
   }
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ video: enrichVideo(ctx.db, video, ctx.currentUser) });
+  return jsonResponse({
+    video: enrichVideo(ctx.db, video, ctx.currentUser),
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  });
 });
 
 register('POST', '/api/videos/:id/repost', async (ctx) => {
@@ -4751,9 +4786,10 @@ register('POST', '/api/videos/:id/comments', async (ctx) => {
       dedupeKey: `comment:${video.id}:${user.id}`,
     });
     recordDailyStreakActivity(db, user.id, 'constructive_comment');
+    awardDailyPetChatBonus(db, user, 'comment');
   }
   await ctx.adapter.saveDb(db);
-  return jsonResponse({ comment }, 201);
+  return jsonResponse({ comment, user: toPrivateAccount(db, user) }, 201);
 });
 
 register('POST', '/api/comments/:id/like', async (ctx) => {
@@ -5062,8 +5098,9 @@ register('POST', '/api/groups/:id/messages', async (ctx) => {
   const body = await ctx.bodyJson();
   const res = postCommunityRoomMessage(ctx.db, ctx.currentUser!, ctx.params.id, String(body['body'] || ''));
   if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  awardDailyPetChatBonus(ctx.db, ctx.currentUser!, 'community chat');
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ message: res.message }, 201);
+  return jsonResponse({ message: res.message, user: toPrivateAccount(ctx.db, ctx.currentUser!) }, 201);
 });
 
 register('PATCH', '/api/groups/:id/members/:userId/role', async (ctx) => {
@@ -5656,6 +5693,9 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
       : 'Message');
   thread.updatedAt = msg.createdAt;
   thread.clearedForUserIds = [];
+  if (otherUser && otherUser.id !== user.id) {
+    awardDailyPetChatBonus(db, user, 'direct message');
+  }
   await ctx.adapter.saveDb(db);
 
   publishRealtimeToUsers(thread.participantIds, {
@@ -5930,7 +5970,7 @@ register('POST', '/api/safety/reports', async (ctx) => {
   const blockOrMuteMode = reqBody['blockOrMuteMode'];
 
   if (
-    !['video', 'comment', 'user', 'avatar', 'bio', 'message', 'group', 'group_message', 'livestream'].includes(targetType) ||
+    !['video', 'comment', 'user', 'avatar', 'bio', 'message', 'group', 'group_message', 'livestream', 'bug_exploit'].includes(targetType) ||
     !targetId ||
     !reason
   ) {
@@ -7900,12 +7940,12 @@ register('PATCH', '/api/appearance', async (ctx) => {
   if (err) return err;
   const user = ctx.currentUser!;
   const body = await ctx.bodyJson();
-  const isPlus = Boolean(user.isPlus);
   const current = user.appearance || createDefaultAppearanceSettings();
-  const nextAppearance = sanitizeAppearanceForTier(body as Record<string, unknown>, isPlus, current);
+  // All appearance themes, layouts, and decorations are free for every HopPic member (Plus removed)
+  const nextAppearance = sanitizeAppearanceForTier(body as Record<string, unknown>, true, current);
   user.appearance = nextAppearance;
-  if (typeof body['profileTheme'] === 'string' && ['charcoal', 'white', 'forest'].includes(body['profileTheme'])) {
-    user.profileTheme = body['profileTheme'] as 'charcoal' | 'white' | 'forest';
+  if (typeof body['profileTheme'] === 'string' && ['charcoal', 'white', 'forest', 'sapphire'].includes(body['profileTheme'])) {
+    user.profileTheme = body['profileTheme'] as 'charcoal' | 'white' | 'forest' | 'sapphire';
   }
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ user: toPrivateAccount(ctx.db, user), appearance: nextAppearance });
@@ -10285,6 +10325,83 @@ register('POST', '/api/engagement/quests/:questId/claim', async (ctx) => {
 register('GET', '/api/engagement/leaderboard', (ctx) => {
   const bundle = buildCommunityLeaderboards(ctx.db);
   return jsonResponse({ leaderboard: bundle });
+});
+
+// ============================================================================
+// HOPPETS (GROWING DAILY COMMUNICATION COMPANIONS) & PERSISTENCE DIAGNOSTICS
+// ============================================================================
+register('GET', '/api/pets/me', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  return jsonResponse(buildPetSummary(ctx.db, ctx.currentUser!));
+});
+
+register('POST', '/api/pets/adopt', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  if (!checkRateLimit(`pet_adopt:${ctx.currentUser!.id}`, 20, 60_000)) {
+    return jsonResponse({ error: 'Too many pet updates. Please wait a moment.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const res = adoptOrUpdatePet(ctx.db, ctx.currentUser!, {
+    name: body['name'],
+    species: body['species'],
+  });
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    created: res.created,
+    ...buildPetSummary(ctx.db, ctx.currentUser!),
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  }, res.created ? 201 : 200);
+});
+
+register('PATCH', '/api/pets/me', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const res = adoptOrUpdatePet(ctx.db, ctx.currentUser!, {
+    name: body['name'],
+    species: body['species'],
+  });
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ...buildPetSummary(ctx.db, ctx.currentUser!),
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  });
+});
+
+register('POST', '/api/pets/care', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  if (!checkRateLimit(`pet_care:${ctx.currentUser!.id}`, 20, 60_000)) {
+    return jsonResponse({ error: 'Please slow down—daily pet care is limited to prevent spam.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const action = String(body['action'] || '').trim().toLowerCase();
+  if (action !== 'feed' && action !== 'play') {
+    return jsonResponse({ error: 'Invalid care action. Use feed or play.' }, 400);
+  }
+  const res = performDailyPetCare(ctx.db, ctx.currentUser!, action);
+  if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    xpAwarded: res.xpAwarded,
+    hopXpAwarded: res.hopXpAwarded,
+    ...buildPetSummary(ctx.db, ctx.currentUser!),
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  });
+});
+
+register('GET', '/api/system/persistence-status', (ctx) => {
+  const diag = getSupabaseDiagnostics(ctx.adapter.env);
+  return jsonResponse({
+    supabaseConfigured: diag.configured,
+    statePersistenceMode: diag.statePersistenceMode,
+    runtime: ctx.adapter.runtime,
+    hasActiveSession: Boolean(ctx.currentUser),
+  });
 });
 
 // ============================================================================

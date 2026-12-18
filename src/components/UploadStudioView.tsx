@@ -57,7 +57,6 @@ interface UploadStudioViewProps {
   onVideoCreated: (video: VideoRecord) => void;
   onVideoUpdated: (video: VideoRecord) => void;
   onVideoDeleted: (videoId: string) => void;
-  onOpenPlus?: () => void;
 }
 
 function formatMb(bytes: number): string {
@@ -76,7 +75,6 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   onVideoCreated,
   onVideoUpdated,
   onVideoDeleted,
-  onOpenPlus,
 }) => {
   const [contentFocus, setContentFocus] = useState('');
   const [portfolioNote, setPortfolioNote] = useState('');
@@ -901,15 +899,6 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                     </div>
                   )}
               </div>
-              {onOpenPlus && (
-                <button
-                  type="button"
-                  onClick={onOpenPlus}
-                  className="shrink-0 rounded-lg bg-[var(--hp-brand)] px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-90"
-                >
-                  Fund Pool Storage + Plus
-                </button>
-              )}
             </div>
           )}
 
