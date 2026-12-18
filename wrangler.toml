@@ -10,6 +10,7 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/auth/*", "/uploads/*", "/sw.js", "/manifest.webmanifest", "/index.html"]
 
 [vars]
+GMAIL_USER = "kaydankotze17@gmail.com"
 HOPPIC_ENVIRONMENT = "production"
 HOPPIC_FOUNDER_EMAIL = "kaydankotze17@gmail.com"
 HOPPIC_STORAGE_QUOTA_BYTES = "1073741824"
@@ -21,6 +22,7 @@ HOPPIC_STORAGE_QUOTA_BYTES = "1073741824"
 # via `wrangler.toml` or Cloudflare Dashboard -> Workers -> Settings -> Variables & Secrets.
 #
 # Required Secrets (ALWAYS store with `npx wrangler secret put <NAME>`, never commit values):
+#   npx wrangler secret put GMAIL_APP_PASSWORD       # 16-char Google App Password (keep encrypted, never in [vars])
 #   npx wrangler secret put GOOGLE_CLIENT_ID
 #   npx wrangler secret put GOOGLE_CLIENT_SECRET
 #   npx wrangler secret put HOPPIC_SESSION_SECRET
