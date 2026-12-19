@@ -119,6 +119,11 @@ export interface PublicUserSummary {
     equippedBadgeId: string | null;
     streakDays?: number;
   };
+  equippedAvatarDecorId?: string | null;
+  equippedStoreBannerId?: string | null;
+  equippedStoreEffectId?: string | null;
+  equippedStoreTitleId?: string | null;
+  equippedCommentFlairId?: string | null;
   createdAt: string;
 }
 
@@ -161,6 +166,10 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   restrictionReason: string | null;
   restrictionExpiresAt: string | null;
   selfbotStrikes: number;
+  hopCoins?: number;
+  watchRewardProgress?: number;
+  totalUniqueVideosWatched?: number;
+  ownedStoreItemIds?: string[];
 }
 
 export type EditCategory =

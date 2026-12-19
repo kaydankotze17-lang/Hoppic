@@ -34,8 +34,6 @@ import {
   Sparkles,
   ThumbsDown,
   ThumbsUp,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
@@ -193,7 +191,6 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 }) => {
   const viewedSessionIdsRef = useRef<Set<string>>(new Set());
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isMuted, setIsMuted] = useState(true);
   const [pausedById, setPausedById] = useState<Record<string, boolean>>({});
   const [progressById, setProgressById] = useState<Record<string, number>>({});
   const [bufferingById, setBufferingById] = useState<Record<string, boolean>>({});
@@ -574,6 +571,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       const el = videoRefs.current[v.id];
       const audioEl = audioRefs.current[v.id];
       if (el) {
+        el.muted = false;
+        el.volume = 1;
         if (isActive) {
           if (el.paused) {
             el.play().catch(() => {});
@@ -583,7 +582,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         }
       }
       if (audioEl) {
-        audioEl.muted = isMuted;
+        audioEl.muted = false;
+        audioEl.volume = 1;
         if (isActive) {
           if (audioEl.paused) {
             audioEl.play().catch(() => {});
@@ -595,11 +595,39 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       if (v.playbackMode === 'upgraded_embed' && v.externalEmbedUrl) {
         sendEmbedCommand(v, isActive ? 'play' : 'pause');
         if (idx === clampedIndex) {
-          sendEmbedCommand(v, isMuted ? 'mute' : 'unmute');
+          sendEmbedCommand(v, 'unmute');
         }
       }
     });
-  }, [clampedIndex, currentVideo?.id, videos.length, pausedById, isMuted]);
+  }, [clampedIndex, currentVideo?.id, videos.length, pausedById]);
+
+  // Recover unmuted playback on first user gesture if browser autoplay policy deferred audio
+  useEffect(() => {
+    const unlockSound = () => {
+      if (!currentVideo || pausedById[currentVideo.id]) return;
+      const el = videoRefs.current[currentVideo.id];
+      if (el) {
+        el.muted = false;
+        el.volume = 1;
+        if (el.paused) el.play().catch(() => {});
+      }
+      const audioEl = audioRefs.current[currentVideo.id];
+      if (audioEl) {
+        audioEl.muted = false;
+        audioEl.volume = 1;
+        if (audioEl.paused) audioEl.play().catch(() => {});
+      }
+      if (currentVideo.playbackMode === 'upgraded_embed' && currentVideo.externalEmbedUrl) {
+        sendEmbedCommand(currentVideo, 'unmute');
+      }
+    };
+    window.addEventListener('pointerdown', unlockSound, { once: true, passive: true });
+    window.addEventListener('keydown', unlockSound, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockSound);
+      window.removeEventListener('keydown', unlockSound);
+    };
+  }, [currentVideo?.id, pausedById]);
 
   // Mid-video stall & buffer-freeze recovery watchdog for active native video clips
   useEffect(() => {
@@ -648,10 +676,13 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       }
 
       if (action === 'resume_play') {
+        el.muted = false;
+        el.volume = 1;
         el.play().catch(() => {});
         const audioEl = audioRefs.current[vidId];
         if (audioEl) {
-          audioEl.muted = isMuted;
+          audioEl.muted = false;
+          audioEl.volume = 1;
           audioEl.play().catch(() => {});
         }
         return;
@@ -662,6 +693,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         if (el.readyState >= 2 && Number.isFinite(el.duration) && el.currentTime + 0.05 < el.duration) {
           el.currentTime = el.currentTime + 0.02;
         }
+        el.muted = false;
         el.play().catch(() => {});
         return;
       }
@@ -672,11 +704,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         pendingSeekRestoreRef.current[vidId] = el.currentTime > 0.25 ? el.currentTime : null;
         setBufferingById((prev) => (prev[vidId] ? prev : { ...prev, [vidId]: true }));
         el.load();
+        el.muted = false;
         el.play().catch(() => {});
         const audioEl = audioRefs.current[vidId];
         if (audioEl) {
           audioEl.load();
-          audioEl.muted = isMuted;
+          audioEl.muted = false;
           audioEl.play().catch(() => {});
         }
         return;
@@ -691,7 +724,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [currentVideo?.id, pausedById, isMuted]);
+  }, [currentVideo?.id, pausedById]);
 
   useEffect(() => {
     const prevWatch = watchStartRef.current;
@@ -723,12 +756,24 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
     if (!viewedSessionIdsRef.current.has(currentVideo.id)) {
       viewedSessionIdsRef.current.add(currentVideo.id);
-      apiRequest<{ viewsCount?: number; counted?: boolean }>(`/api/videos/${currentVideo.id}/view`, {
+      apiRequest<{
+        viewsCount?: number;
+        counted?: boolean;
+        hopCoinsAwarded?: number;
+        user?: PrivateAccountDetails;
+      }>(`/api/videos/${currentVideo.id}/view`, {
         method: 'POST',
       })
         .then((res) => {
           if (res.counted && typeof res.viewsCount === 'number') {
             onVideoUpdated({ ...currentVideo, viewsCount: res.viewsCount });
+          }
+          if (res.user && onUserUpdated) {
+            onUserUpdated(res.user);
+          }
+          if (res.hopCoinsAwarded && res.hopCoinsAwarded > 0) {
+            setShareNotice(`+${res.hopCoinsAwarded} HopCoins earned for watching 100 videos!`);
+            window.setTimeout(() => setShareNotice(null), 4000);
           }
         })
         .catch(() => {});
@@ -773,9 +818,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     if (!el) return;
     if (el.paused) {
       setPausedById((prev) => ({ ...prev, [video.id]: false }));
+      el.muted = false;
+      el.volume = 1;
       el.play().catch(() => {});
       if (audioEl) {
-        audioEl.muted = isMuted;
+        audioEl.muted = false;
+        audioEl.volume = 1;
         audioEl.play().catch(() => {});
       }
     } else {
@@ -1877,7 +1925,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               sendEmbedCommand(video, 'handshake');
                               setTimeout(() => sendEmbedCommand(video, 'handshake'), 600);
                               sendEmbedCommand(video, !isPaused ? 'play' : 'pause');
-                              sendEmbedCommand(video, isMuted ? 'mute' : 'unmute');
+                              sendEmbedCommand(video, 'unmute');
                             }}
                             className="pointer-events-none relative z-[1] h-full w-full scale-[1.12] border-0"
                           />
@@ -1960,7 +2008,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           poster={video.posterUrl || undefined}
                           playsInline
                           loop
-                          muted={isMuted}
+                          muted={false}
                           style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
                           preload={getVideoPreloadLevel({
                             index: idx,
@@ -2040,7 +2088,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             setErrorById((prev) => (prev[video.id] ? { ...prev, [video.id]: null } : prev));
                             const audioEl = audioRefs.current[video.id];
                             if (audioEl && idx === clampedIndex && !pausedById[video.id]) {
-                              audioEl.muted = isMuted;
+                              audioEl.muted = false;
+                              audioEl.volume = 1;
                               audioEl.play().catch(() => {});
                             }
                           }}
@@ -2069,7 +2118,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             }}
                             src={isNearActive ? video.externalAudioUrl : undefined}
                             loop
-                            muted={isMuted}
+                            muted={false}
                             preload={shouldUseAudioPreload({
                               index: idx,
                               activeIndex: clampedIndex,
@@ -2513,25 +2562,6 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           >
                             <Music2 className="h-3 w-3 shrink-0 text-[#00CFFF]" />
                             <span className="truncate">{video.soundTitle || 'Original Audio'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const nextMuted = !isMuted;
-                              setIsMuted(nextMuted);
-                              if (!nextMuted) {
-                                const audioEl = audioRefs.current[video.id];
-                                if (audioEl) {
-                                  audioEl.muted = false;
-                                  audioEl.play().catch(() => {});
-                                }
-                              }
-                            }}
-                            aria-label={isMuted ? 'Unmute video audio' : 'Mute video audio'}
-                            className="inline-flex min-h-[30px] items-center justify-center rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-white backdrop-blur-md hover:bg-black/75"
-                          >
-                            {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5 text-[#00CFFF]" />}
                           </button>
 
                           <span className="font-mono-nums shrink-0 text-[11px] text-white/75">

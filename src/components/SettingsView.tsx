@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Coins,
   Download,
   HelpCircle,
   Image as ImageIcon,
@@ -29,6 +30,7 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  ShoppingBag,
   Smartphone,
   Sparkles,
   Sun,
@@ -38,6 +40,7 @@ import {
   Upload,
   User,
   Users,
+  Volume2,
 } from 'lucide-react';
 import { apiRequest, apiUploadWithProgress } from '../lib/api';
 import {
@@ -64,6 +67,8 @@ import type {
   UserActivityItem,
   UserNotificationPreferences,
 } from '../shared/types';
+import { formatHopCoins } from '../shared/storeCatalog';
+import { AvatarWithDecor } from './AvatarWithDecor';
 import { AccountAgeBadgePill } from './AccountAgeBadgePill';
 import { ImageCropModal } from './ImageCropModal';
 import { CustomSelect } from './ui/CustomSelect';
@@ -72,6 +77,7 @@ import { ToggleSwitch } from './ui/ToggleSwitch';
 export type SettingsCategoryId =
   | 'profile'
   | 'appearance'
+  | 'playback'
   | 'privacy'
   | 'security'
   | 'activity'
@@ -82,13 +88,14 @@ interface SettingsViewProps {
   currentUser: PrivateAccountDetails | null;
   activeTheme: ThemeId;
   activeTextSize: TextSizeId;
-  initialCategory?: SettingsCategoryId;
+  initialCategory?: SettingsCategoryId | null;
   onBackToProfile: () => void;
   onRequireAuth: () => void;
   onUserUpdated: (user: PrivateAccountDetails | null) => void;
   onToggleTheme: () => void;
   onTextSizeChange: (size: TextSizeId) => void;
   onOpenAppearanceStudio: () => void;
+  onOpenStore?: () => void;
   onOpenAdminConsole: () => void;
   onOpenStaffApply: () => void;
   onOpenAccountStanding: () => void;
@@ -101,20 +108,41 @@ interface SettingsViewProps {
   onOpenAndroidApp: () => void;
 }
 
-const CATEGORIES: Array<{
-  id: SettingsCategoryId;
-  label: string;
-  description: string;
-  icon: typeof User;
+const SETTINGS_GROUPS: Array<{
+  heading: string;
+  items: Array<{
+    id: SettingsCategoryId;
+    label: string;
+    description: string;
+    icon: typeof User;
+  }>;
 }> = [
-  { id: 'profile', label: 'Edit Profile', description: 'Photo, banner, name & bio', icon: User },
-  { id: 'appearance', label: 'Appearance', description: 'Themes, fonts & text size', icon: Palette },
-  { id: 'privacy', label: 'Privacy & Alerts', description: '18+ check, notifications & blocks', icon: Bell },
-  { id: 'security', label: 'Security & Data', description: '2FA, sessions & export', icon: Lock },
-  { id: 'activity', label: 'Analytics & Log', description: 'Reach & recent activity', icon: BarChart3 },
-  { id: 'teams', label: 'Staff & Teams', description: 'Applications & roles', icon: Users },
-  { id: 'account', label: 'Links & Account', description: 'Safety, policies & sign out', icon: Sparkles },
+  {
+    heading: 'Account & Personalization',
+    items: [
+      { id: 'profile', label: 'Edit Profile', description: 'Photo, banner, display name & bio', icon: User },
+      { id: 'appearance', label: 'Appearance & Themes', description: 'Themes, fonts, text size & motion', icon: Palette },
+      { id: 'playback', label: 'Playback & Sound', description: 'Audio defaults & data-saver mode', icon: Volume2 },
+    ],
+  },
+  {
+    heading: 'Safety, Privacy & Security',
+    items: [
+      { id: 'privacy', label: 'Privacy, 18+ & Notifications', description: 'Age check, alerts & blocked accounts', icon: Bell },
+      { id: 'security', label: 'Security, 2FA & Data', description: 'Authenticator, active sessions & export', icon: Lock },
+    ],
+  },
+  {
+    heading: 'Creator, Teams & Platform',
+    items: [
+      { id: 'activity', label: 'Analytics & Activity Log', description: 'Views, likes & account history', icon: BarChart3 },
+      { id: 'teams', label: 'Staff & Teams', description: 'Applications, roles & staff tools', icon: Users },
+      { id: 'account', label: 'Help, Legal & Sign Out', description: 'Safety centre, policies & devices', icon: Sparkles },
+    ],
+  },
 ];
+
+const CATEGORIES = SETTINGS_GROUPS.flatMap((g) => g.items);
 
 async function compressImageFileToDataUrl(file: File, maxDim = 960): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -153,13 +181,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
   activeTheme,
   activeTextSize,
-  initialCategory = 'profile',
+  initialCategory = null,
   onBackToProfile,
   onRequireAuth,
   onUserUpdated,
   onToggleTheme,
   onTextSizeChange,
   onOpenAppearanceStudio,
+  onOpenStore,
   onOpenAdminConsole,
   onOpenStaffApply,
   onOpenAccountStanding,
@@ -171,7 +200,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenLegal,
   onOpenAndroidApp,
 }) => {
-  const [category, setCategory] = useState<SettingsCategoryId>(initialCategory);
+  const [category, setCategory] = useState<SettingsCategoryId | null>(initialCategory);
 
   // Profile form state
   const [editDisplayName, setEditDisplayName] = useState(currentUser?.displayName || '');
@@ -690,89 +719,166 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     onBackToProfile();
   }
 
-  const activeCategoryMeta = CATEGORIES.find((c) => c.id === category) || CATEGORIES[0];
+  const activeCategoryMeta = category ? CATEGORIES.find((c) => c.id === category) || null : null;
 
-  return (
-    <div className="mx-auto max-w-5xl px-3 pt-3 pb-24 sm:px-6 lg:py-8">
-      {/* Top Page Header */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-4">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBackToProfile}
-            aria-label="Back to Profile"
-            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div>
-            <h1 className="flex items-center gap-2 font-display text-xl font-bold text-[var(--hp-text)] sm:text-2xl">
-              <Settings className="h-5 w-5 text-[var(--hp-cyan)]" />
-              <span>Settings</span>
-            </h1>
-            <p className="text-xs text-[var(--hp-muted)] flex flex-wrap items-center gap-1.5">
-              <span>@{currentUser.username}</span>
-              <span>·</span>
-              <span>{formatRoleLabel(currentUser.role)}</span>
-              {currentUser.accountAgeBadge && (
-                <AccountAgeBadgePill badge={currentUser.accountAgeBadge} compact />
-              )}
-            </p>
+  // HUB ROOT: Clean organized Settings sections menu — tapping any row opens its own full sub-page
+  if (!category || !activeCategoryMeta) {
+    return (
+      <div className="mx-auto max-w-3xl px-3 pt-3 pb-24 sm:px-6 lg:py-8 space-y-5">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBackToProfile}
+              aria-label="Back to Profile"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back</span>
+            </button>
+            <div>
+              <h1 className="flex items-center gap-2 font-display text-xl font-bold text-[var(--hp-text)]">
+                <Settings className="h-5 w-5 text-[var(--hp-cyan)]" />
+                <span>Settings</span>
+              </h1>
+              <p className="text-xs text-[var(--hp-muted)]">Choose a section to open its page</p>
+            </div>
           </div>
         </div>
+
+        {/* Account Summary + HopCoins Shortcut Card */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <AvatarWithDecor
+              avatarUrl={currentUser.avatarUrl}
+              displayName={currentUser.displayName}
+              username={currentUser.username}
+              decorId={currentUser.equippedAvatarDecorId}
+              size="md"
+            />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold text-[var(--hp-text)]">{currentUser.displayName}</div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--hp-muted)]">
+                <span>@{currentUser.username}</span>
+                <span>·</span>
+                <span>{formatRoleLabel(currentUser.role)}</span>
+                {currentUser.accountAgeBadge && (
+                  <AccountAgeBadgePill badge={currentUser.accountAgeBadge} compact />
+                )}
+              </div>
+            </div>
+          </div>
+
+          {onOpenStore && (
+            <button
+              type="button"
+              onClick={onOpenStore}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 px-4 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+            >
+              <Coins className="h-4 w-4 text-amber-300" />
+              <span className="font-mono-nums">{formatHopCoins(currentUser.hopCoins)} Coins</span>
+              <ShoppingBag className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Grouped Section Navigation Cards */}
+        <div className="space-y-4">
+          {SETTINGS_GROUPS.map((group) => (
+            <div key={group.heading} className="space-y-1.5">
+              <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
+                {group.heading}
+              </h2>
+              <div className="divide-y divide-[var(--hp-border)] overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setCategory(item.id)}
+                      className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hp-surface-2)]"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-cyan)]">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-[var(--hp-text)]">{item.label}</div>
+                          <div className="truncate text-xs text-[var(--hp-muted)]">{item.description}</div>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // DEDICATED SUB-PAGE with sticky Back to Settings button
+  return (
+    <div className="mx-auto max-w-3xl px-3 pt-3 pb-24 sm:px-6 lg:py-8">
+      <div className="sticky top-0 z-20 mb-4 flex items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-bg)]/95 py-3 backdrop-blur-md">
+        <button
+          type="button"
+          onClick={() => setCategory(null)}
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 text-xs font-bold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Back to Settings</span>
+        </button>
+        <div className="truncate text-sm font-bold text-[var(--hp-text)]">{activeCategoryMeta.label}</div>
         <button
           type="button"
           onClick={onBackToProfile}
-          className="min-h-[40px] rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 text-xs font-semibold hover:bg-[var(--hp-surface-2)]"
+          className="hidden sm:inline-flex min-h-[36px] items-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
         >
-          View Profile
+          Profile
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[240px_1fr]">
-        {/* Category Navigation (Left Rail on Desktop, Horizontal Pills on Mobile) */}
-        <nav
-          aria-label="Settings categories"
-          className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:flex-col lg:overflow-visible lg:pb-0"
-        >
-          {CATEGORIES.map((item) => {
-            const Icon = item.icon;
-            const active = category === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setCategory(item.id)}
-                className={`flex shrink-0 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors lg:w-full ${
-                  active
-                    ? 'border-[var(--hp-cyan)]/60 bg-[var(--hp-brand-soft)] text-[var(--hp-text)]'
-                    : 'border-transparent bg-transparent text-[var(--hp-muted)] hover:border-[var(--hp-border)] hover:bg-[var(--hp-surface)] hover:text-[var(--hp-text)]'
-                }`}
-              >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--hp-cyan)]' : ''}`} />
-                <div className="min-w-0">
-                  <div className="whitespace-nowrap text-xs font-semibold lg:text-sm">{item.label}</div>
-                  <div className="hidden truncate text-[11px] text-[var(--hp-muted)] lg:block">
-                    {item.description}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
+      <div
+        key={category}
+        className="hp-step-in rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6 space-y-5"
+      >
+        <div className="border-b border-[var(--hp-border)] pb-3.5">
+          <h1 className="flex items-center gap-2 text-lg font-bold text-[var(--hp-text)]">
+            <activeCategoryMeta.icon className="h-5 w-5 text-[var(--hp-cyan)]" />
+            <span>{activeCategoryMeta.label}</span>
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--hp-muted)]">{activeCategoryMeta.description}</p>
+        </div>
 
-        {/* Active Setting Category Card */}
-        <div
-          key={category}
-          className="hp-step-in rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6 space-y-5"
-        >
-          <div className="border-b border-[var(--hp-border)] pb-3.5">
-            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--hp-text)]">
-              <activeCategoryMeta.icon className="h-4 w-4 text-[var(--hp-cyan)]" />
-              <span>{activeCategoryMeta.label}</span>
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--hp-muted)]">{activeCategoryMeta.description}</p>
+        {category === 'playback' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] p-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--hp-text)]">
+                <Volume2 className="h-4 w-4 text-[var(--hp-cyan)]" />
+                <span>Always-On Feed Sound</span>
+              </div>
+              <p className="mt-1 text-xs text-[var(--hp-muted)] leading-relaxed">
+                Videos in your HopPic feed automatically play with full audio whenever active and unpaused. Tap any video to pause both video and sound cleanly.
+              </p>
+            </div>
+            <ToggleSwitch
+              checked={currentUser.dataSaverMode}
+              onChange={(val) => void handleTogglePref('dataSaverMode', val)}
+              label="Data-Saver Mode"
+              description="Reduces background video preloading on cellular connections"
+            />
+            <ToggleSwitch
+              checked={currentUser.reducedMotion}
+              onChange={(val) => void handleTogglePref('reducedMotion', val)}
+              label="Reduced Motion"
+              description="Pauses decorative animations and transitions"
+            />
           </div>
+        )}
 
           {savedMsg && (
             <div className="flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/12 px-4 py-2.5 text-xs font-medium text-emerald-200">
@@ -1656,7 +1762,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
         </div>
-      </div>
 
       {cropModalOpen && cropFile && (
         <ImageCropModal

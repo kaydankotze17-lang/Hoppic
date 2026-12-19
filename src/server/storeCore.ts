@@ -180,6 +180,15 @@ export interface StoredUser {
   policyAgreedAt?: string | null;
   lastAcknowledgedUpdateVersion?: string | null;
   dismissedUpdateIds?: string[];
+  hopCoins?: number;
+  watchRewardProgress?: number;
+  totalUniqueVideosWatched?: number;
+  ownedStoreItemIds?: string[];
+  equippedAvatarDecorId?: string | null;
+  equippedStoreBannerId?: string | null;
+  equippedStoreEffectId?: string | null;
+  equippedStoreTitleId?: string | null;
+  equippedCommentFlairId?: string | null;
   createdAt: string;
 }
 
@@ -859,6 +868,11 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
       equippedBadgeId: user.equippedEvolutionBadgeId ?? null,
       streakDays: streakDaysCount,
     },
+    equippedAvatarDecorId: user.equippedAvatarDecorId ?? null,
+    equippedStoreBannerId: user.equippedStoreBannerId ?? null,
+    equippedStoreEffectId: user.equippedStoreEffectId ?? null,
+    equippedStoreTitleId: user.equippedStoreTitleId ?? null,
+    equippedCommentFlairId: user.equippedCommentFlairId ?? null,
     createdAt: user.createdAt,
   };
 }
@@ -903,6 +917,10 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
     restrictionReason: user.restrictionReason,
     restrictionExpiresAt: user.restrictionExpiresAt,
     selfbotStrikes: user.selfbotStrikes,
+    hopCoins: Math.max(0, Math.floor(Number(user.hopCoins) || 0)),
+    watchRewardProgress: Math.max(0, Math.floor(Number(user.watchRewardProgress) || 0)),
+    totalUniqueVideosWatched: Math.max(0, Math.floor(Number(user.totalUniqueVideosWatched) || 0)),
+    ownedStoreItemIds: Array.isArray(user.ownedStoreItemIds) ? user.ownedStoreItemIds : [],
   };
 }
 

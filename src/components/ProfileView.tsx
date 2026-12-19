@@ -31,6 +31,7 @@ import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
 import { formatRoleLabel } from '../lib/themes';
 import { HOP_EVOLUTION_COSMETICS } from '../shared/engagement';
 import { buildHopPicShareUrl } from '../shared/shareUrl';
+import { getStoreItemById } from '../shared/storeCatalog';
 import { getVideoFilterCss } from '../shared/videoRules';
 import type {
   PrivateAccountDetails,
@@ -41,6 +42,7 @@ import type {
   UserStatusStory,
   VideoRecord,
 } from '../shared/types';
+import { AvatarWithDecor } from './AvatarWithDecor';
 import { HopCollectionsPanel } from './HopCollectionsPanel';
 import { HopCollaborationsPanel } from './HopCollaborationsPanel';
 import { HopEvolutionPanel } from './HopEvolutionPanel';
@@ -366,6 +368,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {/* Clean 3:1 Banner Header */}
             {(() => {
               const effectId = profile.hopEvolution?.equippedEffectId;
+              const storeBanner = getStoreItemById(profile.equippedStoreBannerId);
+              const storeEffect = getStoreItemById(profile.equippedStoreEffectId);
               const effectClass =
                 effectId === 'cos_effect_starlight_drift'
                   ? 'ring-1 ring-[#00CFFF]/40 bg-gradient-to-br from-[#071426] via-[#123B68] to-[#00CFFF]/35'
@@ -375,13 +379,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   ? 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#1677FF]/30'
                   : 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#0D223E]';
               return (
-                <div className={`relative aspect-[3/1] max-h-44 sm:max-h-52 w-full overflow-hidden ${effectClass}`}>
+                <div
+                  className={`relative aspect-[3/1] max-h-44 sm:max-h-52 w-full overflow-hidden ${effectClass}`}
+                  style={
+                    storeBanner
+                      ? {
+                          background: `linear-gradient(135deg, ${storeBanner.primaryHex}, ${storeBanner.secondaryHex}, ${storeBanner.accentHex}44)`,
+                        }
+                      : undefined
+                  }
+                >
                   {profile.bannerUrl && (
                     <img
                       src={profile.bannerUrl}
                       alt={`${profile.displayName} banner`}
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
+                    />
+                  )}
+                  {storeEffect && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 hp-decor-pulse opacity-45"
+                      style={{
+                        background: `radial-gradient(circle at 50% 60%, ${storeEffect.primaryHex}66, transparent 68%)`,
+                      }}
                     />
                   )}
                   <div
@@ -421,22 +443,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         title={profileStatuses.length > 0 ? 'View 24h Status' : undefined}
                         className={`relative rounded-full ${
                           profileStatuses.length > 0 ? 'cursor-pointer' : 'cursor-default'
-                        } ${avatarRingClass}`}
+                        }`}
                       >
-                        {profile.avatarUrl ? (
-                          <img
-                            src={profile.avatarUrl}
-                            alt={profile.displayName}
-                            referrerPolicy="no-referrer"
-                            className="h-24 w-24 sm:h-28 sm:w-28 rounded-full border-4 border-[var(--hp-surface)] object-cover bg-[var(--hp-bg)] shadow-lg"
-                          />
-                        ) : (
-                          <div className="flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-full border-4 border-[var(--hp-surface)] bg-[var(--hp-surface-2)] text-2xl font-bold text-[var(--hp-text)] shadow-lg">
-                            {initials}
-                          </div>
-                        )}
+                        <AvatarWithDecor
+                          avatarUrl={profile.avatarUrl}
+                          displayName={profile.displayName}
+                          username={profile.username}
+                          decorId={profile.equippedAvatarDecorId}
+                          size="lg"
+                          ringClassName={avatarRingClass}
+                        />
                         {profileStatuses.length > 0 && (
-                          <span className="absolute -top-1 left-0 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          <span className="absolute top-1 left-2 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-white">
                             {profileStatuses.length}
                           </span>
                         )}
@@ -453,14 +471,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }}
                       aria-label="Post 24h status"
                       title="Post 24h status"
-                      className="absolute -right-1 bottom-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-brand)] text-white shadow hover:opacity-90"
+                      className="absolute right-1 bottom-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-brand)] text-white shadow hover:opacity-90"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
                   )}
                 </div>
 
-                <h1 className="mt-3 text-xl font-bold tracking-tight">{profile.displayName}</h1>
+                <h1 className="mt-2 text-xl font-bold tracking-tight">{profile.displayName}</h1>
                 <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
                   @{profile.username}
                   {profile.triageBadge && ` · ${profile.triageBadge}`}
@@ -469,6 +487,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     return eqBadge ? ` · ${eqBadge.name}` : '';
                   })()}
                 </p>
+                {(() => {
+                  const titleItem = getStoreItemById(profile.equippedStoreTitleId);
+                  if (!titleItem) return null;
+                  return (
+                    <span
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 text-[11px] font-bold text-white"
+                      style={{
+                        borderColor: titleItem.primaryHex,
+                        background: `linear-gradient(135deg, ${titleItem.primaryHex}33, ${titleItem.secondaryHex}44)`,
+                      }}
+                    >
+                      {titleItem.badgeText || titleItem.name}
+                    </span>
+                  );
+                })()}
 
                 {/* Upgraded Animated Levels, Evolution, Streak Flame, Account Age & Badges */}
                 <ProfileBadges

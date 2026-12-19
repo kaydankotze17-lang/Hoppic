@@ -69,6 +69,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [events, setEvents] = useState<GroupEventRecord[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'recommended' | 'popular' | 'new'>('recommended');
+  const [communitySearch, setCommunitySearch] = useState('');
+  const [communityCategory, setCommunityCategory] = useState<string>('All');
   const [promoInput, setPromoInput] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -267,10 +269,27 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     }
   }
 
-  const filteredGroups = [...groups].sort((a, b) => {
-    if (filter === 'popular') return b.memberCount - a.memberCount;
-    return b.hypePoints - a.hypePoints;
-  });
+  const communityCategories = Array.from(
+    new Set(['All', 'Joined', ...groups.map((g) => g.category).filter(Boolean)]),
+  );
+
+  const filteredGroups = [...groups]
+    .filter((g) => {
+      if (communityCategory === 'Joined' && !g.viewerJoined) return false;
+      if (communityCategory !== 'All' && communityCategory !== 'Joined' && g.category !== communityCategory) {
+        return false;
+      }
+      const q = communitySearch.trim().toLowerCase();
+      if (q) {
+        return `${g.name} ${g.category} ${g.description}`.toLowerCase().includes(q);
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (filter === 'popular') return b.memberCount - a.memberCount;
+      if (filter === 'new') return String(b.id || '').localeCompare(String(a.id || ''));
+      return b.hypePoints - a.hypePoints;
+    });
 
   const activeGroup = groups.find((g) => g.id === selectedGroupId) || filteredGroups[0] || null;
   const activeEvents = events.filter((e) => e.groupId === activeGroup?.id);
@@ -775,43 +794,127 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
         </div>
       )}
 
+      {/* Upgraded Search & Category Chips */}
+      <div className="mt-5 space-y-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+            <input
+              type="search"
+              aria-label="Search communities"
+              value={communitySearch}
+              onChange={(e) => setCommunitySearch(e.target.value)}
+              placeholder="Search communities by name, topic, or vibe..."
+              className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-3.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70"
+            />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
+            <Flame className="h-3.5 w-3.5 text-amber-300" />
+            <span className="font-mono-nums">{filteredGroups.length} active</span>
+            <span>·</span>
+            <span className="font-mono-nums">{groups.filter((g) => g.viewerJoined).length} joined</span>
+          </div>
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          {communityCategories.map((cat) => {
+            const active = communityCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCommunityCategory(cat)}
+                className={`shrink-0 min-h-[34px] rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[var(--hp-cyan)] bg-[var(--hp-brand-soft)] text-[var(--hp-text)]'
+                    : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {loading ? (
         <p className="mt-8 text-sm text-[var(--hp-muted)]">Loading communities...</p>
       ) : filteredGroups.length === 0 ? (
-        <div className="mt-8 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center">
+        <div className="mt-8 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center">
           <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
-          <h2 className="mt-3 text-base font-semibold">No communities created yet</h2>
+          <h2 className="mt-3 text-base font-semibold">
+            {groups.length === 0 ? 'No communities created yet' : 'No matching communities'}
+          </h2>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            No communities yet. Create the first community to get started.
+            {groups.length === 0
+              ? 'Create the first community to get started.'
+              : 'Try clearing your search or choosing another category.'}
           </p>
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Discovery List */}
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Upgraded Discovery Cards */}
           <div className="space-y-3 lg:col-span-5">
-            {filteredGroups.map((g) => {
+            {filteredGroups.map((g, idx) => {
               const selected = activeGroup?.id === g.id;
+              const fillPct = Math.min(100, Math.round((g.memberCount / Math.max(1, g.maxMembers)) * 100));
+              const accents = [
+                'from-sky-500 via-blue-600 to-indigo-700',
+                'from-purple-500 via-fuchsia-600 to-rose-600',
+                'from-emerald-500 via-teal-600 to-cyan-700',
+                'from-amber-500 via-orange-600 to-red-600',
+              ];
               return (
                 <button
                   key={g.id}
                   type="button"
                   onClick={() => setSelectedGroupId(g.id)}
-                  className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                  className={`w-full overflow-hidden rounded-2xl border text-left transition-all ${
                     selected
-                      ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)]'
-                      : 'border-[var(--hp-border)] bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)]/60'
+                      ? 'border-[var(--hp-cyan)] bg-[var(--hp-surface-2)] shadow-lg'
+                      : 'border-[var(--hp-border)] bg-[var(--hp-surface)] hover:border-[var(--hp-border-strong)] hover:bg-[var(--hp-surface-2)]/60'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold truncate">{g.name}</h2>
-                    {g.ageCategory === 'adult' && (
-                      <Lock className="h-4 w-4 shrink-0 text-[var(--hp-warn-text)]" aria-label="18+ eligibility required" />
-                    )}
+                  <div className={`h-2 w-full bg-gradient-to-r ${accents[idx % accents.length]}`} />
+                  <div className="p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-md bg-[var(--hp-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--hp-cyan)]">
+                            {g.category || 'Community'}
+                          </span>
+                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-amber-200">
+                            Lv.{g.level}
+                          </span>
+                          {g.viewerJoined && (
+                            <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                              Joined
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="mt-1.5 text-base font-bold truncate text-[var(--hp-text)]">{g.name}</h2>
+                      </div>
+                      {g.ageCategory === 'adult' && (
+                        <Lock className="mt-1 h-4 w-4 shrink-0 text-[var(--hp-warn-text)]" aria-label="18+ eligibility required" />
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-xs text-[var(--hp-muted)] line-clamp-2">{g.description}</p>
+                    <div className="mt-3 flex items-center justify-between text-[11px] text-[var(--hp-muted)] font-mono-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3.5 w-3.5" />
+                        {g.memberCount}/{g.maxMembers}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-amber-200">
+                        <Flame className="h-3.5 w-3.5" />
+                        {g.hypePoints} Hype
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-bg)]">
+                      <div
+                        className={`h-full rounded-full bg-gradient-to-r ${accents[idx % accents.length]}`}
+                        style={{ width: `${fillPct}%` }}
+                      />
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                    {g.category} · {g.memberCount}/{g.maxMembers} members · Level {g.level} ({g.hypePoints} Hype)
-                  </p>
-                  <p className="mt-2 text-sm text-[var(--hp-text)]/90 line-clamp-2">{g.description}</p>
                 </button>
               );
             })}

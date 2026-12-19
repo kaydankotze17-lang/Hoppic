@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   Award,
   BellRing,
+  Coins,
   FileText,
   Gift,
   HeartHandshake,
@@ -28,6 +29,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Sun,
   Trees,
@@ -39,6 +41,7 @@ import {
 } from 'lucide-react';
 import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
+import { CreateStudioOverlay } from './components/CreateStudioOverlay';
 import { HopMomentsModal } from './components/HopMomentsModal';
 import { HopPicLogo } from './components/HopPicLogo';
 import { LevelUpCelebration, type LevelUpEvent } from './components/LevelUpCelebration';
@@ -113,6 +116,10 @@ const ReportCentreView = lazy(() =>
 const HopPicWrappedView = lazy(() =>
   import('./components/HopPicWrappedView').then((m) => ({ default: m.HopPicWrappedView })),
 );
+const HopStoreView = lazy(() =>
+  import('./components/HopStoreView').then((m) => ({ default: m.HopStoreView })),
+);
+import { formatHopCoins } from './shared/storeCatalog';
 import {
   applyThemeToDocument,
   formatRoleLabel,
@@ -140,6 +147,7 @@ import type {
 type PrimaryTab =
   | 'home'
   | 'discover'
+  | 'store'
   | 'challenges'
   | 'quests'
   | 'leaderboard'
@@ -299,6 +307,12 @@ export default function App() {
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
   const [replyToVideoForUpload, setReplyToVideoForUpload] = useState<VideoRecord | null>(null);
   const [momentsOpen, setMomentsOpen] = useState(false);
+  const [createOverlayOpen, setCreateOverlayOpen] = useState(false);
+  const [incomingUploadMedia, setIncomingUploadMedia] = useState<{
+    file: File | null;
+    filterId: string;
+    soundTitle: string;
+  } | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [androidModalOpen, setAndroidModalOpen] = useState(false);
@@ -753,29 +767,53 @@ export default function App() {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'discover', label: 'Search', icon: Search },
     { id: 'friends', label: 'Friends', icon: Users },
-    { id: 'upload', label: 'Upload', icon: PlusSquare },
+    { id: 'upload', label: 'Create', icon: PlusSquare },
     { id: 'inbox', label: 'Inbox', icon: Inbox },
     { id: 'profile', label: 'Profile', icon: User },
   ];
 
-  const desktopNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'discover', label: 'Search & Trending', icon: Search },
-    { id: 'challenges', label: 'HopChallenges', icon: Trophy },
-    { id: 'quests', label: 'Daily Quests', icon: ListChecks },
-    { id: 'leaderboard', label: 'Leaderboards', icon: Award },
-    { id: 'pets', label: 'HopPets', icon: PawPrint },
-    { id: 'wrapped', label: '2026 Wrapped', icon: Gift },
-    { id: 'friends', label: 'Friends', icon: Users },
-    { id: 'live', label: 'HopPic LIVE', icon: Radio },
-    { id: 'upload', label: 'Upload Studio', icon: PlusSquare },
-    { id: 'inbox', label: 'Inbox', icon: Inbox },
-    { id: 'profile', label: 'Profile', icon: User },
-    ...(canSeeStaff ? [{ id: 'staff' as PrimaryTab, label: 'Staff Dashboard', icon: Shield }] : []),
+  const desktopNavGroups: Array<{
+    heading: string;
+    items: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string }>;
+  }> = [
+    {
+      heading: 'Feed',
+      items: [
+        { id: 'home', label: 'Home', icon: Home },
+        { id: 'discover', label: 'Search & Trending', icon: Search },
+        { id: 'friends', label: 'Communities', icon: Users },
+        { id: 'live', label: 'HopPic LIVE', icon: Radio },
+      ],
+    },
+    {
+      heading: 'Rewards & Fun',
+      items: [
+        {
+          id: 'store',
+          label: 'HopStore',
+          icon: ShoppingBag,
+          badge: currentUser ? formatHopCoins(currentUser.hopCoins) : '1K+',
+        },
+        { id: 'challenges', label: 'HopChallenges', icon: Trophy },
+        { id: 'quests', label: 'Daily Quests', icon: ListChecks },
+        { id: 'leaderboard', label: 'Leaderboards', icon: Award },
+        { id: 'pets', label: 'HopPets', icon: PawPrint },
+        { id: 'wrapped', label: '2026 Wrapped', icon: Gift },
+      ],
+    },
+    {
+      heading: 'Account',
+      items: [
+        { id: 'inbox', label: 'Inbox', icon: Inbox },
+        { id: 'profile', label: 'Profile', icon: User },
+        { id: 'upload', label: 'Create & Upload', icon: PlusSquare },
+        { id: 'settings', label: 'Settings', icon: Settings },
+        ...(canSeeStaff ? [{ id: 'staff' as PrimaryTab, label: 'Staff Dashboard', icon: Shield }] : []),
+      ],
+    },
   ];
 
   const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
-    { id: 'settings', label: 'Settings', icon: Settings },
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
     { id: 'report', label: 'Report & Safety', icon: ShieldAlert },
@@ -792,38 +830,72 @@ export default function App() {
         <div className="shrink-0 px-1.5 pb-2">
           <HopPicLogo size="md" showWordmark variant="badge" />
           <p className="mt-1 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setSoundLibraryOpen(false);
+                setActiveTab('store');
+              }}
+              className="mt-2 flex w-full items-center justify-between rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/20"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Coins className="h-3.5 w-3.5 text-amber-300" />
+                <span className="font-mono-nums">{formatHopCoins(currentUser.hopCoins)}</span>
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-amber-100/80">HopCoins</span>
+            </button>
+          )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <nav aria-label="Primary navigation" className="mt-2 space-y-0.5">
-            {desktopNavItems.map((item) => {
-              const Icon = item.icon;
-              const active = !soundLibraryOpen && activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setSoundLibraryOpen(false);
-                    if (item.id === 'profile') setViewingProfileId(null);
-                    setActiveTab(item.id);
-                  }}
-                  className={`flex min-h-[38px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                      : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
+          {desktopNavGroups.map((group) => (
+            <div key={group.heading}>
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]/85">
+                {group.heading}
+              </p>
+              <nav aria-label={group.heading === 'Feed' ? 'Primary navigation' : `${group.heading} navigation`} className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = !soundLibraryOpen && activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSoundLibraryOpen(false);
+                        if (item.id === 'upload') {
+                          setCreateOverlayOpen(true);
+                          return;
+                        }
+                        if (item.id === 'profile') setViewingProfileId(null);
+                        setActiveTab(item.id);
+                      }}
+                      className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && (
+                        <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-amber-200">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          ))}
 
-          <div className="mt-3 border-t border-[var(--hp-border)] pt-2.5">
-            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
-              Studio &amp; Platform
+          <div className="border-t border-[var(--hp-border)] pt-2.5">
+            <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]/85">
+              Platform
             </p>
             <nav aria-label="Platform tools navigation" className="space-y-0.5">
               {desktopUtilityLinks.map((item) => {
@@ -1193,6 +1265,15 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'store' && (
+                <HopStoreView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onUserUpdated={applyUserUpdate}
+                  onOpenFeed={() => setActiveTab('home')}
+                />
+              )}
+
               {activeTab === 'challenges' && (
                 <HopChallengesView
                   currentUser={currentUser}
@@ -1307,6 +1388,8 @@ export default function App() {
                   currentUser={currentUser}
                   myVideos={myVideos}
                   preselectedSound={preselectedSoundForUpload}
+                  incomingMedia={incomingUploadMedia}
+                  onConsumeIncomingMedia={() => setIncomingUploadMedia(null)}
                   replyToVideo={replyToVideoForUpload}
                   onClearReplyToVideo={() => setReplyToVideoForUpload(null)}
                   onConsumePreselectedSound={() => setPreselectedSoundForUpload(null)}
@@ -1396,6 +1479,7 @@ export default function App() {
                   onToggleTheme={toggleThemeQuick}
                   onTextSizeChange={(size) => void setTextSizeChoice(size)}
                   onOpenAppearanceStudio={() => setActiveTab('appearance')}
+                  onOpenStore={() => setActiveTab('store')}
                   onOpenAdminConsole={() => setActiveTab('staff')}
                   onOpenStaffApply={() => setActiveTab('staff-apply')}
                   onOpenAccountStanding={() => setActiveTab('standing')}
@@ -1534,6 +1618,10 @@ export default function App() {
               type="button"
               onClick={() => {
                 setSoundLibraryOpen(false);
+                if (item.id === 'upload') {
+                  setCreateOverlayOpen(true);
+                  return;
+                }
                 if (item.id === 'profile') setViewingProfileId(null);
                 setActiveTab(item.id);
               }}
@@ -1554,7 +1642,23 @@ export default function App() {
         })}
       </nav>
 
-      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings'].includes(activeTab)) && (
+      {createOverlayOpen && (
+        <CreateStudioOverlay
+          initialScreen="picker"
+          onClose={() => setCreateOverlayOpen(false)}
+          onContinueToPublish={(result) => {
+            setCreateOverlayOpen(false);
+            setIncomingUploadMedia({
+              file: result.files[0] || null,
+              filterId: result.filterId,
+              soundTitle: result.soundTitle,
+            });
+            setActiveTab('upload');
+          }}
+        />
+      )}
+
+      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'store'].includes(activeTab)) && (
         <AndroidAppPopup
           modalOpen={androidModalOpen}
           onOpenModal={() => setAndroidModalOpen(true)}

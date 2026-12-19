@@ -49,6 +49,8 @@ interface UploadStudioViewProps {
   currentUser: PrivateAccountDetails | null;
   myVideos: VideoRecord[];
   preselectedSound?: { slug: string; title: string } | null;
+  incomingMedia?: { file: File | null; filterId: string; soundTitle: string } | null;
+  onConsumeIncomingMedia?: () => void;
   replyToVideo?: VideoRecord | null;
   onClearReplyToVideo?: () => void;
   onConsumePreselectedSound?: () => void;
@@ -67,6 +69,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   currentUser,
   myVideos,
   preselectedSound = null,
+  incomingMedia = null,
+  onConsumeIncomingMedia,
   replyToVideo = null,
   onClearReplyToVideo,
   onConsumePreselectedSound,
@@ -197,6 +201,24 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       onConsumePreselectedSound?.();
     }
   }, [preselectedSound, onConsumePreselectedSound]);
+
+  useEffect(() => {
+    if (!incomingMedia) return;
+    if (incomingMedia.filterId) setVideoFilter(incomingMedia.filterId);
+    if (incomingMedia.soundTitle) setSoundTitle(incomingMedia.soundTitle);
+    if (incomingMedia.file) {
+      const f = incomingMedia.file;
+      setSourceMode('file');
+      setSelectedFile(f);
+      const nextUrl = URL.createObjectURL(f);
+      setPreviewUrl(nextUrl);
+      if (!title.trim()) {
+        setTitle(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 60));
+      }
+      setStudioStep(2);
+    }
+    onConsumeIncomingMedia?.();
+  }, [incomingMedia, onConsumeIncomingMedia]);
 
   useEffect(() => {
     if (!soundDrawerOpen) return;

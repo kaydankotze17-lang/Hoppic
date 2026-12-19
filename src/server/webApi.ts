@@ -7,6 +7,19 @@
 import crypto from 'node:crypto';
 import { shouldCountVideoView } from '../shared/companions';
 import {
+  applyUniqueVideoWatchReward,
+  COINS_PER_WATCH_REWARD,
+  getAllStoreItems,
+  getStoreCatalogSize,
+  getStoreItemById,
+  isFounderPrivilegeUser,
+  MAX_FOUNDER_GRANT_AMOUNT,
+  queryStoreCatalog,
+  VIDEOS_PER_COIN_REWARD,
+  type StoreCategory,
+  type StoreRarity,
+} from '../shared/storeCatalog';
+import {
   adoptOrUpdatePet,
   awardDailyPetChatBonus,
   buildPetSummary,
@@ -4584,13 +4597,31 @@ register('POST', '/api/videos/:id/view', async (ctx) => {
         }
       }
     }
+    let coinsAwarded = 0;
     if (ctx.currentUser) {
       ctx.currentUser.recommendationHistoryCount += 1;
       recordWrappedWatchEvent(ctx.db, ctx.currentUser, video, 0, true);
+      const reward = applyUniqueVideoWatchReward({
+        hopCoins: ctx.currentUser.hopCoins,
+        watchRewardProgress: ctx.currentUser.watchRewardProgress,
+        totalUniqueVideosWatched: ctx.currentUser.totalUniqueVideosWatched,
+      });
+      ctx.currentUser.hopCoins = reward.hopCoins;
+      ctx.currentUser.watchRewardProgress = reward.watchRewardProgress;
+      ctx.currentUser.totalUniqueVideosWatched = reward.totalUniqueVideosWatched;
+      coinsAwarded = reward.coinsAwarded;
     }
     await ctx.adapter.saveDb(ctx.db);
+    return jsonResponse({
+      viewsCount: video.viewsCount,
+      counted,
+      hopCoinsAwarded: coinsAwarded,
+      hopCoins: ctx.currentUser ? ctx.currentUser.hopCoins : undefined,
+      watchRewardProgress: ctx.currentUser ? ctx.currentUser.watchRewardProgress : undefined,
+      user: ctx.currentUser ? toPrivateAccount(ctx.db, ctx.currentUser) : undefined,
+    });
   }
-  return jsonResponse({ viewsCount: video.viewsCount, counted });
+  return jsonResponse({ viewsCount: video.viewsCount, counted, hopCoinsAwarded: 0 });
 });
 
 register('POST', '/api/videos/:id/make-viral', async (ctx) => {
@@ -10408,6 +10439,273 @@ register('GET', '/api/system/persistence-status', (ctx) => {
     emailProvider: email.provider,
     runtime: ctx.adapter.runtime,
     hasActiveSession: Boolean(ctx.currentUser),
+  });
+});
+
+// ============================================================================
+// HOPSTORE & HOPCOINS ECONOMY (1,020+ ITEMS, FOUNDER-ONLY GRANTS)
+// ============================================================================
+register('GET', '/api/store/catalog', (ctx) => {
+  const q = ctx.url.searchParams.get('q') || '';
+  const categoryRaw = (ctx.url.searchParams.get('category') || 'all').trim();
+  const rarityRaw = (ctx.url.searchParams.get('rarity') || 'all').trim();
+  const sortRaw = (ctx.url.searchParams.get('sort') || 'featured').trim();
+  const ownedOnly = ctx.url.searchParams.get('owned') === '1';
+  const page = Number(ctx.url.searchParams.get('page') || 1);
+  const pageSize = Number(ctx.url.searchParams.get('pageSize') || 24);
+
+  const validCats = new Set(['all', 'avatar_decor', 'banner', 'effect', 'title', 'flair']);
+  const validRarities = new Set(['all', 'common', 'rare', 'epic', 'legendary', 'mythic']);
+  const validSorts = new Set(['featured', 'price_asc', 'price_desc', 'rarity']);
+
+  const ownedIds = Array.isArray(ctx.currentUser?.ownedStoreItemIds)
+    ? ctx.currentUser!.ownedStoreItemIds!
+    : [];
+  const onlyIds = ownedOnly ? new Set(ownedIds) : null;
+
+  const result = queryStoreCatalog({
+    q,
+    category: (validCats.has(categoryRaw) ? categoryRaw : 'all') as StoreCategory | 'all',
+    rarity: (validRarities.has(rarityRaw) ? rarityRaw : 'all') as StoreRarity | 'all',
+    sort: (validSorts.has(sortRaw) ? sortRaw : 'featured') as
+      | 'featured'
+      | 'price_asc'
+      | 'price_desc'
+      | 'rarity',
+    page,
+    pageSize,
+    onlyIds,
+  });
+
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  return jsonResponse({
+    ...result,
+    catalogSize: getStoreCatalogSize(),
+    rewardRule: {
+      videosPerReward: VIDEOS_PER_COIN_REWARD,
+      coinsPerReward: COINS_PER_WATCH_REWARD,
+    },
+    hopCoins: ctx.currentUser ? Math.max(0, Math.floor(Number(ctx.currentUser.hopCoins) || 0)) : 0,
+    watchRewardProgress: ctx.currentUser
+      ? Math.max(0, Math.floor(Number(ctx.currentUser.watchRewardProgress) || 0))
+      : 0,
+    totalUniqueVideosWatched: ctx.currentUser
+      ? Math.max(0, Math.floor(Number(ctx.currentUser.totalUniqueVideosWatched) || 0))
+      : 0,
+    ownedStoreItemIds: ownedIds,
+    equipped: ctx.currentUser
+      ? {
+          avatar_decor: ctx.currentUser.equippedAvatarDecorId ?? null,
+          banner: ctx.currentUser.equippedStoreBannerId ?? null,
+          effect: ctx.currentUser.equippedStoreEffectId ?? null,
+          title: ctx.currentUser.equippedStoreTitleId ?? null,
+          flair: ctx.currentUser.equippedCommentFlairId ?? null,
+        }
+      : { avatar_decor: null, banner: null, effect: null, title: null, flair: null },
+    canFounderGrant: isFounderPrivilegeUser(ctx.currentUser, founderEmail),
+  });
+});
+
+register('POST', '/api/store/purchase', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  if (!checkRateLimit(`store_buy:${ctx.currentUser!.id}`, 30, 60_000)) {
+    return jsonResponse({ error: 'Too many purchase requests. Please wait a moment.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const itemId = String(body['itemId'] || '').trim();
+  const item = getStoreItemById(itemId);
+  if (!item) return jsonResponse({ error: 'Store item not found.' }, 404);
+
+  const user = ctx.currentUser!;
+  if (!Array.isArray(user.ownedStoreItemIds)) user.ownedStoreItemIds = [];
+  if (user.ownedStoreItemIds.includes(item.id)) {
+    return jsonResponse({ error: 'You already own this item.' }, 409);
+  }
+  const balance = Math.max(0, Math.floor(Number(user.hopCoins) || 0));
+  if (balance < item.price) {
+    return jsonResponse(
+      {
+        error: `Not enough HopCoins. Need ${item.price.toLocaleString('en-US')}, have ${balance.toLocaleString('en-US')}.`,
+      },
+      400,
+    );
+  }
+
+  user.hopCoins = balance - item.price;
+  user.ownedStoreItemIds.push(item.id);
+  addAuditLog(
+    ctx.db,
+    user.id,
+    user.username,
+    'STORE_ITEM_PURCHASED',
+    'store_item',
+    item.id,
+    `Purchased "${item.name}" for ${item.price} HopCoins.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    item,
+    hopCoins: user.hopCoins,
+    user: toPrivateAccount(ctx.db, user),
+  });
+});
+
+register('POST', '/api/store/equip', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const category = String(body['category'] || '').trim() as StoreCategory;
+  const rawItemId = body['itemId'];
+  const itemId = rawItemId === null || rawItemId === '' || rawItemId === undefined ? null : String(rawItemId).trim();
+
+  if (!['avatar_decor', 'banner', 'effect', 'title', 'flair'].includes(category)) {
+    return jsonResponse({ error: 'Invalid cosmetic category.' }, 400);
+  }
+
+  const user = ctx.currentUser!;
+  if (itemId !== null) {
+    const item = getStoreItemById(itemId);
+    if (!item || item.category !== category) {
+      return jsonResponse({ error: 'Store item does not match this slot.' }, 404);
+    }
+    const owned = Array.isArray(user.ownedStoreItemIds) ? user.ownedStoreItemIds : [];
+    if (!owned.includes(item.id)) {
+      return jsonResponse({ error: 'Purchase or unlock this item before equipping it.' }, 403);
+    }
+  }
+
+  if (category === 'avatar_decor') user.equippedAvatarDecorId = itemId;
+  else if (category === 'banner') user.equippedStoreBannerId = itemId;
+  else if (category === 'effect') user.equippedStoreEffectId = itemId;
+  else if (category === 'title') user.equippedStoreTitleId = itemId;
+  else if (category === 'flair') user.equippedCommentFlairId = itemId;
+
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, user: toPrivateAccount(ctx.db, user) });
+});
+
+register('POST', '/api/store/grant-currency', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  if (!isFounderPrivilegeUser(actor, founderEmail)) {
+    return jsonResponse({ error: 'Only the HopPic Founder/Owner can grant HopCoins.' }, 403);
+  }
+
+  const body = await ctx.bodyJson();
+  const amount = Math.floor(Number(body['amount']));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_FOUNDER_GRANT_AMOUNT) {
+    return jsonResponse(
+      { error: `Amount must be between 1 and ${MAX_FOUNDER_GRANT_AMOUNT.toLocaleString('en-US')} HopCoins.` },
+      400,
+    );
+  }
+  const targetUserId = body['targetUserId'] ? String(body['targetUserId']).trim() : actor.id;
+  const target = ctx.db.users.find((u) => u.id === targetUserId);
+  if (!target) return jsonResponse({ error: 'Target user not found.' }, 404);
+
+  target.hopCoins = Math.max(0, Math.floor(Number(target.hopCoins) || 0)) + amount;
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'FOUNDER_GRANT_COINS',
+    'user',
+    target.id,
+    `Granted ${amount.toLocaleString('en-US')} HopCoins to @${target.username}.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    grantedAmount: amount,
+    hopCoins: target.hopCoins,
+    user: toPrivateAccount(ctx.db, actor.id === target.id ? target : actor),
+  });
+});
+
+register('POST', '/api/store/grant-item', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  if (!isFounderPrivilegeUser(actor, founderEmail)) {
+    return jsonResponse({ error: 'Only the HopPic Founder/Owner can grant store items.' }, 403);
+  }
+
+  const body = await ctx.bodyJson();
+  const targetUserId = body['targetUserId'] ? String(body['targetUserId']).trim() : actor.id;
+  const target = ctx.db.users.find((u) => u.id === targetUserId);
+  if (!target) return jsonResponse({ error: 'Target user not found.' }, 404);
+  if (!Array.isArray(target.ownedStoreItemIds)) target.ownedStoreItemIds = [];
+
+  const grantAll = body['grantAll'] === true;
+  const grantCategory = body['grantCategory'] ? String(body['grantCategory']).trim() : '';
+  const itemId = body['itemId'] ? String(body['itemId']).trim() : '';
+
+  let unlockedCount = 0;
+  if (grantAll) {
+    const ownedSet = new Set(target.ownedStoreItemIds);
+    for (const item of getAllStoreItems()) {
+      if (!ownedSet.has(item.id)) {
+        ownedSet.add(item.id);
+        unlockedCount += 1;
+      }
+    }
+    target.ownedStoreItemIds = Array.from(ownedSet);
+    addAuditLog(
+      ctx.db,
+      actor.id,
+      actor.username,
+      'FOUNDER_GRANT_ALL_ITEMS',
+      'user',
+      target.id,
+      `Unlocked all ${target.ownedStoreItemIds.length} store items for @${target.username}.`,
+    );
+  } else if (grantCategory && ['avatar_decor', 'banner', 'effect', 'title', 'flair'].includes(grantCategory)) {
+    const ownedSet = new Set(target.ownedStoreItemIds);
+    for (const item of getAllStoreItems()) {
+      if (item.category === grantCategory && !ownedSet.has(item.id)) {
+        ownedSet.add(item.id);
+        unlockedCount += 1;
+      }
+    }
+    target.ownedStoreItemIds = Array.from(ownedSet);
+    addAuditLog(
+      ctx.db,
+      actor.id,
+      actor.username,
+      'FOUNDER_GRANT_CATEGORY',
+      'user',
+      target.id,
+      `Unlocked ${unlockedCount} ${grantCategory} items for @${target.username}.`,
+    );
+  } else {
+    const item = getStoreItemById(itemId);
+    if (!item) return jsonResponse({ error: 'Store item not found.' }, 404);
+    if (!target.ownedStoreItemIds.includes(item.id)) {
+      target.ownedStoreItemIds.push(item.id);
+      unlockedCount = 1;
+    }
+    addAuditLog(
+      ctx.db,
+      actor.id,
+      actor.username,
+      'FOUNDER_GRANT_ITEM',
+      'store_item',
+      item.id,
+      `Granted "${item.name}" to @${target.username}.`,
+    );
+  }
+
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    unlockedCount,
+    totalOwned: target.ownedStoreItemIds.length,
+    user: toPrivateAccount(ctx.db, actor.id === target.id ? target : actor),
   });
 });
 
