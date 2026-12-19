@@ -11,24 +11,29 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  Copy,
   Crown,
   Gift,
+  KeyRound,
   Lock,
   Search,
   ShoppingBag,
   Sparkles,
   Tv,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import {
   COINS_PER_WATCH_REWARD,
   formatHopCoins,
   getStoreItemById,
+  HYPE_CODE_TIERS,
   STORE_CATEGORIES,
   STORE_RARITY_META,
   STORE_THEMES,
   VIDEOS_PER_COIN_REWARD,
+  type HypeCodeTier,
   type StoreCategory,
   type StoreItem,
   type StoreRarity,
@@ -66,7 +71,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
   onUserUpdated,
   onOpenFeed,
 }) => {
-  const [tab, setTab] = useState<'shop' | 'locker'>('shop');
+  const [tab, setTab] = useState<'shop' | 'locker' | 'hype_codes'>('shop');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<StoreCategory | 'all'>('avatar_decor');
   const [theme, setTheme] = useState<'all' | StoreThemeTag>('all');
@@ -80,6 +85,22 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
   const [previewItem, setPreviewItem] = useState<StoreItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Hype Codes storefront state
+  const [hypeTiers, setHypeTiers] = useState<HypeCodeTier[]>(HYPE_CODE_TIERS);
+  const [purchasedCodes, setPurchasedCodes] = useState<
+    Array<{
+      id?: string;
+      code: string;
+      tierLabel: string;
+      hypeAmount: number;
+      priceCoins: number;
+      purchasedAt: string;
+      redeemed?: boolean;
+    }>
+  >([]);
+  const [buyingTierId, setBuyingTierId] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Founder grant state
   const [customCoins, setCustomCoins] = useState('50000');
@@ -110,6 +131,78 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
       setLoading(false);
     }
   }, [search, category, theme, rarity, sort, page, tab]);
+
+  const loadHypeCodes = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        tiers: HypeCodeTier[];
+        purchasedCodes: Array<{
+          id?: string;
+          code: string;
+          tierLabel: string;
+          hypeAmount: number;
+          priceCoins: number;
+          purchasedAt: string;
+          redeemed?: boolean;
+        }>;
+      }>('/api/store/hype-codes');
+      if (Array.isArray(res.tiers) && res.tiers.length > 0) setHypeTiers(res.tiers);
+      if (Array.isArray(res.purchasedCodes)) setPurchasedCodes(res.purchasedCodes);
+    } catch {
+      // keep default catalog tiers visible
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'hype_codes') {
+      void loadHypeCodes();
+    }
+  }, [tab, currentUser?.id, loadHypeCodes]);
+
+  async function handleBuyHypeCode(tier: HypeCodeTier) {
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    setBuyingTierId(tier.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{
+        code: string;
+        receipt?: {
+          id?: string;
+          code: string;
+          tierLabel: string;
+          hypeAmount: number;
+          priceCoins: number;
+          purchasedAt: string;
+          redeemed?: boolean;
+        };
+        user: PrivateAccountDetails;
+      }>('/api/store/buy-hype-code', {
+        method: 'POST',
+        body: JSON.stringify({ tierId: tier.id }),
+      });
+      onUserUpdated(res.user);
+      if (res.receipt) {
+        setPurchasedCodes((prev) => [res.receipt!, ...prev]);
+      } else {
+        void loadHypeCodes();
+      }
+      setNotice(`Purchased Hype Code ${res.code} (+${formatHopCoins(tier.hypeAmount)} Hype)!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to purchase Hype Code.');
+    } finally {
+      setBuyingTierId(null);
+    }
+  }
+
+  function handleCopyCode(code: string) {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCode(code);
+    window.setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 1800);
+  }
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadCatalog(), 120);
@@ -491,6 +584,18 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
               >
                 My Locker ({formatHopCoins(ownedSet.size)})
               </button>
+              <button
+                type="button"
+                onClick={() => setTab('hype_codes')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-4 text-xs font-bold transition-colors ${
+                  tab === 'hype_codes'
+                    ? 'bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#071426]'
+                    : 'text-[#00CFFF] hover:text-white'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Hype Codes</span>
+              </button>
             </div>
 
             <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -508,6 +613,133 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
             </div>
           </div>
 
+          {tab === 'hype_codes' ? (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-[#00CFFF]/40 bg-gradient-to-br from-[#071426] via-[#0d223e] to-[#091b33] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-base font-extrabold text-white">
+                      <Zap className="h-5 w-5 text-[#00CFFF]" />
+                      <span>Premium Hype Code Vault</span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#B8E7FF]/85">
+                      High-tier single-use promo codes that grant instant Hype points. Deliberately rare &amp; expensive — earned by dedicated viewers.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 font-mono-nums text-xs font-bold text-amber-200">
+                    Balance: {formatHopCoins(coins)} HC
+                  </div>
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  {hypeTiers.map((tier) => {
+                    const affordable = coins >= tier.priceCoins;
+                    return (
+                      <div
+                        key={tier.id}
+                        className="flex flex-col justify-between rounded-2xl border border-[#123B68] bg-[#050f1e]/80 p-4 transition hover:border-[#00CFFF]/65"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase text-white"
+                              style={{
+                                borderColor: `${tier.accentHex}88`,
+                                backgroundColor: `${tier.accentHex}28`,
+                              }}
+                            >
+                              {tier.badge}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-mono-nums text-sm font-black text-amber-300">
+                              <Coins className="h-4 w-4" />
+                              {formatHopCoins(tier.priceCoins)}
+                            </span>
+                          </div>
+                          <div className="mt-2.5 text-base font-extrabold text-white">{tier.name}</div>
+                          <div className="mt-0.5 text-xs font-bold" style={{ color: tier.accentHex }}>
+                            +{formatHopCoins(tier.hypeAmount)} Hype Points
+                          </div>
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-[#B8E7FF]/75">
+                            {tier.description}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={buyingTierId === tier.id}
+                          onClick={() => void handleBuyHypeCode(tier)}
+                          className={`mt-4 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
+                            affordable
+                              ? 'bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#071426] hover:opacity-95'
+                              : 'border border-[#123B68] bg-[#0a1d36] text-[#75AFFF]'
+                          } disabled:opacity-60`}
+                        >
+                          {!affordable && <Lock className="h-3.5 w-3.5" />}
+                          <span>
+                            {buyingTierId === tier.id
+                              ? 'Minting Code...'
+                              : affordable
+                              ? `Buy Code (${formatHopCoins(tier.priceCoins)} HC)`
+                              : `Need ${formatHopCoins(tier.priceCoins - coins)} more HC`}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* My Purchased Codes */}
+              <div className="rounded-2xl border border-[#123B68] bg-[#091b33]/90 p-5">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <KeyRound className="h-4 w-4 text-[#00CFFF]" />
+                  <span>My Purchased Hype Codes ({purchasedCodes.length})</span>
+                </div>
+                {purchasedCodes.length === 0 ? (
+                  <p className="mt-2 text-xs text-[#75AFFF]">
+                    You haven&apos;t purchased any Hype Codes yet. Once bought, your single-use code appears here with 1-click copy.
+                  </p>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    {purchasedCodes.map((entry) => (
+                      <div
+                        key={entry.code}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#123B68] bg-[#050f1e] px-3.5 py-2.5"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <code className="font-mono-nums text-sm font-extrabold tracking-wider text-[#00CFFF]">
+                              {entry.code}
+                            </code>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                entry.redeemed
+                                  ? 'bg-slate-600/40 text-slate-300'
+                                  : 'bg-emerald-500/20 text-emerald-300'
+                              }`}
+                            >
+                              {entry.redeemed ? 'Redeemed' : 'Ready to Use'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#B8E7FF]/75">
+                            {entry.tierLabel} · +{formatHopCoins(entry.hypeAmount)} Hype · Paid {formatHopCoins(entry.priceCoins)} HC
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCode(entry.code)}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#00CFFF]/45 bg-[#00CFFF]/15 px-3 text-xs font-bold text-[#B8E7FF] hover:bg-[#00CFFF]/25"
+                        >
+                          {copiedCode === entry.code ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+                          <span>{copiedCode === entry.code ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Category Tabs */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
             <button
@@ -810,6 +1042,8 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                 </button>
               </div>
             </div>
+          )}
+            </>
           )}
         </section>
       </div>

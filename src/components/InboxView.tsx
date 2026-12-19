@@ -15,6 +15,7 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  Phone,
   Play,
   Plus,
   Reply,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Video,
   X,
 } from 'lucide-react';
 import { apiRequest, ApiError, getStoredSessionToken } from '../lib/api';
@@ -52,6 +54,13 @@ interface InboxViewProps {
   onOpenVideoInFeed?: (videoId: string) => void;
   onOpenCreatorProfile?: (creatorId: string) => void;
   onReportMessage?: (target: { targetType: 'message'; targetId: string; targetLabel: string }) => void;
+  onStartDmCall?: (opts: {
+    targetUserId: string;
+    targetUsername: string;
+    targetDisplayName: string;
+    targetAvatarUrl?: string;
+    mode: 'audio' | 'video';
+  }) => void;
 }
 
 const REACTION_EMOJIS = ['❤️', '😂', '👍', '🔥', '😮'];
@@ -103,6 +112,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
   onOpenVideoInFeed,
   onOpenCreatorProfile,
   onReportMessage,
+  onStartDmCall,
 }) => {
   const [threads, setThreads] = useState<DirectThreadRecord[]>([]);
   const [messages, setMessages] = useState<DirectMessageRecord[]>([]);
@@ -625,10 +635,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
       }`}
     >
       {/* Main Messaging Shell */}
-      <div className="hp-glass grid min-h-0 flex-1 grid-cols-1 overflow-hidden border-[var(--hp-border)] bg-[var(--hp-surface)] lg:grid-cols-12 lg:rounded-2xl lg:border">
+      <div className="hp-glass grid min-h-0 flex-1 grid-cols-1 overflow-hidden border-[#123B68] bg-gradient-to-br from-[#071426] via-[#091b33] to-[#071426] shadow-[0_24px_70px_rgba(0,0,0,0.45)] lg:grid-cols-12 lg:rounded-2xl lg:border">
         {/* LEFT PANE: CONVERSATION LIST (Hidden on mobile when thread screen is active) */}
         <section
-          className={`flex min-h-0 flex-col border-r border-[var(--hp-border)] lg:col-span-4 ${
+          className={`flex min-h-0 flex-col border-r border-[#123B68]/80 bg-[#050f1e]/60 lg:col-span-4 ${
             mobileThreadOpen ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -854,14 +864,56 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 </div>
 
                 {!activeThread.isTrustSafetySystem && (
-                  <button
-                    type="button"
-                    onClick={() => void handleClearThread(activeThread.id)}
-                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Clear chat</span>
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {activeThread.otherUserId && onStartDmCall && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartDmCall({
+                              targetUserId: activeThread.otherUserId!,
+                              targetUsername: activeThread.title.replace(/^@/, ''),
+                              targetDisplayName: activeThread.otherDisplayName || activeThread.title,
+                              targetAvatarUrl: activeThread.otherAvatarUrl,
+                              mode: 'audio',
+                            })
+                          }
+                          title="Start voice call"
+                          aria-label="Start voice call"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#1677FF]/45 bg-[#1677FF]/15 px-2.5 text-xs font-semibold text-[#B8E7FF] transition hover:bg-[#1677FF] hover:text-white"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Call</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartDmCall({
+                              targetUserId: activeThread.otherUserId!,
+                              targetUsername: activeThread.title.replace(/^@/, ''),
+                              targetDisplayName: activeThread.otherDisplayName || activeThread.title,
+                              targetAvatarUrl: activeThread.otherAvatarUrl,
+                              mode: 'video',
+                            })
+                          }
+                          title="Start video call"
+                          aria-label="Start video call"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#00CFFF]/45 bg-[#00CFFF]/15 px-2.5 text-xs font-semibold text-[#00CFFF] transition hover:bg-[#00CFFF] hover:text-[#071426]"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Video</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleClearThread(activeThread.id)}
+                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#123B68] bg-[#0a1d36] px-2.5 text-xs text-[#9CC5FF] hover:text-white"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Clear chat</span>
+                    </button>
+                  </div>
                 )}
               </div>
 

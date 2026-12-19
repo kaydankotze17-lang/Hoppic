@@ -802,12 +802,27 @@ describe('HopPic Upgrade Integration (Profile Assets, Mutual Friends, Messaging,
     );
 
     const year = new Date().getUTCFullYear();
+    const newUserWrapped = await api('GET', `/api/wrapped/${year}`, { token: alice.token });
+    assert.equal(newUserWrapped.status, 200);
+    assert.equal(newUserWrapped.data.eligible, false);
+    assert.equal(newUserWrapped.data.wrapped, null);
+
+    // Backdate alice so she is eligible (>= 7 days old)
+    const aliceDb = getDb().users.find((u) => u.id === alice.user.id)!;
+    aliceDb.createdAt = new Date(Date.now() - 30 * 86_400_000).toISOString();
+
     const wrappedRes = await api('GET', `/api/wrapped/${year}`, { token: alice.token });
     assert.equal(wrappedRes.status, 200);
     assert.equal(wrappedRes.data.wrapped.year, year);
     assert.ok(wrappedRes.data.wrapped.kudosGiven >= 1);
     assert.ok(wrappedRes.data.wrapped.archetype.title);
     assert.ok(Array.isArray(wrappedRes.data.wrapped.funFacts));
+
+    // Confirm Wrapped snapshot is frozen and does not update after subsequent activity
+    const frozenSnapshot = wrappedRes.data.wrapped;
+    const secondWrapped = await api('GET', `/api/wrapped/${year}`, { token: alice.token });
+    assert.equal(secondWrapped.status, 200);
+    assert.deepEqual(secondWrapped.data.wrapped, frozenSnapshot);
   });
 
   it('deduplicates video views, computes immutable account age badge, unlocks appearance, and runs HopPets + bug_exploit reports', async () => {

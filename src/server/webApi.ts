@@ -12,6 +12,7 @@ import {
   getAllStoreItems,
   getStoreCatalogSize,
   getStoreItemById,
+  HYPE_CODE_TIERS,
   isFounderPrivilegeUser,
   MAX_FOUNDER_GRANT_AMOUNT,
   queryStoreCatalog,
@@ -306,6 +307,9 @@ import {
 import {
   clearLiveRoom,
   encodeSseEvent,
+  getVoiceRoomParticipants,
+  joinVoiceRoom,
+  leaveVoiceRoom,
   publishRealtimeToAll,
   publishRealtimeToUsers,
   pushLiveSignal,
@@ -315,6 +319,7 @@ import {
   subscribeUserRealtime,
   touchLiveViewer,
   unsubscribeUserRealtime,
+  updateVoiceRoomParticipant,
 } from './realtimeHub';
 
 function resolveServerPublicAppUrl(
@@ -5871,13 +5876,16 @@ register('GET', '/api/gifs/search', async (ctx) => {
   const env = ctx.adapter.env;
 
   if (provider === 'giphy') {
-    const apiKey = getEnvVar('GIPHY_API_KEY', env);
+    const apiKey = (getEnvVar('GIPHY_API_KEY', env) || '').trim();
     if (!apiKey) {
+      const msg = 'GIPHY_API_KEY is not configured yet on the server.';
       return jsonResponse({
         provider: 'giphy',
         configured: false,
         items: [] as GifItem[],
-        error: 'GIPHY_API_KEY is not configured yet on the server.',
+        gifs: [] as GifItem[],
+        error: msg,
+        notice: msg,
       });
     }
     try {
@@ -5904,24 +5912,30 @@ register('GET', '/api/gifs/search', async (ctx) => {
           };
         })
         .filter((x): x is GifItem => x !== null);
-      return jsonResponse({ provider: 'giphy', configured: true, items });
+      return jsonResponse({ provider: 'giphy', configured: true, items, gifs: items });
     } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Unable to reach GIPHY right now.';
       return jsonResponse({
         provider: 'giphy',
         configured: true,
         items: [] as GifItem[],
-        error: e instanceof Error ? e.message : 'Unable to reach GIPHY right now.',
+        gifs: [] as GifItem[],
+        error: msg,
+        notice: msg,
       });
     }
   }
 
-  const klipyKey = getEnvVar('KLIPY_API_KEY', env);
+  const klipyKey = (getEnvVar('KLIPY_API_KEY', env) || '').trim();
   if (!klipyKey) {
+    const msg = 'KLIPY_API_KEY is not configured yet on the server.';
     return jsonResponse({
       provider: 'klipy',
       configured: false,
       items: [] as GifItem[],
-      error: 'KLIPY_API_KEY is not configured yet on the server.',
+      gifs: [] as GifItem[],
+      error: msg,
+      notice: msg,
     });
   }
   try {
@@ -5949,13 +5963,16 @@ register('GET', '/api/gifs/search', async (ctx) => {
         };
       })
       .filter((x): x is GifItem => x !== null);
-    return jsonResponse({ provider: 'klipy', configured: true, items });
+    return jsonResponse({ provider: 'klipy', configured: true, items, gifs: items });
   } catch (e) {
+    const msg = e instanceof Error ? e.message : 'Unable to reach Klipy right now.';
     return jsonResponse({
       provider: 'klipy',
       configured: true,
       items: [] as GifItem[],
-      error: e instanceof Error ? e.message : 'Unable to reach Klipy right now.',
+      gifs: [] as GifItem[],
+      error: msg,
+      notice: msg,
     });
   }
 });
@@ -10331,28 +10348,66 @@ register('POST', '/api/admin/updates', async (ctx) => {
   return jsonResponse({ announcement, updates: ctx.db.platformUpdates }, 201);
 });
 
-register('GET', '/api/wrapped', (ctx) => {
+register('GET', '/api/wrapped', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
+  const user = ctx.currentUser!;
   const requestedYear = Number(ctx.url.searchParams.get('year') || '');
-  const summary = buildYearlyWrappedForUser(
-    ctx.db,
-    ctx.currentUser!,
-    Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : undefined,
-  );
-  return jsonResponse({ wrapped: summary });
+  const yr = Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : 2026;
+  const yrKey = String(yr);
+  const createdMs = Date.parse(user.createdAt || '');
+  const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
+  if (user.wrappedSnapshots?.[yrKey]) {
+    return jsonResponse({ wrapped: user.wrappedSnapshots[yrKey], frozen: true, eligible: true });
+  }
+  if (ageDays < 7) {
+    return jsonResponse({ wrapped: null, frozen: false, eligible: false, reason: 'Your account is brand new. Come back once you have spent some time on HopPic!' });
+  }
+  const summary = buildYearlyWrappedForUser(ctx.db, user, yr);
+  if (!user.wrappedSnapshots) user.wrappedSnapshots = {};
+  user.wrappedSnapshots[yrKey] = summary;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ wrapped: summary, frozen: true, eligible: true });
 });
 
-register('GET', '/api/wrapped/:year', (ctx) => {
+register('GET', '/api/wrapped/:year', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
+  const user = ctx.currentUser!;
   const requestedYear = Number(ctx.params.year);
-  const summary = buildYearlyWrappedForUser(
-    ctx.db,
-    ctx.currentUser!,
-    Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : undefined,
-  );
-  return jsonResponse({ wrapped: summary });
+  const yr = Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : 2026;
+  const yrKey = String(yr);
+  const createdMs = Date.parse(user.createdAt || '');
+  const ageDays = Number.isFinite(createdMs) ? (Date.now() - createdMs) / 86_400_000 : 0;
+  if (user.wrappedSnapshots?.[yrKey]) {
+    return jsonResponse({ wrapped: user.wrappedSnapshots[yrKey], frozen: true, eligible: true });
+  }
+  if (ageDays < 7) {
+    return jsonResponse({ wrapped: null, frozen: false, eligible: false, reason: 'Your account is brand new. Come back once you have spent some time on HopPic!' });
+  }
+  const summary = buildYearlyWrappedForUser(ctx.db, user, yr);
+  if (!user.wrappedSnapshots) user.wrappedSnapshots = {};
+  user.wrappedSnapshots[yrKey] = summary;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ wrapped: summary, frozen: true, eligible: true });
+});
+
+register('POST', '/api/wrapped/:year/respond', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const yrKey = String(Number(ctx.params.year) || 2026);
+  const body = await ctx.bodyJson();
+  const decision = body['decision'] === 'accepted' ? 'accepted' : 'declined';
+  if (!user.wrappedPromptResponses) user.wrappedPromptResponses = {};
+  user.wrappedPromptResponses[yrKey] = decision;
+  if (decision === 'accepted' && !user.wrappedSnapshots?.[yrKey]) {
+    const summary = buildYearlyWrappedForUser(ctx.db, user, Number(yrKey));
+    if (!user.wrappedSnapshots) user.wrappedSnapshots = {};
+    user.wrappedSnapshots[yrKey] = summary;
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, decision, user: toPrivateAccount(ctx.db, user) });
 });
 
 register('GET', '/api/videos/:id/kudos', (ctx) => {
@@ -11018,6 +11073,260 @@ register('PATCH', '/api/groups/:id/messages/:msgId/pin', async (ctx) => {
   await ctx.adapter.saveDb(db);
   return jsonResponse({ ok: true, message: msg });
 });
+
+// ============================================================================
+// BUYABLE HYPE PROMO CODES (HIGH-VALUE HOPCOINS SINKS)
+// ============================================================================
+register('GET', '/api/store/hype-codes', (ctx) => {
+  const user = ctx.currentUser;
+  const purchased = user && Array.isArray(user.purchasedHypeCodes)
+    ? user.purchasedHypeCodes.map((entry) => {
+        const promo = ctx.db.hypePromos.find((p) => p.code === entry.code);
+        return {
+          ...entry,
+          redeemed: Boolean(promo && promo.redemptionsCount >= promo.maxRedemptions),
+        };
+      })
+    : [];
+  return jsonResponse({
+    tiers: HYPE_CODE_TIERS,
+    hopCoins: user ? Math.max(0, Math.floor(Number(user.hopCoins) || 0)) : 0,
+    purchasedHypeCodes: purchased,
+  });
+});
+
+register('POST', '/api/store/buy-hype-code', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const tierId = String(body['tierId'] || '').trim();
+  const tier = HYPE_CODE_TIERS.find((t) => t.id === tierId);
+  if (!tier) {
+    return jsonResponse({ error: 'Unknown Hype code tier.' }, 400);
+  }
+  const balance = Math.max(0, Math.floor(Number(user.hopCoins) || 0));
+  if (balance < tier.priceCoins) {
+    return jsonResponse(
+      {
+        error: `Not enough HopCoins. ${tier.name} costs ${tier.priceCoins.toLocaleString()} HC (you have ${balance.toLocaleString()} HC).`,
+      },
+      400,
+    );
+  }
+
+  // Generate unique unguessable single-use Hype code
+  let code = '';
+  for (let i = 0; i < 8; i += 1) {
+    const partA = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const partB = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const candidate = `HP-${partA}-${partB}`;
+    if (!db.hypePromos.some((p) => p.code === candidate)) {
+      code = candidate;
+      break;
+    }
+  }
+  if (!code) return jsonResponse({ error: 'Could not generate a unique code. Please try again.' }, 500);
+
+  user.hopCoins = balance - tier.priceCoins;
+  const nowIso = new Date().toISOString();
+  const promo = {
+    id: `promo_${crypto.randomBytes(6).toString('hex')}`,
+    code,
+    hypeAmount: tier.hypeAmount,
+    maxRedemptions: 1,
+    redemptionsCount: 0,
+    isActive: true,
+    createdByUserId: user.id,
+    createdAt: nowIso,
+    expiresAt: null as string | null,
+  };
+  db.hypePromos.unshift(promo);
+
+  if (!Array.isArray(user.purchasedHypeCodes)) user.purchasedHypeCodes = [];
+  const receipt = {
+    id: promo.id,
+    code,
+    tierLabel: tier.name,
+    hypeAmount: tier.hypeAmount,
+    priceCoins: tier.priceCoins,
+    purchasedAt: nowIso,
+  };
+  user.purchasedHypeCodes.unshift(receipt);
+
+  addAuditLog(
+    db,
+    user.id,
+    user.username,
+    'HYPE_CODE_PURCHASED',
+    'store',
+    promo.id,
+    `Purchased ${tier.name} (+${tier.hypeAmount} Hype) for ${tier.priceCoins.toLocaleString()} HopCoins.`,
+  );
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({
+    ok: true,
+    code,
+    receipt: { ...receipt, redeemed: false },
+    user: toPrivateAccount(db, user),
+  }, 201);
+});
+
+// ============================================================================
+// REAL WEBRTC 1:1 & GROUP VOICE CALL SIGNALING (VIA SSE)
+// ============================================================================
+register('GET', '/api/calls/rooms/:roomId', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const roomId = String(ctx.params.roomId || '').slice(0, 120);
+  return jsonResponse({ roomId, participants: getVoiceRoomParticipants(roomId) });
+});
+
+register('POST', '/api/calls/rooms/:roomId/join', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const roomId = String(ctx.params.roomId || '').slice(0, 120);
+  const body = (await ctx.bodyJson().catch(() => ({}))) as Record<string, unknown>;
+  const participants = joinVoiceRoom(roomId, {
+    userId: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl || '',
+    muted: Boolean(body['muted']),
+    cameraOn: Boolean(body['cameraOn']),
+  });
+  const otherIds = participants.filter((p) => p.userId !== user.id).map((p) => p.userId);
+  if (otherIds.length > 0) {
+    publishRealtimeToUsers(otherIds, {
+      type: 'call_signal',
+      payload: {
+        roomId,
+        kind: 'peer_joined',
+        fromUserId: user.id,
+        fromUsername: user.username,
+        fromDisplayName: user.displayName,
+        fromAvatarUrl: user.avatarUrl || '',
+      },
+    });
+  }
+  publishRealtimeToAll({
+    type: 'voice_room_update',
+    payload: { roomId, participants },
+  });
+  return jsonResponse({ ok: true, roomId, participants });
+});
+
+register('POST', '/api/calls/rooms/:roomId/leave', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const roomId = String(ctx.params.roomId || '').slice(0, 120);
+  const participants = leaveVoiceRoom(roomId, user.id);
+  const otherIds = participants.map((p) => p.userId);
+  if (otherIds.length > 0) {
+    publishRealtimeToUsers(otherIds, {
+      type: 'call_signal',
+      payload: {
+        roomId,
+        kind: 'peer_left',
+        fromUserId: user.id,
+      },
+    });
+  }
+  publishRealtimeToAll({
+    type: 'voice_room_update',
+    payload: { roomId, participants },
+  });
+  return jsonResponse({ ok: true, roomId, participants });
+});
+
+register('POST', '/api/calls/rooms/:roomId/mute', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const roomId = String(ctx.params.roomId || '').slice(0, 120);
+  const body = await ctx.bodyJson();
+  const participants = updateVoiceRoomParticipant(roomId, user.id, {
+    muted: typeof body['muted'] === 'boolean' ? body['muted'] : undefined,
+    cameraOn: typeof body['cameraOn'] === 'boolean' ? body['cameraOn'] : undefined,
+  });
+  publishRealtimeToAll({
+    type: 'voice_room_update',
+    payload: { roomId, participants },
+  });
+  return jsonResponse({ ok: true, participants });
+});
+
+register('POST', '/api/calls/signal', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const roomId = String(body['roomId'] || '').slice(0, 120);
+  const targetUserId = String(body['targetUserId'] || '').trim();
+  const kind = String(body['kind'] || '').trim();
+  if (!roomId || !targetUserId || !['offer', 'answer', 'ice', 'speaking'].includes(kind)) {
+    return jsonResponse({ error: 'Invalid call signal payload.' }, 400);
+  }
+  publishRealtimeToUsers([targetUserId], {
+    type: 'call_signal',
+    payload: {
+      roomId,
+      kind,
+      fromUserId: user.id,
+      fromUsername: user.username,
+      fromDisplayName: user.displayName,
+      fromAvatarUrl: user.avatarUrl || '',
+      data: body['data'] ?? null,
+    },
+  });
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/calls/invite', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const targetUserId = String(body['targetUserId'] || '').trim();
+  const roomId = String(body['roomId'] || '').slice(0, 120);
+  const mode = body['mode'] === 'video' ? 'video' : 'audio';
+  if (!targetUserId || !roomId) {
+    return jsonResponse({ error: 'targetUserId and roomId required.' }, 400);
+  }
+  publishRealtimeToUsers([targetUserId], {
+    type: 'call_invite',
+    payload: {
+      roomId,
+      mode,
+      fromUserId: user.id,
+      fromUsername: user.username,
+      fromDisplayName: user.displayName,
+      fromAvatarUrl: user.avatarUrl || '',
+    },
+  });
+  return jsonResponse({ ok: true, roomId });
+});
+
+register('POST', '/api/calls/end', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson();
+  const targetUserId = String(body['targetUserId'] || '').trim();
+  const roomId = String(body['roomId'] || '').slice(0, 120);
+  const reason = String(body['reason'] || 'ended').slice(0, 40);
+  if (targetUserId) {
+    publishRealtimeToUsers([targetUserId], {
+      type: 'call_end',
+      payload: { roomId, fromUserId: user.id, reason },
+    });
+  }
+  return jsonResponse({ ok: true });
+});
+
 
 // ============================================================================
 // MAIN DISPATCH ENTRYPOINT (WORKERS & NODE)

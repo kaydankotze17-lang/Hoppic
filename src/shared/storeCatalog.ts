@@ -662,3 +662,57 @@ export function formatHopCoins(amount: number | null | undefined): string {
   const safe = Math.max(0, Math.floor(Number(amount) || 0));
   return safe.toLocaleString('en-US');
 }
+
+export interface HypeCodeTier {
+  id: string;
+  name: string;
+  badge: string;
+  hypeAmount: number;
+  priceCoins: number;
+  accentHex: string;
+  description: string;
+}
+
+/**
+ * Intentionally high-value, prestigious Hype Promo Codes.
+ * Since watching 100 unique videos awards 700 HopCoins, these codes require serious dedication.
+ */
+export const HYPE_CODE_TIERS: HypeCodeTier[] = [
+  {
+    id: 'hype_spark',
+    name: 'Hype Spark Code',
+    badge: 'Rare Boost',
+    hypeAmount: 100,
+    priceCoins: 15_000,
+    accentHex: '#38BDF8',
+    description: 'Single-use code granting +100 Hype to any HopPic community server.',
+  },
+  {
+    id: 'hype_surge',
+    name: 'Hype Surge Code',
+    badge: 'Epic Boost',
+    hypeAmount: 350,
+    priceCoins: 45_000,
+    accentHex: '#3B82F6',
+    description: 'Single-use code granting +350 Hype to unlock higher server upload caps.',
+  },
+  {
+    id: 'hype_overdrive',
+    name: 'Hype Overdrive Code',
+    badge: 'Legendary Boost',
+    hypeAmount: 1_000,
+    priceCoins: 120_000,
+    accentHex: '#8B5CF6',
+    description: 'Massive +1,000 Hype single-use boost code for elite creator servers.',
+  },
+  {
+    id: 'hype_legend',
+    name: 'Hype Sovereign Code',
+    badge: 'Mythic Boost',
+    hypeAmount: 3_500,
+    priceCoins: 350_000,
+    accentHex: '#F59E0B',
+    description: 'The ultimate prestige code: +3,500 Hype in a single redemption.',
+  },
+];
+

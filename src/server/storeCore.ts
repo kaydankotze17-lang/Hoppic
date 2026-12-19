@@ -192,6 +192,16 @@ export interface StoredUser {
   equippedStoreEffectId?: string | null;
   equippedStoreTitleId?: string | null;
   equippedCommentFlairId?: string | null;
+  wrappedSnapshots?: Record<string, import('../shared/types').WrappedYearSummary>;
+  wrappedPromptResponses?: Record<string, 'accepted' | 'declined'>;
+  purchasedHypeCodes?: Array<{
+    id: string;
+    code: string;
+    tierLabel: string;
+    hypeAmount: number;
+    priceCoins: number;
+    purchasedAt: string;
+  }>;
   createdAt: string;
 }
 
@@ -927,6 +937,22 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
     watchRewardProgress: Math.max(0, Math.floor(Number(user.watchRewardProgress) || 0)),
     totalUniqueVideosWatched: Math.max(0, Math.floor(Number(user.totalUniqueVideosWatched) || 0)),
     ownedStoreItemIds: Array.isArray(user.ownedStoreItemIds) ? user.ownedStoreItemIds : [],
+    wrappedEligible: (() => {
+      const createdMs = Date.parse(user.createdAt || '');
+      if (!Number.isFinite(createdMs)) return false;
+      const ageDays = (Date.now() - createdMs) / 86_400_000;
+      return ageDays >= 7;
+    })(),
+    wrappedDecision2026: user.wrappedPromptResponses?.['2026'] ?? null,
+    purchasedHypeCodes: Array.isArray(user.purchasedHypeCodes)
+      ? user.purchasedHypeCodes.map((entry) => {
+          const promo = db.hypePromos.find((p) => p.code === entry.code);
+          return {
+            ...entry,
+            redeemed: Boolean(promo && promo.redemptionsCount >= promo.maxRedemptions),
+          };
+        })
+      : [],
   };
 }
 

@@ -18,7 +18,11 @@ export interface RealtimeEventEnvelope {
     | 'notification_event'
     | 'like_received'
     | 'platform_config'
-    | 'staff_announcement';
+    | 'staff_announcement'
+    | 'call_signal'
+    | 'call_invite'
+    | 'call_end'
+    | 'voice_room_update';
   payload: Record<string, unknown>;
 }
 
@@ -198,3 +202,68 @@ export function removeLiveViewer(streamId: string, viewerKey: string): number {
 export function clearLiveRoom(streamId: string): void {
   liveRooms.delete(streamId);
 }
+
+// ============================================================================
+// REAL-TIME GROUP VOICE CHANNEL PRESENCE (WEBRTC MESH COORDINATION)
+// ============================================================================
+export interface VoiceRoomParticipant {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  muted: boolean;
+  cameraOn: boolean;
+  joinedAtMs: number;
+}
+
+const voiceRooms = new Map<string, Map<string, VoiceRoomParticipant>>();
+
+export function getVoiceRoomParticipants(roomId: string): VoiceRoomParticipant[] {
+  const room = voiceRooms.get(roomId);
+  if (!room) return [];
+  const cutoff = Date.now() - 10 * 60_000;
+  for (const [uid, p] of room.entries()) {
+    if (p.joinedAtMs < cutoff && !sseClientsByUser.has(uid)) {
+      room.delete(uid);
+    }
+  }
+  return Array.from(room.values());
+}
+
+export function joinVoiceRoom(
+  roomId: string,
+  participant: Omit<VoiceRoomParticipant, 'joinedAtMs'>,
+): VoiceRoomParticipant[] {
+  let room = voiceRooms.get(roomId);
+  if (!room) {
+    room = new Map();
+    voiceRooms.set(roomId, room);
+  }
+  room.set(participant.userId, { ...participant, joinedAtMs: Date.now() });
+  return Array.from(room.values());
+}
+
+export function leaveVoiceRoom(roomId: string, userId: string): VoiceRoomParticipant[] {
+  const room = voiceRooms.get(roomId);
+  if (!room) return [];
+  room.delete(userId);
+  const list = Array.from(room.values());
+  if (list.length === 0) voiceRooms.delete(roomId);
+  return list;
+}
+
+export function updateVoiceRoomParticipant(
+  roomId: string,
+  userId: string,
+  patch: { muted?: boolean; cameraOn?: boolean },
+): VoiceRoomParticipant[] {
+  const room = voiceRooms.get(roomId);
+  if (!room) return [];
+  const existing = room.get(userId);
+  if (existing) {
+    if (typeof patch.muted === 'boolean') existing.muted = patch.muted;
+    if (typeof patch.cameraOn === 'boolean') existing.cameraOn = patch.cameraOn;
+  }
+  return Array.from(room.values());
+}
+

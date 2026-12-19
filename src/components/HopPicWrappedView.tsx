@@ -1,10 +1,10 @@
 /**
  * @file src/components/HopPicWrappedView.tsx
- * @description Discord Checkpoint / Spotify Wrapped style interactive yearly HopPic recap
- * backed 100% by real watch history, reactions, Creator Kudos, HopStreaks, and HopEvolution data.
+ * @description Full-screen immersive 2026 HopPic Wrapped story experience with frozen snapshot
+ * (never updates after viewing), chill ambient lo-fi synth music, and brand-new account gating.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -16,14 +16,19 @@ import {
   Flame,
   Heart,
   Loader2,
+  Lock,
   Music2,
   RotateCcw,
   Sparkles,
   Trophy,
   UserCheck,
   Video,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { ChillMusicPlayer } from '../lib/chillAudio';
 import { copyTextToClipboard } from '../lib/share';
 import type { PrivateAccountDetails, WrappedYearSummary } from '../shared/types';
 
@@ -32,23 +37,47 @@ interface HopPicWrappedViewProps {
   onRequireAuth: () => void;
   onOpenCreatorProfile: (userId: string) => void;
   onOpenFeed: () => void;
+  onClose?: () => void;
 }
 
 const SLIDE_COUNT = 6;
+const WRAPPED_YEAR = 2026;
 
 export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
   currentUser,
   onRequireAuth,
   onOpenCreatorProfile,
   onOpenFeed,
+  onClose,
 }) => {
-  const currentYear = new Date().getUTCFullYear();
-  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [wrapped, setWrapped] = useState<WrappedYearSummary | null>(null);
+  const [eligible, setEligible] = useState<boolean>(true);
+  const [ineligibleReason, setIneligibleReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [slideIdx, setSlideIdx] = useState(0);
   const [copiedRecap, setCopiedRecap] = useState(false);
+  const [musicMuted, setMusicMuted] = useState(false);
+  const musicRef = useRef<ChillMusicPlayer | null>(null);
+
+  useEffect(() => {
+    const player = new ChillMusicPlayer();
+    musicRef.current = player;
+    player.start();
+    return () => {
+      player.stop();
+      musicRef.current = null;
+    };
+  }, []);
+
+  const toggleMusic = () => {
+    const next = !musicMuted;
+    setMusicMuted(next);
+    if (musicRef.current) {
+      musicRef.current.start();
+      musicRef.current.setMuted(next);
+    }
+  };
 
   useEffect(() => {
     if (!currentUser) {
@@ -58,14 +87,28 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
     let cancelled = false;
     setLoading(true);
     setErr(null);
-    apiRequest<{ wrapped: WrappedYearSummary }>(`/api/wrapped/${selectedYear}`)
+    apiRequest<{
+      wrapped: WrappedYearSummary | null;
+      frozen?: boolean;
+      eligible?: boolean;
+      reason?: string;
+    }>(`/api/wrapped/${WRAPPED_YEAR}`)
       .then((res) => {
         if (cancelled) return;
+        if (res.eligible === false || !res.wrapped) {
+          setEligible(false);
+          setIneligibleReason(
+            res.reason || 'Your account is too new for 2026 Wrapped. Keep watching & creating!',
+          );
+          setWrapped(null);
+          return;
+        }
+        setEligible(true);
         setWrapped(res.wrapped);
         setSlideIdx(0);
       })
       .catch((e) => {
-        if (!cancelled) setErr(e instanceof Error ? e.message : 'Unable to build your Yearly Wrapped.');
+        if (!cancelled) setErr(e instanceof Error ? e.message : 'Unable to load your 2026 Wrapped.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -73,10 +116,14 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id, selectedYear]);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleExit();
+        return;
+      }
       if (!wrapped) return;
       if (e.key === 'ArrowRight') setSlideIdx((s) => Math.min(SLIDE_COUNT - 1, s + 1));
       if (e.key === 'ArrowLeft') setSlideIdx((s) => Math.max(0, s - 1));
@@ -85,41 +132,22 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [wrapped]);
 
-  if (!currentUser) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-12 pb-24">
-        <div className="rounded-2xl border border-[var(--hp-border-strong)] bg-gradient-to-br from-[#071426] via-[#123B68]/60 to-[#0B1C32] p-8 text-center text-white shadow-2xl">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#00CFFF]/40 bg-[#1677FF]/20">
-            <Sparkles className="h-7 w-7 text-[#00CFFF]" />
-          </div>
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight">
-            HopPic {currentYear} Wrapped
-          </h1>
-          <p className="mt-2 text-sm text-white/75">
-            Sign in to reveal your real yearly checkpoint—minutes watched, favorite sounds, Creator Kudos, top vibes, and your Creator Archetype card.
-          </p>
-          <button
-            type="button"
-            onClick={onRequireAuth}
-            className="mt-6 min-h-[44px] rounded-xl bg-[#00CFFF] px-6 text-sm font-bold text-[#071426] hover:bg-[#75AFFF]"
-          >
-            Sign In to Open Wrapped
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const handleExit = () => {
+    musicRef.current?.stop();
+    if (onClose) onClose();
+    else onOpenFeed();
+  };
 
   async function handleCopyRecap() {
     if (!wrapped) return;
     const summaryText = [
-      `HopPic ${wrapped.year} Wrapped — @${wrapped.username}`,
+      `HopPic ${wrapped.year} Wrapped (Frozen Snapshot) — @${wrapped.username}`,
       `Archetype: ${wrapped.archetype.title} (${wrapped.percentileLabel})`,
       `Watched: ${wrapped.videosWatched} edits (~${wrapped.estimatedMinutesWatched} mins)`,
       wrapped.topTopics[0] ? `Top Vibe: ${wrapped.topTopics[0].label}` : '',
       wrapped.topSound ? `Most-Played Sound: ${wrapped.topSound.title}` : '',
-      `Likes & Reactions Sent: ${wrapped.likesGiven + wrapped.reactionsGiven} · Kudos Sent/Received: ${wrapped.kudosGiven}/${wrapped.kudosReceived}`,
-      `Best Streak: ${wrapped.streakLongestDays} days · HopXP: ${wrapped.xpTotal} (Lv.${wrapped.xpLevel} ${wrapped.evolutionStageName})`,
+      `Likes & Reactions Sent: ${wrapped.likesGiven + wrapped.reactionsGiven} · Kudos: ${wrapped.kudosGiven}/${wrapped.kudosReceived}`,
+      `Best Streak: ${wrapped.streakLongestDays} days · HopXP: ${wrapped.xpTotal} (Lv.${wrapped.xpLevel})`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -141,60 +169,116 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
     URL.revokeObjectURL(url);
   }
 
-  const availableYears = [currentYear, currentYear - 1];
-
   return (
-    <div className="mx-auto max-w-4xl px-4 pt-5 pb-24 lg:px-8 lg:py-8 space-y-5">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] text-white shadow">
-            <Sparkles className="h-5 w-5" />
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="HopPic 2026 Wrapped Fullscreen"
+      className="fixed inset-0 z-[130] flex flex-col overflow-hidden bg-gradient-to-br from-[#040d1b] via-[#091f3e] to-[#040c18] text-white"
+    >
+      {/* Ambient Animated Sapphire Aurora Blobs */}
+      <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-[#1677FF]/25 blur-[110px]" />
+      <div className="pointer-events-none absolute -bottom-28 -right-20 h-[28rem] w-[28rem] rounded-full bg-[#00CFFF]/20 blur-[120px]" />
+      <div className="pointer-events-none absolute left-1/2 top-1/3 h-64 w-64 -translate-x-1/2 rounded-full bg-indigo-500/15 blur-[100px]" />
+
+      {/* Top Chrome Bar */}
+      <header className="relative z-10 flex items-center justify-between gap-3 px-4 py-4 sm:px-8">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] shadow-lg">
+            <Sparkles className="h-4 w-4 text-white" />
           </div>
-          <div>
-            <h1 className="font-display text-lg font-bold text-[var(--hp-text)]">
-              HopPic Yearly Wrapped
-            </h1>
-            <p className="text-xs text-[var(--hp-muted)]">
-              Your real creative recap—built strictly from genuine watches, kudos, streaks, and uploads.
-            </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-extrabold tracking-tight text-white">
+                HopPic {WRAPPED_YEAR} Wrapped
+              </span>
+              {wrapped && (
+                <span className="hidden items-center gap-1 rounded-md border border-[#00CFFF]/35 bg-[#00CFFF]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#B8E7FF] sm:inline-flex">
+                  <Lock className="h-2.5 w-2.5" />
+                  Locked Snapshot
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-[#9CC5FF]">
+              {wrapped ? `Frozen forever for @${wrapped.username}` : 'Chill ambient soundtrack'}
+            </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {availableYears.map((yr) => (
-            <button
-              key={yr}
-              type="button"
-              onClick={() => setSelectedYear(yr)}
-              className={`min-h-[36px] rounded-lg px-3.5 font-mono-nums text-xs font-bold transition-colors ${
-                selectedYear === yr
-                  ? 'bg-[#1677FF] text-white'
-                  : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              {yr}
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={toggleMusic}
+            aria-label={musicMuted ? 'Unmute chill music' : 'Mute chill music'}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
+          >
+            {musicMuted ? <VolumeX className="h-4 w-4 text-rose-300" /> : <Volume2 className="h-4 w-4 text-[#00CFFF]" />}
+            <span className="hidden sm:inline">{musicMuted ? 'Music Off' : 'Chill Music'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExit}
+            aria-label="Exit 2026 Wrapped"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-md transition hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-      </div>
+      </header>
 
-      {loading ? (
-        <div className="flex min-h-[380px] items-center justify-center rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] text-sm text-[var(--hp-muted)]">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#00CFFF]" />
-          <span>Compiling your {selectedYear} HopPic checkpoint...</span>
-        </div>
-      ) : err ? (
-        <div className="rounded-2xl border border-rose-400/40 bg-rose-500/15 p-6 text-sm text-rose-200">
-          {err}
-        </div>
-      ) : wrapped ? (
-        <div className="space-y-4">
-          {/* Interactive Checkpoint Story Stage */}
-          <div className="relative overflow-hidden rounded-3xl border border-[#00CFFF]/35 bg-gradient-to-br from-[#061121] via-[#0F2A4D] to-[#08172B] p-6 sm:p-8 text-white shadow-2xl min-h-[430px] flex flex-col justify-between">
+      {/* Main Centered Story Stage */}
+      <main className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-6 sm:px-8">
+        {!currentUser ? (
+          <div className="w-full max-w-md rounded-3xl border border-[#00CFFF]/35 bg-[#0a1c36]/85 p-8 text-center shadow-2xl backdrop-blur-xl">
+            <Sparkles className="mx-auto h-10 w-10 text-[#00CFFF]" />
+            <h1 className="mt-4 font-display text-2xl font-bold">HopPic {WRAPPED_YEAR} Wrapped</h1>
+            <p className="mt-2 text-sm text-white/75">
+              Sign in with an eligible HopPic account to view your frozen {WRAPPED_YEAR} recap.
+            </p>
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="mt-6 min-h-[44px] rounded-xl bg-[#00CFFF] px-6 text-sm font-bold text-[#071426]"
+            >
+              Sign In
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="flex flex-col items-center justify-center gap-3 text-center">
+            <Loader2 className="h-9 w-9 animate-spin text-[#00CFFF]" />
+            <div className="text-sm font-medium text-[#B8E7FF]">
+              Opening your locked {WRAPPED_YEAR} Wrapped...
+            </div>
+          </div>
+        ) : err ? (
+          <div className="w-full max-w-md rounded-2xl border border-rose-400/40 bg-rose-500/15 p-6 text-center text-sm text-rose-200">
+            <p>{err}</p>
+            <button
+              type="button"
+              onClick={handleExit}
+              className="mt-4 rounded-xl bg-white/15 px-5 py-2 text-xs font-semibold text-white"
+            >
+              Close
+            </button>
+          </div>
+        ) : !eligible ? (
+          <div className="w-full max-w-md rounded-3xl border border-[#00CFFF]/35 bg-[#0a1c36]/85 p-8 text-center shadow-2xl backdrop-blur-xl">
+            <Sparkles className="mx-auto h-10 w-10 text-[#00CFFF]" />
+            <h2 className="mt-4 text-2xl font-bold">Welcome to HopPic!</h2>
+            <p className="mt-2 text-sm text-[#9CC5FF]">{ineligibleReason}</p>
+            <button
+              type="button"
+              onClick={handleExit}
+              className="mt-6 min-h-[44px] rounded-xl bg-[#00CFFF] px-6 text-sm font-bold text-[#071426]"
+            >
+              Start Exploring
+            </button>
+          </div>
+        ) : wrapped ? (
+          <div className="flex w-full max-w-4xl flex-1 flex-col justify-between py-2">
             {/* Story Progress Bars */}
-            <div className="space-y-3">
-              <div className="grid grid-cols-6 gap-1.5" role="tablist" aria-label="Wrapped slides">
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-6 gap-2" role="tablist" aria-label="Wrapped slides">
                 {Array.from({ length: SLIDE_COUNT }).map((_, i) => (
                   <button
                     key={i}
@@ -205,15 +289,15 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
                   >
                     <div
                       className={`h-full transition-all duration-300 ${
-                        i <= slideIdx ? 'w-full bg-[#00CFFF]' : 'w-0'
+                        i <= slideIdx ? 'w-full bg-gradient-to-r from-[#1677FF] to-[#00CFFF]' : 'w-0'
                       }`}
                     />
                   </button>
                 ))}
               </div>
-              <div className="flex items-center justify-between text-xs text-white/70">
+              <div className="flex items-center justify-between text-xs text-white/65">
                 <span className="font-mono-nums font-semibold">
-                  HOPPIC {wrapped.year} CHECKPOINT · @{wrapped.username}
+                  @{wrapped.username} · {WRAPPED_YEAR}
                 </span>
                 <span className="font-mono-nums">
                   {slideIdx + 1} / {SLIDE_COUNT}
@@ -221,75 +305,62 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
               </div>
             </div>
 
-            {/* Slide Body */}
-            <div className="my-6">
+            {/* Slide Stage */}
+            <div className="hp-recap-card my-auto py-8" key={slideIdx}>
               {slideIdx === 0 && (
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-[#00CFFF]/40 bg-[#1677FF]/25 px-3 py-1 text-xs font-semibold text-[#B8E7FF]">
-                    <Award className="h-3.5 w-3.5 text-[#00CFFF]" />
+                <div className="space-y-6 text-center">
+                  <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[#00CFFF]/45 bg-[#1677FF]/25 px-4 py-1.5 text-xs font-bold text-[#B8E7FF]">
+                    <Award className="h-4 w-4 text-[#00CFFF]" />
                     <span>{wrapped.percentileLabel}</span>
                   </div>
-                  <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
-                    Your {wrapped.year} on HopPic, {wrapped.displayName}.
-                  </h2>
-                  <p className="max-w-xl text-sm leading-relaxed text-white/80">
-                    {wrapped.hasRealActivity
-                      ? `From crisp velocity transitions to late-night sound loops, here is your verified ${wrapped.year} edit footprint.`
-                      : `Your ${wrapped.year} timeline is clean and ready—watch edits, send Creator Kudos, or drop a clip to light up every slide.`}
+                  <h1 className="font-display text-4xl font-extrabold tracking-tight sm:text-6xl">
+                    Your {wrapped.year}, {wrapped.displayName}.
+                  </h1>
+                  <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#B8E7FF]/85 sm:text-base">
+                    This snapshot is permanently locked to your {wrapped.year} highlights — sit back, enjoy the music, and relive your year.
                   </p>
-                  <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
-                    <div className="rounded-xl border border-white/15 bg-black/30 p-3.5">
-                      <div className="font-mono-nums text-2xl font-bold text-[#00CFFF]">
-                        {wrapped.videosWatched}
-                      </div>
-                      <div className="text-[11px] text-white/70">Edits Watched</div>
+                  <div className="mx-auto grid max-w-3xl grid-cols-2 gap-3.5 pt-2 sm:grid-cols-4">
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-5 backdrop-blur-md">
+                      <div className="font-mono-nums text-3xl font-extrabold text-[#00CFFF]">{wrapped.videosWatched}</div>
+                      <div className="mt-1 text-xs text-white/70">Edits Watched</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/30 p-3.5">
-                      <div className="font-mono-nums text-2xl font-bold text-[#B8E7FF]">
-                        {wrapped.xpTotal}
-                      </div>
-                      <div className="text-[11px] text-white/70">HopXP (Lv.{wrapped.xpLevel})</div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-5 backdrop-blur-md">
+                      <div className="font-mono-nums text-3xl font-extrabold text-[#B8E7FF]">{wrapped.xpTotal}</div>
+                      <div className="mt-1 text-xs text-white/70">HopXP (Lv.{wrapped.xpLevel})</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/30 p-3.5">
-                      <div className="font-mono-nums text-2xl font-bold text-amber-300">
-                        {wrapped.streakLongestDays}d
-                      </div>
-                      <div className="text-[11px] text-white/70">Best Streak</div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-5 backdrop-blur-md">
+                      <div className="font-mono-nums text-3xl font-extrabold text-amber-300">{wrapped.streakLongestDays}d</div>
+                      <div className="mt-1 text-xs text-white/70">Best Streak</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/30 p-3.5">
-                      <div className="font-mono-nums text-2xl font-bold text-emerald-300">
-                        {wrapped.kudosGiven + wrapped.kudosReceived}
-                      </div>
-                      <div className="text-[11px] text-white/70">Total Kudos</div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-5 backdrop-blur-md">
+                      <div className="font-mono-nums text-3xl font-extrabold text-emerald-300">{wrapped.kudosGiven + wrapped.kudosReceived}</div>
+                      <div className="mt-1 text-xs text-white/70">Total Kudos</div>
                     </div>
                   </div>
                 </div>
               )}
 
               {slideIdx === 1 && (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#00CFFF]">
+                <div className="mx-auto max-w-2xl space-y-6 text-center">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#00CFFF]">
                     <Clock className="h-4 w-4" />
                     <span>Watch Rhythm &amp; Peak Hours</span>
                   </div>
-                  <h2 className="font-display text-3xl sm:text-4xl font-bold">
-                    {wrapped.estimatedMinutesWatched} minutes locked into edits
+                  <h2 className="font-display text-4xl font-extrabold sm:text-5xl">
+                    {wrapped.estimatedMinutesWatched} minutes locked in
                   </h2>
-                  <p className="text-sm text-white/80">
-                    Across <strong>{wrapped.videosWatched}</strong> watched clips and{' '}
-                    <strong>{wrapped.streakActiveDaysInYear}</strong> active days in {wrapped.year}.
+                  <p className="text-base text-white/80">
+                    Across <strong>{wrapped.videosWatched}</strong> clips and <strong>{wrapped.streakActiveDaysInYear}</strong> active days in {wrapped.year}.
                   </p>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-2">
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-4">
-                      <div className="text-xs text-white/65">Your Peak Window</div>
-                      <div className="mt-1 text-xl font-bold text-[#00CFFF]">
-                        {wrapped.peakHourLabel}
-                      </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="rounded-2xl border border-[#00CFFF]/30 bg-white/5 p-6 backdrop-blur-md">
+                      <div className="text-xs text-[#9CC5FF]">Peak Window</div>
+                      <div className="mt-2 text-2xl font-bold text-[#00CFFF]">{wrapped.peakHourLabel}</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-4">
-                      <div className="text-xs text-white/65">Clips Uploaded by You</div>
-                      <div className="mt-1 font-mono-nums text-xl font-bold text-white">
-                        {wrapped.videosUploaded} uploads · {wrapped.likesReceived} likes earned
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-6 backdrop-blur-md">
+                      <div className="text-xs text-[#9CC5FF]">Your Uploads</div>
+                      <div className="mt-2 font-mono-nums text-2xl font-bold text-white">
+                        {wrapped.videosUploaded} clips · {wrapped.likesReceived} likes
                       </div>
                     </div>
                   </div>
@@ -297,203 +368,163 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
               )}
 
               {slideIdx === 2 && (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#00CFFF]">
+                <div className="mx-auto max-w-2xl space-y-6 text-center">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#00CFFF]">
                     <Music2 className="h-4 w-4" />
-                    <span>Your Top Vibes &amp; Sounds</span>
+                    <span>Top Vibes &amp; Sounds</span>
                   </div>
-                  <h2 className="font-display text-3xl font-bold">
-                    {wrapped.topTopics[0]
-                      ? `#1 Vibe: ${wrapped.topTopics[0].label}`
-                      : 'Discover Your Signature Vibe'}
+                  <h2 className="font-display text-4xl font-extrabold sm:text-5xl">
+                    {wrapped.topTopics[0] ? `#1 Vibe: ${wrapped.topTopics[0].label}` : 'Your Signature Vibe'}
                   </h2>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-4 space-y-2">
-                      <div className="text-xs text-white/65">Favorite Edit Category</div>
-                      <div className="text-lg font-bold text-[#B8E7FF]">
-                        {wrapped.topCategories[0]?.label || 'Exploring All Edits'}
-                      </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-left">
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-6 backdrop-blur-md space-y-3">
+                      <div className="text-xs text-[#9CC5FF]">Favorite Category</div>
+                      <div className="text-xl font-bold text-[#B8E7FF]">{wrapped.topCategories[0]?.label || 'Exploring All Edits'}</div>
                       {wrapped.topTopics.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {wrapped.topTopics.map((t, i) => (
-                            <span
-                              key={t.label}
-                              className="rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-medium"
-                            >
-                              #{i + 1} {t.label} ({t.count})
+                            <span key={t.label} className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium">
+                              #{i + 1} {t.label}
                             </span>
                           ))}
                         </div>
                       )}
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-4 space-y-2">
-                      <div className="text-xs text-white/65">Most-Played Sound</div>
-                      <div className="text-lg font-bold text-[#00CFFF]">
-                        {wrapped.topSound?.title || 'Original Audio & Mixes'}
-                      </div>
-                      {wrapped.topCategories.length > 0 && (
-                        <p className="text-xs text-white/70">
-                          Top categories: {wrapped.topCategories.map((c) => `${c.label} (${c.count})`).join(' · ')}
-                        </p>
-                      )}
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-6 backdrop-blur-md space-y-3">
+                      <div className="text-xs text-[#9CC5FF]">Most-Played Sound</div>
+                      <div className="text-xl font-bold text-[#00CFFF]">{wrapped.topSound?.title || 'Original Audio & Mixes'}</div>
                     </div>
                   </div>
                 </div>
               )}
 
               {slideIdx === 3 && (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#00CFFF]">
+                <div className="mx-auto max-w-3xl space-y-6 text-center">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#00CFFF]">
                     <Heart className="h-4 w-4" />
-                    <span>Community Spark &amp; Creator Kudos</span>
+                    <span>Community Spark &amp; Kudos</span>
                   </div>
-                  <h2 className="font-display text-3xl font-bold">
-                    {wrapped.likesGiven + wrapped.reactionsGiven + wrapped.kudosGiven} positive sparks sent
+                  <h2 className="font-display text-4xl font-extrabold sm:text-5xl">
+                    {wrapped.likesGiven + wrapped.reactionsGiven + wrapped.kudosGiven} sparks sent
                   </h2>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-3">
-                      <div className="font-mono-nums text-xl font-bold">{wrapped.likesGiven}</div>
-                      <div className="text-[11px] text-white/70">Likes Given</div>
+                  <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-4">
+                      <div className="font-mono-nums text-2xl font-bold">{wrapped.likesGiven}</div>
+                      <div className="text-xs text-white/70">Likes</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-3">
-                      <div className="font-mono-nums text-xl font-bold">{wrapped.reactionsGiven}</div>
-                      <div className="text-[11px] text-white/70">Live Reactions</div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-4">
+                      <div className="font-mono-nums text-2xl font-bold">{wrapped.reactionsGiven}</div>
+                      <div className="text-xs text-white/70">Reactions</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-3">
-                      <div className="font-mono-nums text-xl font-bold text-[#00CFFF]">{wrapped.kudosGiven}</div>
-                      <div className="text-[11px] text-white/70">Kudos Awarded</div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-4">
+                      <div className="font-mono-nums text-2xl font-bold text-[#00CFFF]">{wrapped.kudosGiven}</div>
+                      <div className="text-xs text-white/70">Kudos Sent</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-3">
-                      <div className="font-mono-nums text-xl font-bold text-emerald-300">{wrapped.commentsPosted}</div>
-                      <div className="text-[11px] text-white/70">Comments Posted</div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-4">
+                      <div className="font-mono-nums text-2xl font-bold text-emerald-300">{wrapped.commentsPosted}</div>
+                      <div className="text-xs text-white/70">Comments</div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/15 bg-black/35 p-4">
-                    <div>
-                      <div className="text-xs text-white/65">Most-Watched Creator</div>
-                      {wrapped.topCreator ? (
-                        <button
-                          type="button"
-                          onClick={() => onOpenCreatorProfile(wrapped.topCreator!.userId)}
-                          className="mt-1 inline-flex items-center gap-2 text-base font-bold text-[#B8E7FF] hover:underline"
-                        >
-                          <UserCheck className="h-4 w-4 text-[#00CFFF]" />
-                          <span>
-                            {wrapped.topCreator.displayName} (@{wrapped.topCreator.username}) · {wrapped.topCreator.watchesCount} watches
-                          </span>
-                        </button>
-                      ) : (
-                        <div className="mt-1 text-sm text-white/80">Watch creators on For You to crown your #1</div>
-                      )}
-                    </div>
-                    {wrapped.kudosReceived > 0 && (
-                      <div className="rounded-lg border border-[#00CFFF]/35 bg-[#1677FF]/20 px-3 py-1.5 text-xs">
-                        Creator Kudos Earned: <strong>{wrapped.kudosReceived}</strong>
-                      </div>
-                    )}
-                  </div>
+                  {wrapped.topCreator && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleExit();
+                        onOpenCreatorProfile(wrapped.topCreator!.userId);
+                      }}
+                      className="inline-flex items-center gap-2 rounded-2xl border border-[#00CFFF]/40 bg-[#1677FF]/20 px-5 py-3 text-sm font-bold text-[#B8E7FF] hover:bg-[#1677FF]/35"
+                    >
+                      <UserCheck className="h-4 w-4 text-[#00CFFF]" />
+                      <span>#1 Creator: {wrapped.topCreator.displayName} (@{wrapped.topCreator.username})</span>
+                    </button>
+                  )}
                 </div>
               )}
 
               {slideIdx === 4 && (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <div className="mx-auto max-w-2xl space-y-6 text-center">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-300">
                     <Flame className="h-4 w-4" />
-                    <span>HopStreaks, Challenges &amp; Evolution</span>
+                    <span>Streaks &amp; Evolution</span>
                   </div>
-                  <h2 className="font-display text-3xl font-bold">
-                    Stage: {wrapped.evolutionStageName}
+                  <h2 className="font-display text-4xl font-extrabold sm:text-5xl">
+                    {wrapped.evolutionStageName}
                   </h2>
-                  <p className="text-sm text-white/80">
-                    Saved <strong>{wrapped.savesMade}</strong> clips, posted{' '}
-                    <strong>{wrapped.commentsPosted}</strong> comments, and entered{' '}
-                    <strong>{wrapped.challengesJoined}</strong> HopChallenges in {wrapped.year}.
+                  <p className="text-base text-white/80">
+                    Saved <strong>{wrapped.savesMade}</strong> clips and entered <strong>{wrapped.challengesJoined}</strong> HopChallenges.
                   </p>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
-                    <div className="rounded-xl border border-amber-400/35 bg-amber-500/15 p-4">
-                      <div className="text-xs text-amber-200/80">Active Days / Best Streak</div>
-                      <div className="mt-1 font-mono-nums text-2xl font-bold text-amber-300">
-                        {wrapped.streakActiveDaysInYear}d / {wrapped.streakLongestDays}d
-                      </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div className="rounded-2xl border border-amber-400/35 bg-amber-500/15 p-5">
+                      <div className="text-xs text-amber-200/80">Best Streak</div>
+                      <div className="mt-1 font-mono-nums text-3xl font-bold text-amber-300">{wrapped.streakLongestDays}d</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-4">
-                      <div className="text-xs text-white/65">HopXP Rank</div>
-                      <div className="mt-1 font-mono-nums text-2xl font-bold text-[#00CFFF]">
-                        Lv. {wrapped.xpLevel} ({wrapped.xpTotal})
-                      </div>
+                    <div className="rounded-2xl border border-[#00CFFF]/35 bg-[#00CFFF]/10 p-5">
+                      <div className="text-xs text-[#B8E7FF]">Level</div>
+                      <div className="mt-1 font-mono-nums text-3xl font-bold text-[#00CFFF]">Lv.{wrapped.xpLevel}</div>
                     </div>
-                    <div className="rounded-xl border border-white/15 bg-black/35 p-4">
-                      <div className="text-xs text-white/65">Creator Recognition</div>
-                      <div className="mt-1 font-mono-nums text-2xl font-bold text-white">
-                        {wrapped.likesReceived} likes · {wrapped.kudosReceived} kudos
-                      </div>
+                    <div className="rounded-2xl border border-white/15 bg-white/5 p-5">
+                      <div className="text-xs text-white/70">Likes Earned</div>
+                      <div className="mt-1 font-mono-nums text-3xl font-bold text-white">{wrapped.likesReceived}</div>
                     </div>
                   </div>
                 </div>
               )}
 
               {slideIdx === 5 && (
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-[#00CFFF]/45 bg-[#00CFFF]/15 px-3 py-1 text-xs font-bold text-[#00CFFF]">
-                    <Trophy className="h-3.5 w-3.5" />
+                <div className="mx-auto max-w-2xl space-y-5 text-center">
+                  <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[#00CFFF]/45 bg-[#00CFFF]/15 px-4 py-1.5 text-xs font-bold text-[#00CFFF]">
+                    <Trophy className="h-4 w-4" />
                     <span>{wrapped.archetype.badgeLabel}</span>
                   </div>
-                  <h2 className="font-display text-3xl sm:text-4xl font-bold">
+                  <h2 className="font-display text-4xl font-extrabold sm:text-5xl">
                     {wrapped.archetype.title}
                   </h2>
-                  <p className="max-w-2xl text-sm text-white/85">{wrapped.archetype.tagline}</p>
-
-                  <div className="rounded-2xl border border-white/15 bg-black/35 p-4 space-y-2">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-[#B8E7FF]">
-                      Your {wrapped.year} Highlights
-                    </div>
-                    <ul className="space-y-1.5 text-xs text-white/85">
-                      {wrapped.funFacts.map((fact) => (
-                        <li key={fact} className="flex items-start gap-2">
-                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#00CFFF]" />
-                          <span>{fact}</span>
-                        </li>
-                      ))}
-                    </ul>
+                  <p className="text-base text-white/85">{wrapped.archetype.tagline}</p>
+                  <div className="rounded-2xl border border-white/15 bg-white/5 p-5 text-left space-y-2 backdrop-blur-md">
+                    {wrapped.funFacts.map((fact) => (
+                      <div key={fact} className="flex items-start gap-2.5 text-sm text-white/85">
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#00CFFF]" />
+                        <span>{fact}</span>
+                      </div>
+                    ))}
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                     <button
                       type="button"
                       onClick={() => void handleCopyRecap()}
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#00CFFF] px-4 text-xs font-bold text-[#071426] hover:bg-[#75AFFF]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#00CFFF] px-5 text-sm font-bold text-[#071426] hover:bg-[#75AFFF]"
                     >
                       {copiedRecap ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                      <span>{copiedRecap ? 'Copied Recap!' : 'Copy Shareable Recap'}</span>
+                      <span>{copiedRecap ? 'Copied!' : 'Copy Recap'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleDownloadCardJson}
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/25 bg-black/40 px-4 text-xs font-semibold text-white hover:bg-black/60"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-5 text-sm font-semibold text-white hover:bg-white/20"
                     >
                       <Download className="h-4 w-4" />
-                      <span>Export Wrapped JSON</span>
+                      <span>Save JSON</span>
                     </button>
                     <button
                       type="button"
-                      onClick={onOpenFeed}
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
+                      onClick={handleExit}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1677FF] px-5 text-sm font-semibold text-white hover:bg-[#1677FF]/90"
                     >
                       <Video className="h-4 w-4" />
-                      <span>Keep Watching Feed</span>
+                      <span>Back to HopPic</span>
                     </button>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Footer Navigation */}
+            {/* Bottom Controls */}
             <div className="flex items-center justify-between gap-3 border-t border-white/15 pt-4">
               <button
                 type="button"
                 disabled={slideIdx === 0}
                 onClick={() => setSlideIdx((s) => Math.max(0, s - 1))}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/20 bg-black/35 px-4 text-xs font-semibold text-white disabled:opacity-40"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white disabled:opacity-35"
               >
                 <ChevronLeft className="h-4 w-4" />
                 <span>Previous</span>
@@ -501,23 +532,26 @@ export const HopPicWrappedView: React.FC<HopPicWrappedViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSlideIdx(0)}
-                className="inline-flex min-h-[36px] items-center gap-1 text-xs text-white/70 hover:text-white"
+                className="inline-flex min-h-[38px] items-center gap-1.5 text-xs text-white/75 hover:text-white"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Replay</span>
               </button>
               <button
                 type="button"
-                onClick={() => setSlideIdx((s) => (s + 1) % SLIDE_COUNT)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1677FF] px-5 text-xs font-semibold text-white hover:bg-[#1677FF]/90"
+                onClick={() => {
+                  if (slideIdx === SLIDE_COUNT - 1) handleExit();
+                  else setSlideIdx((s) => s + 1);
+                }}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white hover:brightness-110"
               >
-                <span>{slideIdx === SLIDE_COUNT - 1 ? 'Start Over' : 'Next Slide'}</span>
+                <span>{slideIdx === SLIDE_COUNT - 1 ? 'Done' : 'Next'}</span>
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </main>
     </div>
   );
 };

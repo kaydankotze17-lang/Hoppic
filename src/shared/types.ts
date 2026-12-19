@@ -173,6 +173,17 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   watchRewardProgress?: number;
   totalUniqueVideosWatched?: number;
   ownedStoreItemIds?: string[];
+  wrappedEligible?: boolean;
+  wrappedDecision2026?: 'accepted' | 'declined' | null;
+  purchasedHypeCodes?: Array<{
+    id: string;
+    code: string;
+    tierLabel: string;
+    hypeAmount: number;
+    priceCoins: number;
+    purchasedAt: string;
+    redeemed?: boolean;
+  }>;
 }
 
 export type EditCategory =

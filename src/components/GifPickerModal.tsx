@@ -28,15 +28,23 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({
       setNotice(null);
       try {
         const res = await apiRequest<{
-          gifs: GifItem[];
+          gifs?: GifItem[];
+          items?: GifItem[];
           configured?: boolean;
           notice?: string;
+          error?: string;
         }>(
           `/api/gifs/search?provider=${provider}&q=${encodeURIComponent(query.trim())}&limit=24`,
         );
         if (!cancelled) {
-          setResults(Array.isArray(res.gifs) ? res.gifs : []);
+          const list = Array.isArray(res.gifs)
+            ? res.gifs
+            : Array.isArray(res.items)
+            ? res.items
+            : [];
+          setResults(list);
           if (res.notice) setNotice(res.notice);
+          else if (res.error) setNotice(res.error);
           else if (res.configured === false) {
             setNotice(
               `${provider === 'giphy' ? 'GIPHY_API_KEY' : 'KLIPY_API_KEY'} is not configured on the server yet.`,

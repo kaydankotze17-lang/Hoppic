@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -217,6 +217,9 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const onConfigUpdatedRef = useRef(onConfigUpdated);
+  const hasLoadedOnceRef = useRef(false);
+  onConfigUpdatedRef.current = onConfigUpdated;
 
   const [section, setSection] = useState<StaffSectionId>(readSavedSection);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readSidebarCollapsed);
@@ -325,22 +328,31 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   };
 
   const loadOverview = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     setErr(null);
     try {
       const res = await apiRequest<StaffOverviewResponse>('/api/staff/overview');
+      hasLoadedOnceRef.current = true;
       setData(res);
-      const nextMap: Record<string, SafetyReportRecord['status']> = {};
-      for (const r of res.reports) nextMap[r.id] = r.status;
-      setReportStatuses(nextMap);
-      setPublicUrlInput(res.config.publicAppUrl || '');
-      onConfigUpdated(res.config);
+      setReportStatuses((prev) => {
+        const nextMap: Record<string, SafetyReportRecord['status']> = { ...prev };
+        for (const r of res.reports) {
+          if (!(r.id in nextMap)) {
+            nextMap[r.id] = r.status;
+          }
+        }
+        return nextMap;
+      });
+      setPublicUrlInput((prev) => (prev ? prev : res.config.publicAppUrl || ''));
+      onConfigUpdatedRef.current(res.config);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Unable to load Staff Dashboard.');
     } finally {
       setLoading(false);
     }
-  }, [onConfigUpdated]);
+  }, []);
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);
@@ -455,23 +467,25 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
     ].filter((item) => item.visible);
   }, [data]);
 
+  const hasData = Boolean(data);
+
   // Keep active section valid for user permissions
   useEffect(() => {
-    if (!data) return;
+    if (!hasData) return;
     const isAllowed = navItems.some((item) => item.id === section);
     if (!isAllowed) {
       selectSection('overview');
     }
-  }, [data, navItems, section, selectSection]);
+  }, [hasData, navItems, section, selectSection]);
 
   // Lazy load heavy section endpoints when navigated to
   useEffect(() => {
-    if (!data) return;
+    if (!hasData) return;
     if (section === 'users') void loadUsers();
     if (section === 'videos') void loadVideos();
     if (section === 'analytics') void loadAnalytics();
     if (section === 'systemHealth') void loadSystemHealth();
-  }, [section, data, loadUsers, loadVideos, loadAnalytics, loadSystemHealth]);
+  }, [section, hasData, loadUsers, loadVideos, loadAnalytics, loadSystemHealth]);
 
   if (!currentUser || !hasStaffConsoleAccess(currentUser.role, currentUser.teams)) {
     return (

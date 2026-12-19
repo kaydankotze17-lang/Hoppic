@@ -742,16 +742,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       >
                         Moments (24h)
                       </button>
-                      {onOpenWrapped && (
-                        <button
-                          type="button"
-                          onClick={onOpenWrapped}
-                          className="hp-badge-shimmer inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#00CFFF]/45 bg-gradient-to-r from-[#1677FF]/25 to-[#00CFFF]/20 px-4 text-xs font-bold text-[#B8E7FF] hover:opacity-95"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-[#00CFFF]" />
-                          <span>Wrapped</span>
-                        </button>
-                      )}
                     </>
                   )}
                 </div>

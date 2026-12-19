@@ -125,6 +125,11 @@ const HopPicWrappedView = lazy(() =>
 const HopStoreView = lazy(() =>
   import('./components/HopStoreView').then((m) => ({ default: m.HopStoreView })),
 );
+import {
+  VoiceCallOverlay,
+  type ActiveCallSession,
+  type IncomingCallInvite,
+} from './components/VoiceCallOverlay';
 import { formatHopCoins } from './shared/storeCatalog';
 import {
   applyThemeToDocument,
@@ -282,6 +287,71 @@ export default function App() {
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
+  // One-time 2026 Wrapped prompt & full-screen overlay
+  const [wrappedPromptOpen, setWrappedPromptOpen] = useState(false);
+  const [wrappedOverlayOpen, setWrappedOverlayOpen] = useState(false);
+  const wrappedPromptCheckedRef = useRef<string | null>(null);
+
+  // Real-time WebRTC 1:1 & group voice call state
+  const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
+  const [incomingInvite, setIncomingInvite] = useState<IncomingCallInvite | null>(null);
+  const callSignalHandlersRef = useRef<
+    Set<(evt: { type: string; payload: Record<string, unknown> }) => void>
+  >(new Set());
+
+  const registerCallSignalHandler = useCallback(
+    (handler: (evt: { type: string; payload: Record<string, unknown> }) => void) => {
+      callSignalHandlersRef.current.add(handler);
+      return () => {
+        callSignalHandlersRef.current.delete(handler);
+      };
+    },
+    [],
+  );
+
+  const handleStaffConfigUpdated = useCallback((cfg: PlatformConfigState) => {
+    setPlatformConfig(cfg);
+    if (typeof cfg.christmasModeEnabled === 'boolean') {
+      setChristmasModeEnabled(cfg.christmasModeEnabled);
+    }
+    if ('liveAnnouncement' in cfg) {
+      setLiveAnnouncement(cfg.liveAnnouncement || null);
+    }
+    const live = rememberLivePublicOrigin() || cfg.publicAppUrl || null;
+    if (live) setPublicShareOrigin(live);
+  }, []);
+
+  const handleAcceptInvite = useCallback((invite: IncomingCallInvite) => {
+    setIncomingInvite(null);
+    setActiveCall({
+      roomId: invite.roomId,
+      title: invite.fromDisplayName || `@${invite.fromUsername}`,
+      mode: invite.mode,
+      kind: 'dm',
+      peerUserId: invite.fromUserId,
+    });
+  }, []);
+
+  const handleDeclineInvite = useCallback((invite: IncomingCallInvite) => {
+    setIncomingInvite(null);
+    void apiRequest('/api/calls/end', {
+      method: 'POST',
+      body: JSON.stringify({ roomId: invite.roomId, targetUserId: invite.fromUserId }),
+    }).catch(() => {});
+  }, []);
+
+  const handleLeaveCall = useCallback(() => {
+    setActiveCall((prev) => {
+      if (prev && prev.kind === 'dm' && prev.peerUserId) {
+        void apiRequest('/api/calls/end', {
+          method: 'POST',
+          body: JSON.stringify({ roomId: prev.roomId, targetUserId: prev.peerUserId }),
+        }).catch(() => {});
+      }
+      return null;
+    });
+  }, []);
+
   const pushLiveToast = useCallback((toast: Omit<LiveToastItem, 'id'>) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setLiveToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 4));
@@ -307,6 +377,55 @@ export default function App() {
   });
 
   const [currentUser, setCurrentUser] = useState<PrivateAccountDetails | null>(null);
+
+  const handleStartGroupCall = useCallback(
+    (opts: { roomId: string; title: string; mode: 'audio' | 'video' }) => {
+      if (!currentUser) {
+        setAuthModalOpen(true);
+        return;
+      }
+      setActiveCall({
+        roomId: opts.roomId,
+        title: opts.title,
+        mode: opts.mode,
+        kind: 'group',
+      });
+    },
+    [currentUser],
+  );
+
+  const handleStartDmCall = useCallback(
+    (opts: {
+      targetUserId: string;
+      targetUsername: string;
+      targetDisplayName: string;
+      targetAvatarUrl?: string;
+      mode: 'audio' | 'video';
+    }) => {
+      if (!currentUser) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const pair = [currentUser.id, opts.targetUserId].sort().join('_');
+      const roomId = `dm_${pair}`;
+      setActiveCall({
+        roomId,
+        title: opts.targetDisplayName || `@${opts.targetUsername}`,
+        mode: opts.mode,
+        kind: 'dm',
+        peerUserId: opts.targetUserId,
+      });
+      void apiRequest('/api/calls/invite', {
+        method: 'POST',
+        body: JSON.stringify({
+          roomId,
+          targetUserId: opts.targetUserId,
+          mode: opts.mode,
+        }),
+      }).catch(() => {});
+    },
+    [currentUser],
+  );
   const [platformConfig, setPlatformConfig] = useState<PlatformConfigState | null>(null);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [feedRestricted, setFeedRestricted] = useState<{
@@ -766,6 +885,32 @@ export default function App() {
             body: text,
             actionTab: 'inbox',
           });
+        } else if (
+          (msg.type === 'call_signal' ||
+            msg.type === 'call_end' ||
+            msg.type === 'voice_room_update') &&
+          msg.payload
+        ) {
+          if (msg.type === 'call_end') {
+            setIncomingInvite((inv) =>
+              inv && inv.roomId === String(msg.payload?.roomId || '') ? null : inv,
+            );
+          }
+          for (const handler of callSignalHandlersRef.current) {
+            handler({ type: msg.type, payload: msg.payload });
+          }
+        } else if (msg.type === 'call_invite' && msg.payload) {
+          const p = msg.payload;
+          if (String(p.fromUserId || '') && String(p.fromUserId) !== currentUser.id) {
+            setIncomingInvite({
+              roomId: String(p.roomId || ''),
+              mode: p.mode === 'video' ? 'video' : 'audio',
+              fromUserId: String(p.fromUserId),
+              fromUsername: String(p.fromUsername || 'friend'),
+              fromDisplayName: String(p.fromDisplayName || p.fromUsername || 'Friend'),
+              fromAvatarUrl: String(p.fromAvatarUrl || ''),
+            });
+          }
         }
       } catch {
         // ignore malformed SSE packets
@@ -776,6 +921,26 @@ export default function App() {
       sse.close();
     };
   }, [currentUser?.id, pushLiveToast]);
+
+  // One-time 2026 Wrapped prompt for eligible accounts (>= 7 days old) only
+  useEffect(() => {
+    if (!currentUser?.id) {
+      wrappedPromptCheckedRef.current = null;
+      setWrappedPromptOpen(false);
+      return;
+    }
+    if (wrappedPromptCheckedRef.current === currentUser.id) return;
+    wrappedPromptCheckedRef.current = currentUser.id;
+    if (!currentUser.wrappedEligible) return;
+    if (currentUser.wrappedDecision2026) return;
+    const key = `hoppic_wrapped_2026_prompted_${currentUser.id}`;
+    try {
+      if (window.localStorage.getItem(key) === '1') return;
+    } catch {
+      // continue if localStorage blocked
+    }
+    setWrappedPromptOpen(true);
+  }, [currentUser?.id, currentUser?.wrappedEligible, currentUser?.wrappedDecision2026]);
 
   // "While You Were Away" recap once per signed-in session
   useEffect(() => {
@@ -995,7 +1160,6 @@ export default function App() {
         { id: 'quests', label: 'Daily Quests', icon: ListChecks },
         { id: 'leaderboard', label: 'Leaderboards', icon: Award },
         { id: 'pets', label: 'HopPets', icon: PawPrint },
-        { id: 'wrapped', label: '2026 Wrapped', icon: Gift },
       ],
     },
     {
@@ -1533,6 +1697,7 @@ export default function App() {
                     setActiveTab('profile');
                   }}
                   onOpenFeed={() => setActiveTab('home')}
+                  onClose={() => setActiveTab('home')}
                 />
               )}
 
@@ -1545,6 +1710,7 @@ export default function App() {
                     setActiveTab('profile');
                   }}
                   onOpenDirectChat={(target) => void openDirectChat(target)}
+                  onStartGroupCall={handleStartGroupCall}
                   onOpenLiveStream={(streamId) => {
                     if (streamId) setInitialLiveStreamId(streamId);
                     setActiveTab('live');
@@ -1617,6 +1783,7 @@ export default function App() {
                     setViewingProfileId(creatorId);
                     setActiveTab('profile');
                   }}
+                  onStartDmCall={handleStartDmCall}
                   onReportMessage={(target) => {
                     openReportPage({
                       targetType: target.targetType,
@@ -1654,7 +1821,6 @@ export default function App() {
                       displayName: creator.displayName,
                     })
                   }
-                  onOpenWrapped={() => setActiveTab('wrapped')}
                 />
               )}
 
@@ -1699,17 +1865,7 @@ export default function App() {
               {activeTab === 'staff' && (
                 <StaffDashboardView
                   currentUser={currentUser}
-                  onConfigUpdated={(cfg) => {
-                    setPlatformConfig(cfg);
-                    if (typeof cfg.christmasModeEnabled === 'boolean') {
-                      setChristmasModeEnabled(cfg.christmasModeEnabled);
-                    }
-                    if ('liveAnnouncement' in cfg) {
-                      setLiveAnnouncement(cfg.liveAnnouncement || null);
-                    }
-                    const live = rememberLivePublicOrigin() || cfg.publicAppUrl || null;
-                    if (live) setPublicShareOrigin(live);
-                  }}
+                  onConfigUpdated={handleStaffConfigUpdated}
                   onOpenVideoInFeed={openVideoInFeed}
                   onVideoUpdated={handleVideoUpdated}
                 />
@@ -1973,6 +2129,105 @@ export default function App() {
         awayRecap={awayRecap}
         onDismissAwayRecap={() => setAwayRecap(null)}
       />
+
+      {/* One-time 2026 Wrapped Prompt Modal (only shown once to eligible accounts) */}
+      {wrappedPromptOpen && currentUser && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="2026 Wrapped prompt"
+          className="fixed inset-0 z-[125] flex items-center justify-center bg-[#040c18]/80 p-4 backdrop-blur-md"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#00CFFF]/45 bg-gradient-to-br from-[#071426] via-[#0d223e] to-[#081931] p-6 text-center text-white shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] shadow-lg">
+              <Gift className="h-7 w-7 text-[#071426]" />
+            </div>
+            <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight">
+              Your 2026 Wrapped is ready
+            </h2>
+            <p className="mt-2 text-sm text-[#B8E7FF]/85">
+              Do you want to see your 2026 HopPic Wrapped right now? It includes chill music and a locked snapshot of your year. This prompt will only show once.
+            </p>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setWrappedPromptOpen(false);
+                  try {
+                    window.localStorage.setItem(`hoppic_wrapped_2026_prompted_${currentUser.id}`, '1');
+                  } catch {
+                    // ignore
+                  }
+                  void apiRequest('/api/wrapped/2026/respond', {
+                    method: 'POST',
+                    body: JSON.stringify({ decision: 'declined' }),
+                  }).catch(() => {});
+                  applyUserUpdate({ ...currentUser, wrappedDecision2026: 'declined' });
+                }}
+                className="min-h-[44px] rounded-xl border border-[#123B68] bg-[#0a1d36] px-4 text-sm font-bold text-[#B8E7FF] transition hover:bg-[#123B68]"
+              >
+                No thanks
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWrappedPromptOpen(false);
+                  setWrappedOverlayOpen(true);
+                  try {
+                    window.localStorage.setItem(`hoppic_wrapped_2026_prompted_${currentUser.id}`, '1');
+                  } catch {
+                    // ignore
+                  }
+                  void apiRequest('/api/wrapped/2026/respond', {
+                    method: 'POST',
+                    body: JSON.stringify({ decision: 'accepted' }),
+                  }).catch(() => {});
+                  applyUserUpdate({ ...currentUser, wrappedDecision2026: 'accepted' });
+                }}
+                className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-4 text-sm font-extrabold text-[#071426] shadow-lg transition hover:opacity-95"
+              >
+                Yes, show it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-screen 2026 Wrapped Overlay */}
+      {wrappedOverlayOpen && (
+        <Suspense fallback={null}>
+          <HopPicWrappedView
+            currentUser={currentUser}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            onOpenCreatorProfile={(creatorId) => {
+              setWrappedOverlayOpen(false);
+              setViewingProfileId(creatorId);
+              setActiveTab('profile');
+            }}
+            onOpenFeed={() => {
+              setWrappedOverlayOpen(false);
+              setActiveTab('home');
+            }}
+            onClose={() => {
+              setWrappedOverlayOpen(false);
+              if (activeTab === 'wrapped') setActiveTab('home');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Real WebRTC 1:1 & Group Voice Channel Call Overlay */}
+      {currentUser && (
+        <VoiceCallOverlay
+          currentUser={currentUser}
+          activeCall={activeCall}
+          incomingInvite={incomingInvite}
+          onAcceptInvite={handleAcceptInvite}
+          onDeclineInvite={handleDeclineInvite}
+          onLeaveCall={handleLeaveCall}
+          onSignalRegister={registerCallSignalHandler}
+        />
+      )}
     </div>
   );
 }
