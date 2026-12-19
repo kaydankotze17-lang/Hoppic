@@ -21,13 +21,17 @@ import {
   Loader2,
   Megaphone,
   Menu,
+  Radio,
   RefreshCw,
   Search,
   SearchCheck,
+  Send,
   Settings,
   Shield,
   ShieldAlert,
+  Snowflake,
   Sparkles,
+  Trash2,
   UserCheck,
   Users,
   Video,
@@ -290,6 +294,13 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   const [updHighlights, setUpdHighlights] = useState('');
   const [updPolicyChanged, setUpdPolicyChanged] = useState(false);
   const [publishingUpdate, setPublishingUpdate] = useState(false);
+
+  // Live Christmas Update & Instant Staff Announcement Popup Broadcaster
+  const [togglingChristmas, setTogglingChristmas] = useState(false);
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [broadcastSeverity, setBroadcastSeverity] = useState<'info' | 'celebration' | 'urgent'>('celebration');
+  const [broadcastBusy, setBroadcastBusy] = useState(false);
 
   const selectSection = useCallback((next: StaffSectionId) => {
     setSection(next);
@@ -863,6 +874,84 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
     }
   }
 
+  async function handleToggleChristmasMode(enabled: boolean) {
+    setErr(null);
+    setActionMsg(null);
+    setTogglingChristmas(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; config: PlatformConfigState }>(
+        '/api/staff/christmas-mode',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ enabled }),
+        },
+      );
+      if (res.config) {
+        onConfigUpdated(res.config);
+      }
+      setActionMsg(
+        enabled
+          ? 'Christmas Update is now LIVE across the entire website! Every user sees falling snow, garland lights, and festive styling.'
+          : 'Christmas Update removed. The entire website is back to its normal theme.',
+      );
+      await loadOverview();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to update Christmas mode.');
+    } finally {
+      setTogglingChristmas(false);
+    }
+  }
+
+  async function handleBroadcastLiveAnnouncement(e: React.FormEvent) {
+    e.preventDefault();
+    if (!broadcastTitle.trim() || !broadcastMessage.trim()) return;
+    setErr(null);
+    setActionMsg(null);
+    setBroadcastBusy(true);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        config: PlatformConfigState;
+        announcement: NonNullable<PlatformConfigState['liveAnnouncement']>;
+      }>('/api/staff/announcement/broadcast', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: broadcastTitle.trim(),
+          message: broadcastMessage.trim(),
+          severity: broadcastSeverity,
+        }),
+      });
+      if (res.config) onConfigUpdated(res.config);
+      setBroadcastTitle('');
+      setBroadcastMessage('');
+      setActionMsg(`Live popup sent immediately: "${res.announcement.title}"`);
+      await loadOverview();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to broadcast live announcement.');
+    } finally {
+      setBroadcastBusy(false);
+    }
+  }
+
+  async function handleClearLiveAnnouncement() {
+    setErr(null);
+    setActionMsg(null);
+    setBroadcastBusy(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; config: PlatformConfigState }>(
+        '/api/staff/announcement/broadcast',
+        { method: 'DELETE' },
+      );
+      if (res.config) onConfigUpdated(res.config);
+      setActionMsg('Active staff announcement popup cleared.');
+      await loadOverview();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to clear live announcement.');
+    } finally {
+      setBroadcastBusy(false);
+    }
+  }
+
   const staffApps = data?.staffApplications || [];
   const filteredStaffApps =
     staffAppFilter === 'All' ? staffApps : staffApps.filter((a) => a.status === staffAppFilter);
@@ -997,47 +1086,56 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
 
       {/* MAIN CONTENT AREA */}
       <div className="min-w-0 flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8 lg:py-6 space-y-5">
-        {/* Sticky Top Section Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3.5">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Upgraded Executive Top Header */}
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-gradient-to-r from-[#0D223E] via-[#102b52] to-[#0b1f3a] px-5 py-4 shadow-lg">
+          <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-[#00CFFF]/15 blur-2xl" />
+          <div className="relative flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Open staff navigation menu"
+                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]/80 text-[var(--hp-text)] lg:hidden"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-xl font-bold tracking-tight text-white">
+                    {activeNavMeta?.label || 'Overview'}
+                  </h1>
+                  <span className="shrink-0 rounded-md border border-[#00CFFF]/40 bg-[#00CFFF]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#B8E7FF]">
+                    {formatRoleLabel(currentUser.role)}
+                  </span>
+                  {data?.config?.christmasModeEnabled && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
+                      <Snowflake className="h-3 w-3 animate-spin" style={{ animationDuration: '8s' }} />
+                      Christmas Live
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 truncate text-xs text-[#9CC5FF]">
+                  Signed in as <strong className="text-white">@{currentUser.username}</strong>
+                  {currentUser.teams.length > 0 && ` · ${currentUser.teams.map((t) => TEAM_CATALOG[t]?.name || t).join(', ')}`}
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              aria-label="Open staff navigation menu"
-              className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] lg:hidden"
+              onClick={() => {
+                void loadOverview();
+                if (section === 'users') void loadUsers();
+                if (section === 'videos') void loadVideos();
+                if (section === 'analytics') void loadAnalytics();
+                if (section === 'systemHealth') void loadSystemHealth();
+              }}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
             >
-              <Menu className="h-5 w-5" />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh Live Data</span>
             </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-lg font-bold text-[var(--hp-text)]">
-                  {activeNavMeta?.label || 'Overview'}
-                </h1>
-                <span className="shrink-0 rounded-md border border-[var(--hp-brand)]/30 bg-[var(--hp-brand)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--hp-brand)]">
-                  {formatRoleLabel(currentUser.role)}
-                </span>
-              </div>
-              <p className="mt-0.5 truncate text-xs text-[var(--hp-muted)]">
-                Signed in as <strong className="text-[var(--hp-text)]">@{currentUser.username}</strong>
-                {currentUser.teams.length > 0 && ` · ${currentUser.teams.map((t) => TEAM_CATALOG[t]?.name || t).join(', ')}`}
-              </p>
-            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              void loadOverview();
-              if (section === 'users') void loadUsers();
-              if (section === 'videos') void loadVideos();
-              if (section === 'analytics') void loadAnalytics();
-              if (section === 'systemHealth') void loadSystemHealth();
-            }}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3.5 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Live Data</span>
-          </button>
         </div>
 
         {err && (
@@ -1061,34 +1159,198 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
             {/* SECTION 1: OVERVIEW */}
             {section === 'overview' && (
               <div className="space-y-5">
+                {/* LIVE EVENTS & BROADCAST COMMAND DECK */}
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  {/* Christmas Update Live Toggle Card */}
+                  <div
+                    className={`relative overflow-hidden rounded-2xl border p-5 transition-all ${
+                      data.config.christmasModeEnabled
+                        ? 'border-emerald-400/50 bg-gradient-to-br from-[#2a0f18] via-[#0e2d24] to-[#0a201b] shadow-[0_0_32px_rgba(16,185,129,0.18)]'
+                        : 'border-[var(--hp-border-strong)] bg-gradient-to-br from-[#0f2544] via-[#132f57] to-[#0b1b33]'
+                    }`}
+                  >
+                    <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-red-500/15 blur-2xl" />
+                    <div className="relative space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+                              data.config.christmasModeEnabled
+                                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                                : 'border-[#00CFFF]/40 bg-[#00CFFF]/15 text-[#00CFFF]'
+                            }`}
+                          >
+                            <Snowflake className={`h-5 w-5 ${data.config.christmasModeEnabled ? 'animate-spin' : ''}`} style={data.config.christmasModeEnabled ? { animationDuration: '10s' } : undefined} />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h2 className="text-base font-bold text-white">Christmas Update Mode</h2>
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                                  data.config.christmasModeEnabled
+                                    ? 'bg-emerald-400 text-[#052e16]'
+                                    : 'bg-white/10 text-[#9CC5FF]'
+                                }`}
+                              >
+                                {data.config.christmasModeEnabled ? 'LIVE SITE-WIDE' : 'OFF'}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-white/75">
+                              Transforms the entire HopPic site with falling snow, glowing festive garland lights, crimson/emerald winter styling, and featured Christmas HopStore drops. Remove it anytime to instantly restore normal HopPic.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {data.config.christmasModeEnabled && data.config.christmasActivatedBy && (
+                        <div className="rounded-xl border border-emerald-400/30 bg-black/25 px-3.5 py-2 text-[11px] text-emerald-200">
+                          Activated by <strong>@{data.config.christmasActivatedBy}</strong>
+                          {data.config.christmasActivatedAt
+                            ? ` on ${new Date(data.config.christmasActivatedAt).toLocaleString()}`
+                            : ''}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={togglingChristmas || Boolean(data.config.christmasModeEnabled)}
+                          onClick={() => void handleToggleChristmasMode(true)}
+                          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#dc2626] via-[#e11d48] to-[#059669] px-4 text-xs font-bold text-white shadow-md transition hover:brightness-110 disabled:opacity-45"
+                        >
+                          <Sparkles className="h-4 w-4" />
+                          <span>{togglingChristmas && !data.config.christmasModeEnabled ? 'Launching...' : 'Launch Christmas Update'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={togglingChristmas || !data.config.christmasModeEnabled}
+                          onClick={() => void handleToggleChristmasMode(false)}
+                          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-40"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          <span>{togglingChristmas && data.config.christmasModeEnabled ? 'Removing...' : 'Remove Christmas Update'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Instant Staff Announcement Popup Broadcaster */}
+                  <form
+                    onSubmit={(e) => void handleBroadcastLiveAnnouncement(e)}
+                    className="rounded-2xl border border-[var(--hp-border-strong)] bg-gradient-to-br from-[#0f2544] to-[#0b1c36] p-5 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-300">
+                          <Radio className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h2 className="text-base font-bold text-white">Live Announcement Popup</h2>
+                          <p className="mt-0.5 text-xs text-[#9CC5FF]">
+                            Pops up immediately on every user&apos;s screen across the entire app.
+                          </p>
+                        </div>
+                      </div>
+                      {data.config.liveAnnouncement && (
+                        <button
+                          type="button"
+                          disabled={broadcastBusy}
+                          onClick={() => void handleClearLiveAnnouncement()}
+                          className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                        >
+                          Clear Active
+                        </button>
+                      )}
+                    </div>
+
+                    {data.config.liveAnnouncement && (
+                      <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-100">
+                        <span className="font-bold uppercase tracking-wider text-amber-300">Active now:</span>{' '}
+                        <strong>{data.config.liveAnnouncement.title}</strong> — by @{data.config.liveAnnouncement.authorUsername}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <input
+                        type="text"
+                        required
+                        value={broadcastTitle}
+                        onChange={(e) => setBroadcastTitle(e.target.value)}
+                        placeholder="Popup title (e.g. Big Drop Live!)"
+                        className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]/90 px-3 text-xs text-white placeholder:text-white/40 sm:col-span-2"
+                      />
+                      <select
+                        value={broadcastSeverity}
+                        onChange={(e) => setBroadcastSeverity(e.target.value as 'info' | 'celebration' | 'urgent')}
+                        aria-label="Announcement style"
+                        className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]/90 px-3 text-xs text-white"
+                      >
+                        <option value="celebration">Celebration</option>
+                        <option value="info">Info Notice</option>
+                        <option value="urgent">Urgent Alert</option>
+                      </select>
+                    </div>
+                    <textarea
+                      rows={2}
+                      required
+                      value={broadcastMessage}
+                      onChange={(e) => setBroadcastMessage(e.target.value)}
+                      placeholder="Write the message users will see immediately..."
+                      className="w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]/90 p-3 text-xs text-white placeholder:text-white/40"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={broadcastBusy}
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#00CFFF] px-4 text-xs font-bold text-[#071426] transition hover:bg-[#75AFFF] disabled:opacity-50"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>{broadcastBusy ? 'Sending...' : 'Send Immediate Popup'}</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Upgraded KPI Stat Cards */}
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <div className="rounded-2xl border border-emerald-400/25 bg-gradient-to-br from-[#0e263f] to-[#0a1c30] p-4 shadow-sm transition hover:border-emerald-400/45">
                     <div className="flex items-center justify-between text-xs text-[var(--hp-muted)]">
                       <span>Users Online (5m)</span>
-                      <Activity className="h-4 w-4 text-emerald-400" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+                        <Activity className="h-4 w-4" />
+                      </span>
                     </div>
-                    <div className="mt-2 font-mono-nums text-2xl font-bold">{data.stats.onlineUsersCount}</div>
+                    <div className="mt-2 font-mono-nums text-2xl font-bold text-white">{data.stats.onlineUsersCount}</div>
+                    <div className="mt-0.5 text-[11px] text-emerald-400/90">Live heartbeat active</div>
                   </div>
-                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <div className="rounded-2xl border border-[#1677FF]/30 bg-gradient-to-br from-[#0e263f] to-[#0a1c30] p-4 shadow-sm transition hover:border-[#00CFFF]/50">
                     <div className="flex items-center justify-between text-xs text-[var(--hp-muted)]">
                       <span>Total Signed Up</span>
-                      <Users className="h-4 w-4 text-[var(--hp-brand)]" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1677FF]/20 text-[#75AFFF]">
+                        <Users className="h-4 w-4" />
+                      </span>
                     </div>
-                    <div className="mt-2 font-mono-nums text-2xl font-bold">{data.stats.totalUsersCount}</div>
+                    <div className="mt-2 font-mono-nums text-2xl font-bold text-white">{data.stats.totalUsersCount}</div>
+                    <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">Registered accounts</div>
                   </div>
-                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <div className="rounded-2xl border border-[#00CFFF]/25 bg-gradient-to-br from-[#0e263f] to-[#0a1c30] p-4 shadow-sm transition hover:border-[#00CFFF]/50">
                     <div className="flex items-center justify-between text-xs text-[var(--hp-muted)]">
                       <span>Videos Uploaded</span>
-                      <Video className="h-4 w-4 text-[var(--hp-brand)]" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00CFFF]/15 text-[#00CFFF]">
+                        <Video className="h-4 w-4" />
+                      </span>
                     </div>
-                    <div className="mt-2 font-mono-nums text-2xl font-bold">{data.stats.totalVideosUploadedCount}</div>
+                    <div className="mt-2 font-mono-nums text-2xl font-bold text-white">{data.stats.totalVideosUploadedCount}</div>
+                    <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">Active library clips</div>
                   </div>
-                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <div className="rounded-2xl border border-amber-400/25 bg-gradient-to-br from-[#0e263f] to-[#0a1c30] p-4 shadow-sm transition hover:border-amber-400/45">
                     <div className="flex items-center justify-between text-xs text-[var(--hp-muted)]">
                       <span>Storage Used</span>
-                      <HardDrive className="h-4 w-4 text-amber-400" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+                        <HardDrive className="h-4 w-4" />
+                      </span>
                     </div>
-                    <div className="mt-2 font-mono-nums text-2xl font-bold">
+                    <div className="mt-2 font-mono-nums text-2xl font-bold text-white">
                       {formatBytesLabel(data.stats.totalStorageUsedBytes)}
                     </div>
                     <div className="mt-0.5 font-mono-nums text-[11px] text-[var(--hp-muted)]">

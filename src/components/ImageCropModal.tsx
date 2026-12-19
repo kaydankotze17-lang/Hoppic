@@ -27,6 +27,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [preserveAnimation, setPreserveAnimation] = useState(true);
+  const [preserveFullBanner, setPreserveFullBanner] = useState(slot === 'banner');
   const [cropping, setCropping] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -61,6 +62,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     setZoom(1);
     setOffset({ x: 0, y: 0 });
     setPreserveAnimation(true);
+    setPreserveFullBanner(slot === 'banner');
     setLocalError(null);
     return () => {
       URL.revokeObjectURL(url);
@@ -83,7 +85,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     if (!file || !previewUrl || uploading || cropping) return;
     setLocalError(null);
 
-    if (isGif || (isGifOrWebp && preserveAnimation)) {
+    if (isGif || (isGifOrWebp && preserveAnimation) || (slot === 'banner' && preserveFullBanner)) {
       onConfirm(file);
       return;
     }
@@ -229,6 +231,12 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 }}
                 className="h-full w-full pointer-events-none transition-transform duration-75"
               />
+              {slot === 'banner' && (
+                <>
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-[var(--hp-surface)] via-[var(--hp-surface)]/45 to-transparent" />
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/55 to-[var(--hp-surface)]" />
+                </>
+              )}
             </div>
           </div>
 
@@ -238,6 +246,18 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             </span>
             <span>Output: {slot === 'avatar' ? '1:1 Square' : '3:1 Banner'}</span>
           </div>
+
+          {slot === 'banner' && (
+            <label className="flex items-center gap-2 rounded-xl border border-[var(--hp-cyan)]/40 bg-[var(--hp-brand-soft)] px-3 py-2 text-xs">
+              <input
+                type="checkbox"
+                checked={preserveFullBanner}
+                onChange={(e) => setPreserveFullBanner(e.target.checked)}
+              />
+              <Sparkles className="h-3.5 w-3.5 text-[var(--hp-cyan)]" />
+              <span>Keep full image uncropped (recommended — drag on your profile to center faces!)</span>
+            </label>
+          )}
 
           {isGifOrWebp && !isGif && (
             <label className="flex items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-xs">

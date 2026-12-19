@@ -306,6 +306,7 @@ import {
 import {
   clearLiveRoom,
   encodeSseEvent,
+  publishRealtimeToAll,
   publishRealtimeToUsers,
   pushLiveSignal,
   readLiveSignalsForRecipient,
@@ -4680,6 +4681,20 @@ register('POST', '/api/videos/:id/like', async (ctx) => {
         dedupeKey: `like_received:${video.id}:${ctx.currentUser!.id}`,
       });
     }
+    if (video.creatorId !== ctx.currentUser!.id) {
+      publishRealtimeToUsers([video.creatorId], {
+        type: 'like_received',
+        payload: {
+          videoId: video.id,
+          videoTitle: video.title,
+          fromUserId: ctx.currentUser!.id,
+          fromUsername: ctx.currentUser!.username,
+          fromDisplayName: ctx.currentUser!.displayName,
+          fromAvatarUrl: ctx.currentUser!.avatarUrl || '',
+          createdAt: new Date().toISOString(),
+        },
+      });
+    }
   }
   syncUserAchievements(ctx.db, video.creatorId);
   await ctx.adapter.saveDb(ctx.db);
@@ -5133,9 +5148,31 @@ register('POST', '/api/groups/:id/messages', async (ctx) => {
   const body = await ctx.bodyJson();
   const res = postCommunityRoomMessage(ctx.db, ctx.currentUser!, ctx.params.id, String(body['body'] || ''));
   if (!res.ok) return jsonResponse({ error: res.error }, res.status);
+  const msg = res.message as typeof res.message & {
+    channelId?: string;
+    replyToId?: string | null;
+    replyPreview?: { senderUsername: string; body: string } | null;
+    reactions?: Record<string, string[]>;
+    pinned?: boolean;
+  };
+  const channelIdRaw = typeof body['channelId'] === 'string' ? body['channelId'].trim().slice(0, 64) : '';
+  const replyToIdRaw = typeof body['replyToId'] === 'string' ? body['replyToId'].trim().slice(0, 80) : '';
+  if (channelIdRaw) msg.channelId = channelIdRaw;
+  if (replyToIdRaw) {
+    const parent = (ctx.db.roomMessages || []).find((m) => m.id === replyToIdRaw && m.groupId === ctx.params.id);
+    if (parent) {
+      msg.replyToId = parent.id;
+      msg.replyPreview = {
+        senderUsername: parent.senderUsername,
+        body: parent.body.slice(0, 120),
+      };
+    }
+  }
+  msg.reactions = {};
+  msg.pinned = false;
   awardDailyPetChatBonus(ctx.db, ctx.currentUser!, 'community chat');
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ message: res.message, user: toPrivateAccount(ctx.db, ctx.currentUser!) }, 201);
+  return jsonResponse({ message: msg, user: toPrivateAccount(ctx.db, ctx.currentUser!) }, 201);
 });
 
 register('PATCH', '/api/groups/:id/members/:userId/role', async (ctx) => {
@@ -10451,12 +10488,14 @@ register('GET', '/api/store/catalog', (ctx) => {
   const rarityRaw = (ctx.url.searchParams.get('rarity') || 'all').trim();
   const sortRaw = (ctx.url.searchParams.get('sort') || 'featured').trim();
   const ownedOnly = ctx.url.searchParams.get('owned') === '1';
+  const themeRaw = (ctx.url.searchParams.get('theme') || 'all').trim();
   const page = Number(ctx.url.searchParams.get('page') || 1);
   const pageSize = Number(ctx.url.searchParams.get('pageSize') || 24);
 
   const validCats = new Set(['all', 'avatar_decor', 'banner', 'effect', 'title', 'flair']);
   const validRarities = new Set(['all', 'common', 'rare', 'epic', 'legendary', 'mythic']);
   const validSorts = new Set(['featured', 'price_asc', 'price_desc', 'rarity']);
+  const validThemes = new Set(['all', 'classic', 'horror', 'christmas']);
 
   const ownedIds = Array.isArray(ctx.currentUser?.ownedStoreItemIds)
     ? ctx.currentUser!.ownedStoreItemIds!
@@ -10467,6 +10506,7 @@ register('GET', '/api/store/catalog', (ctx) => {
     q,
     category: (validCats.has(categoryRaw) ? categoryRaw : 'all') as StoreCategory | 'all',
     rarity: (validRarities.has(rarityRaw) ? rarityRaw : 'all') as StoreRarity | 'all',
+    theme: (validThemes.has(themeRaw) ? themeRaw : 'all') as 'all' | 'classic' | 'horror' | 'christmas',
     sort: (validSorts.has(sortRaw) ? sortRaw : 'featured') as
       | 'featured'
       | 'price_asc'
@@ -10707,6 +10747,276 @@ register('POST', '/api/store/grant-item', async (ctx) => {
     totalOwned: target.ownedStoreItemIds.length,
     user: toPrivateAccount(ctx.db, actor.id === target.id ? target : actor),
   });
+});
+
+// Profile Banner Position & Zoom (non-destructive drag-to-reposition)
+register('PATCH', '/api/profile/banner-position', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+  const x = clamp(Number(body['bannerPositionX'] ?? 50), 0, 100);
+  const y = clamp(Number(body['bannerPositionY'] ?? 50), 0, 100);
+  const z = clamp(Number(body['bannerZoom'] ?? 1), 1, 3);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+    return jsonResponse({ error: 'Invalid banner position values.' }, 400);
+  }
+  ctx.currentUser!.bannerPositionX = Math.round(x * 10) / 10;
+  ctx.currentUser!.bannerPositionY = Math.round(y * 10) / 10;
+  ctx.currentUser!.bannerZoom = Math.round(z * 100) / 100;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    user: toPrivateAccount(ctx.db, ctx.currentUser!),
+  });
+});
+
+// Public live platform state (Christmas update mode + urgent staff announcement popup)
+register('GET', '/api/platform/live-state', (ctx) => {
+  const cfg = ctx.db.config;
+  return jsonResponse({
+    christmasModeEnabled: Boolean(cfg.christmasModeEnabled),
+    christmasActivatedAt: cfg.christmasActivatedAt || null,
+    christmasActivatedBy: cfg.christmasActivatedBy || null,
+    liveAnnouncement: cfg.liveAnnouncement || null,
+    serverTime: new Date().toISOString(),
+  });
+});
+
+// Staff/Founder toggle for live Christmas update across the entire site
+register('PATCH', '/api/staff/christmas-mode', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  const allowed =
+    hasStaffConsoleAccess(actor.role, actor.teams || []) ||
+    isFounderPrivilegeUser(actor, founderEmail);
+  if (!allowed) {
+    return jsonResponse({ error: 'Staff or Founder privileges required to toggle seasonal updates.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const enabled = Boolean(body['enabled']);
+  ctx.db.config.christmasModeEnabled = enabled;
+  ctx.db.config.christmasActivatedAt = enabled ? new Date().toISOString() : null;
+  ctx.db.config.christmasActivatedBy = enabled ? actor.username : null;
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    enabled ? 'CHRISTMAS_UPDATE_ENABLED' : 'CHRISTMAS_UPDATE_DISABLED',
+    'platform_config',
+    'christmas_mode',
+    enabled
+      ? `@${actor.username} launched the HopPic Christmas Update site-wide.`
+      : `@${actor.username} removed the HopPic Christmas Update and restored default styling.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  publishRealtimeToAll({
+    type: 'platform_config',
+    payload: {
+      christmasModeEnabled: enabled,
+      christmasActivatedAt: ctx.db.config.christmasActivatedAt,
+      christmasActivatedBy: ctx.db.config.christmasActivatedBy,
+    },
+  });
+  return jsonResponse({
+    ok: true,
+    config: ctx.db.config,
+  });
+});
+
+// Immediate Staff Announcement Popup Broadcast
+register('POST', '/api/staff/announcement/broadcast', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  const allowed =
+    hasStaffConsoleAccess(actor.role, actor.teams || []) ||
+    isFounderPrivilegeUser(actor, founderEmail);
+  if (!allowed) {
+    return jsonResponse({ error: 'Staff privileges required to send live announcements.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim().slice(0, 120);
+  const message = String(body['message'] || '').trim().slice(0, 800);
+  const rawSeverity = String(body['severity'] || 'info');
+  const severity: 'info' | 'celebration' | 'urgent' =
+    rawSeverity === 'celebration' || rawSeverity === 'urgent' ? rawSeverity : 'info';
+  if (!title || !message) {
+    return jsonResponse({ error: 'Announcement title and message are required.' }, 400);
+  }
+  const announcement = {
+    id: `ann_${crypto.randomBytes(6).toString('hex')}`,
+    title,
+    message,
+    severity,
+    authorUsername: actor.username,
+    createdAt: new Date().toISOString(),
+  };
+  ctx.db.config.liveAnnouncement = announcement;
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'STAFF_ANNOUNCEMENT_BROADCAST',
+    'announcement',
+    announcement.id,
+    `Broadcasted live announcement: "${title}" (${severity}).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  publishRealtimeToAll({
+    type: 'staff_announcement',
+    payload: { announcement },
+  });
+  return jsonResponse({ ok: true, announcement, config: ctx.db.config }, 201);
+});
+
+register('DELETE', '/api/staff/announcement/broadcast', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  const allowed =
+    hasStaffConsoleAccess(actor.role, actor.teams || []) ||
+    isFounderPrivilegeUser(actor, founderEmail);
+  if (!allowed) {
+    return jsonResponse({ error: 'Staff privileges required.' }, 403);
+  }
+  ctx.db.config.liveAnnouncement = null;
+  await ctx.adapter.saveDb(ctx.db);
+  publishRealtimeToAll({
+    type: 'staff_announcement',
+    payload: { announcement: null },
+  });
+  return jsonResponse({ ok: true, config: ctx.db.config });
+});
+
+// While You Were Away Recap Counters
+register('GET', '/api/account/away-recap', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const myVideos = db.videos.filter((v) => v.creatorId === user.id);
+  const myVideoIds = new Set(myVideos.map((v) => v.id));
+  const totalLikes = db.videoLikes.filter((l) => myVideoIds.has(l.videoId) && l.userId !== user.id).length;
+  const totalViews = myVideos.reduce((acc, v) => acc + (Number(v.viewsCount) || 0), 0);
+  const followersCount = db.follows.filter((f) => f.followingId === user.id).length;
+  const myThreadIds = new Set(
+    (db.threads || [])
+      .filter((t) => Array.isArray(t.participantIds) && t.participantIds.includes(user.id))
+      .map((t) => t.id),
+  );
+  const unreadMessages = (db.messages || []).filter(
+    (m) => myThreadIds.has(m.threadId) && m.senderId !== user.id,
+  ).length;
+  const recentLikers = db.videoLikes
+    .filter((l) => myVideoIds.has(l.videoId) && l.userId !== user.id)
+    .slice(-3)
+    .map((l) => {
+      const u = db.users.find((x) => x.id === l.userId);
+      const v = myVideos.find((x) => x.id === l.videoId);
+      return u && v
+        ? { username: u.username, displayName: u.displayName, videoTitle: v.title }
+        : null;
+    })
+    .filter(Boolean);
+  return jsonResponse({
+    totalLikes,
+    totalViews,
+    followersCount,
+    unreadMessages,
+    hopCoins: Math.max(0, Math.floor(Number(user.hopCoins) || 0)),
+    recentLikers,
+    snapshotAt: new Date().toISOString(),
+  });
+});
+
+// Discord-like Community Channel Creation, Emoji Reactions & Pinned Messages
+register('POST', '/api/groups/:id/channels', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin', 'Moderator'].includes(mem.role)) {
+    return jsonResponse({ error: 'Only Owners, Admins, or Moderators can create channels.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const rawName = String(body['name'] || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  if (!rawName) return jsonResponse({ error: 'Channel name is required.' }, 400);
+  const category = String(body['category'] || 'Text Channels').trim().slice(0, 32) || 'Text Channels';
+  const rawKind = String(body['kind'] || 'text');
+  const kind: 'text' | 'announcement' | 'showcase' | 'voice' =
+    rawKind === 'announcement' || rawKind === 'showcase' || rawKind === 'voice' ? rawKind : 'text';
+  const description = String(body['description'] || '').trim().slice(0, 140);
+  if (!Array.isArray(group.channels)) {
+    group.channels = [
+      { id: 'announcements', name: 'announcements', category: 'Information', kind: 'announcement', description: 'Server news and updates' },
+      { id: 'general', name: 'general', category: 'Text Channels', kind: 'text', description: 'Hang out and chat with everyone' },
+      { id: 'showcase', name: 'edits-showcase', category: 'Creative', kind: 'showcase', description: 'Drop your best edits and clips' },
+      { id: 'lounge', name: 'voice-lounge', category: 'Voice Lounges', kind: 'voice', description: 'Live voice & watch party hangouts' },
+    ];
+  }
+  const id = `${rawName}_${crypto.randomBytes(2).toString('hex')}`;
+  const channel = { id, name: rawName, category, kind, description };
+  group.channels.push(channel);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, channel, channels: group.channels }, 201);
+});
+
+register('POST', '/api/groups/:id/messages/:msgId/react', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const mem = db.groupMemberships.find((m) => m.groupId === ctx.params.id && m.userId === actor.id);
+  if (!mem) return jsonResponse({ error: 'Join the community to react to messages.' }, 403);
+  const msg = (db.roomMessages || []).find((m) => m.id === ctx.params.msgId && m.groupId === ctx.params.id);
+  if (!msg) return jsonResponse({ error: 'Message not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const emoji = String(body['emoji'] || '').trim().slice(0, 8);
+  if (!emoji) return jsonResponse({ error: 'Emoji required.' }, 400);
+  if (!msg.reactions) msg.reactions = {};
+  const list = Array.isArray(msg.reactions[emoji]) ? [...msg.reactions[emoji]] : [];
+  const existingIdx = list.indexOf(actor.id);
+  if (existingIdx >= 0) {
+    list.splice(existingIdx, 1);
+  } else {
+    list.push(actor.id);
+  }
+  if (list.length === 0) {
+    delete msg.reactions[emoji];
+  } else {
+    msg.reactions[emoji] = list;
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, message: msg });
+});
+
+register('PATCH', '/api/groups/:id/messages/:msgId/pin', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const mem = db.groupMemberships.find((m) => m.groupId === ctx.params.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin', 'Moderator'].includes(mem.role)) {
+    return jsonResponse({ error: 'Only Owners, Admins, or Moderators can pin messages.' }, 403);
+  }
+  const msg = (db.roomMessages || []).find((m) => m.id === ctx.params.msgId && m.groupId === ctx.params.id);
+  if (!msg) return jsonResponse({ error: 'Message not found.' }, 404);
+  msg.pinned = !msg.pinned;
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, message: msg });
 });
 
 // ============================================================================

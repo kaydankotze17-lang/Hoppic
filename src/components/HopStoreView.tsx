@@ -27,10 +27,12 @@ import {
   getStoreItemById,
   STORE_CATEGORIES,
   STORE_RARITY_META,
+  STORE_THEMES,
   VIDEOS_PER_COIN_REWARD,
   type StoreCategory,
   type StoreItem,
   type StoreRarity,
+  type StoreThemeTag,
 } from '../shared/storeCatalog';
 import type { PrivateAccountDetails } from '../shared/types';
 import { AvatarDecorSvg, AvatarWithDecor } from './AvatarWithDecor';
@@ -67,6 +69,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
   const [tab, setTab] = useState<'shop' | 'locker'>('shop');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<StoreCategory | 'all'>('avatar_decor');
+  const [theme, setTheme] = useState<'all' | StoreThemeTag>('all');
   const [rarity, setRarity] = useState<StoreRarity | 'all'>('all');
   const [sort, setSort] = useState<'featured' | 'price_asc' | 'price_desc' | 'rarity'>('featured');
   const [page, setPage] = useState(1);
@@ -89,6 +92,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
       const params = new URLSearchParams({
         q: search.trim(),
         category,
+        theme,
         rarity,
         sort,
         page: String(page),
@@ -105,7 +109,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [search, category, rarity, sort, page, tab]);
+  }, [search, category, theme, rarity, sort, page, tab]);
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadCatalog(), 120);
@@ -539,6 +543,38 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
             ))}
           </div>
 
+          {/* Theme Filter Chips (All / Super Scary / Christmas / Classic) */}
+          <div className="flex flex-wrap gap-1.5">
+            {STORE_THEMES.map((t) => {
+              const active = theme === t.id;
+              const styleClass =
+                t.id === 'horror'
+                  ? active
+                    ? 'border-red-500 bg-red-600/25 text-red-100'
+                    : 'border-red-500/35 bg-red-950/30 text-red-200 hover:border-red-400'
+                  : t.id === 'christmas'
+                  ? active
+                    ? 'border-emerald-400 bg-emerald-600/25 text-emerald-100'
+                    : 'border-emerald-500/35 bg-emerald-950/30 text-emerald-200 hover:border-emerald-400'
+                  : active
+                  ? 'border-[var(--hp-cyan)] bg-[var(--hp-brand-soft)] text-[var(--hp-text)]'
+                  : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)] hover:text-white';
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTheme(t.id);
+                    setPage(1);
+                  }}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${styleClass}`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Rarity + Sort Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
@@ -616,7 +652,25 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                     }`}
                   >
                     {/* Rich Visual Preview Box */}
-                    <div className="relative flex h-32 items-center justify-center overflow-hidden bg-gradient-to-b from-[#071426] to-[#0D223E] p-3">
+                    <div
+                      className={`relative flex h-32 items-center justify-center overflow-hidden p-3 ${
+                        item.themeTag === 'horror'
+                          ? 'bg-gradient-to-b from-[#1a0505] via-[#2b0909] to-[#09090b]'
+                          : item.themeTag === 'christmas'
+                          ? 'bg-gradient-to-b from-[#06281c] via-[#1b0c12] to-[#0f172a]'
+                          : 'bg-gradient-to-b from-[#071426] to-[#0D223E]'
+                      }`}
+                    >
+                      {item.themeTag === 'horror' && (
+                        <span className="absolute right-2 top-2 z-10 rounded bg-red-600/90 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white">
+                          Scary
+                        </span>
+                      )}
+                      {item.themeTag === 'christmas' && (
+                        <span className="absolute right-2 top-2 z-10 rounded bg-emerald-600/90 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white">
+                          Festive
+                        </span>
+                      )}
                       <span
                         className={`absolute left-2 top-2 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase ${meta.bgClass} ${meta.borderClass}`}
                       >

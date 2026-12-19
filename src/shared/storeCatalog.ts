@@ -1,12 +1,15 @@
 /**
  * @file src/shared/storeCatalog.ts
- * @description Deterministic HopStore catalog (1,020 unique items across 5 categories),
- * HopCoins currency economy rules (100 unique videos -> 700 HopCoins), and query helpers.
+ * @description Deterministic HopStore catalog (1,120+ unique items across 36 distinct SVG
+ * archetypes, including Classic, Super Scary Horror, and Seasonal Christmas drops).
+ * Featured sorting strictly interleaves different archetypes so the store never feels repetitive.
  */
 
 export type StoreCategory = 'avatar_decor' | 'banner' | 'effect' | 'title' | 'flair';
 
 export type StoreRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
+
+export type StoreThemeTag = 'classic' | 'horror' | 'christmas';
 
 export type StoreDecorStyleKey =
   | 'halo'
@@ -24,7 +27,29 @@ export type StoreDecorStyleKey =
   | 'lotus'
   | 'rune'
   | 'phoenix'
-  | 'frost';
+  | 'frost'
+  | 'cyber_wings'
+  | 'samurai_crest'
+  | 'neko_ears'
+  | 'vinyl_disc'
+  // Super Scary Horror Archetypes
+  | 'skull_crown'
+  | 'blood_moon'
+  | 'reaper_scythe'
+  | 'spider_web'
+  | 'demon_eyes'
+  | 'ghost_wisp'
+  | 'stitch_mask'
+  | 'glitch_corrupt'
+  | 'abyss_tentacles'
+  | 'razor_halo'
+  | 'bone_cage'
+  | 'crypt_hands'
+  // Seasonal Christmas Archetypes
+  | 'santa_hat'
+  | 'candy_cane'
+  | 'elf_bells'
+  | 'winter_garland';
 
 export type StoreAnimationKey = 'spin' | 'float' | 'pulse' | 'shimmer';
 
@@ -33,6 +58,7 @@ export interface StoreItem {
   name: string;
   category: StoreCategory;
   rarity: StoreRarity;
+  themeTag: StoreThemeTag;
   price: number;
   description: string;
   styleKey: StoreDecorStyleKey;
@@ -53,6 +79,13 @@ export const STORE_CATEGORIES: Array<{ id: StoreCategory; label: string; shortLa
   { id: 'effect', label: 'Profile Effects', shortLabel: 'Effects' },
   { id: 'title', label: 'Nameplate Titles', shortLabel: 'Titles' },
   { id: 'flair', label: 'Comment Flairs', shortLabel: 'Flairs' },
+];
+
+export const STORE_THEMES: Array<{ id: 'all' | StoreThemeTag; label: string }> = [
+  { id: 'all', label: 'All Styles' },
+  { id: 'horror', label: 'Super Scary' },
+  { id: 'christmas', label: 'Christmas' },
+  { id: 'classic', label: 'Classic' },
 ];
 
 export const STORE_RARITY_META: Record<
@@ -123,116 +156,198 @@ const DECOR_PALETTES: DecorPalette[] = [
   { name: 'Aurora', primary: '#2DD4BF', secondary: '#818CF8', accent: '#CCFBF1' },
   { name: 'Blaze', primary: '#FF6B35', secondary: '#F7C59F', accent: '#FFE8D6' },
   { name: 'Nebula', primary: '#EC4899', secondary: '#8B5CF6', accent: '#FCE7F3' },
-  { name: 'Jade', primary: '#059669', secondary: '#6EE7B7', accent: '#ECFDF5' },
   { name: 'Cobalt', primary: '#2563EB', secondary: '#60A5FA', accent: '#DBEAFE' },
-  { name: 'Rosegold', primary: '#F4A261', secondary: '#E76F51', accent: '#FFE5D9' },
-  { name: 'Voltage', primary: '#EAB308', secondary: '#22D3EE', accent: '#FEF9C3' },
-  { name: 'Twilight', primary: '#6366F1', secondary: '#F472B6', accent: '#E0E7FF' },
-  { name: 'Pearl', primary: '#E2E8F0', secondary: '#93C5FD', accent: '#FFFFFF' },
-  { name: 'Venom', primary: '#84CC16', secondary: '#14B8A6', accent: '#ECFCCB' },
-  { name: 'Monarch', primary: '#F59E0B', secondary: '#EC4899', accent: '#FDE68A' },
-  { name: 'Prism', primary: '#38BDF8', secondary: '#E879F9', accent: '#FDE047' },
-  { name: 'Eclipse', primary: '#F97316', secondary: '#9333EA', accent: '#FFEDD5' },
-  { name: 'Frostbite', primary: '#BAE6FD', secondary: '#0EA5E9', accent: '#FFFFFF' },
 ];
 
-const STYLE_KEYS: Array<{
+const HORROR_PALETTES: DecorPalette[] = [
+  { name: 'Bloodcurdle', primary: '#DC2626', secondary: '#450A0A', accent: '#FCA5A5' },
+  { name: 'Necro', primary: '#84CC16', secondary: '#1A2E05', accent: '#D9F99D' },
+  { name: 'Banshee', primary: '#E2E8F0', secondary: '#1E293B', accent: '#94A3B8' },
+  { name: 'Abyssal', primary: '#7E22CE', secondary: '#09090B', accent: '#D8B4FE' },
+  { name: 'Poltergeist', primary: '#22D3EE', secondary: '#0F172A', accent: '#A5F3FC' },
+  { name: 'Cursed Ash', primary: '#F97316', secondary: '#1C1917', accent: '#FED7AA' },
+  { name: 'Rotfang', primary: '#BE123C', secondary: '#111827', accent: '#FB7185' },
+  { name: 'Nightmare', primary: '#991B1B', secondary: '#020617', accent: '#FFFFFF' },
+];
+
+const CHRISTMAS_PALETTES: DecorPalette[] = [
+  { name: 'Santa Velvet', primary: '#EF4444', secondary: '#15803D', accent: '#FDE047' },
+  { name: 'Peppermint', primary: '#F43F5E', secondary: '#FFFFFF', accent: '#FECDD3' },
+  { name: 'North Star', primary: '#FACC15', secondary: '#1E3A8A', accent: '#FEF9C3' },
+  { name: 'Evergreen', primary: '#10B981', secondary: '#B91C1C', accent: '#FDE68A' },
+  { name: 'Snowglobe', primary: '#BAE6FD', secondary: '#0EA5E9', accent: '#FFFFFF' },
+  { name: 'Gingerbread', primary: '#D97706', secondary: '#78350F', accent: '#FDE68A' },
+];
+
+interface StyleDef {
   key: StoreDecorStyleKey;
   label: string;
   noun: string;
   animation: StoreAnimationKey;
-}> = [
-  { key: 'halo', label: 'Halo', noun: 'Radiant Halo', animation: 'float' },
-  { key: 'crown', label: 'Crown', noun: 'Sovereign Crown', animation: 'pulse' },
-  { key: 'sakura', label: 'Sakura', noun: 'Petal Drift', animation: 'spin' },
-  { key: 'lightning', label: 'Volt', noun: 'Arc Ring', animation: 'pulse' },
-  { key: 'galaxy', label: 'Orbit', noun: 'Galaxy Ring', animation: 'spin' },
-  { key: 'horns', label: 'Drake', noun: 'Spirit Horns', animation: 'float' },
-  { key: 'flames', label: 'Ember', noun: 'Flame Aura', animation: 'pulse' },
-  { key: 'visor', label: 'Cyber', noun: 'Holo Visor', animation: 'shimmer' },
-  { key: 'crystal', label: 'Shard', noun: 'Crystal Tiara', animation: 'shimmer' },
-  { key: 'koi', label: 'Koi', noun: 'Twin Swirl', animation: 'spin' },
-  { key: 'comet', label: 'Comet', noun: 'Star Trail', animation: 'spin' },
-  { key: 'headset', label: 'Pulse', noun: 'Neon Headset', animation: 'pulse' },
-  { key: 'lotus', label: 'Lotus', noun: 'Bloom Frame', animation: 'float' },
-  { key: 'rune', label: 'Sigil', noun: 'Arcane Runes', animation: 'spin' },
-  { key: 'phoenix', label: 'Aegis', noun: 'Phoenix Crest', animation: 'float' },
-  { key: 'frost', label: 'Rime', noun: 'Frost Wreath', animation: 'spin' },
+  themeTag: StoreThemeTag;
+  desc: string;
+}
+
+const STYLE_KEYS: StyleDef[] = [
+  // Classic (20 distinct designs)
+  { key: 'halo', label: 'Halo', noun: 'Radiant Halo', animation: 'float', themeTag: 'classic', desc: 'Floating winged halo radiating soft beams above your avatar.' },
+  { key: 'crown', label: 'Crown', noun: 'Sovereign Crown', animation: 'pulse', themeTag: 'classic', desc: 'Bejeweled royal crest gleaming above your profile photo.' },
+  { key: 'cyber_wings', label: 'Wings', noun: 'Mecha Cyber Wings', animation: 'float', themeTag: 'classic', desc: 'Mechanical plasma wings fanning outward with electric trim.' },
+  { key: 'samurai_crest', label: 'Shogun', noun: 'Samurai Crest', animation: 'shimmer', themeTag: 'classic', desc: 'Crescent kabuto crest with twin forged blades flanking the frame.' },
+  { key: 'neko_ears', label: 'Neko', noun: 'Neon Neko Ears', animation: 'float', themeTag: 'classic', desc: 'Glowing cyber cat ears perched above a pulsing whisker ring.' },
+  { key: 'vinyl_disc', label: 'Vinyl', noun: 'Midnight Vinyl Spin', animation: 'spin', themeTag: 'classic', desc: 'Rotating vinyl grooves with tonearm needle & beat equalizer.' },
+  { key: 'sakura', label: 'Sakura', noun: 'Petal Drift', animation: 'spin', themeTag: 'classic', desc: 'Drifting cherry blossom petals sweeping in a gentle spiral.' },
+  { key: 'lightning', label: 'Volt', noun: 'Arc Lightning Ring', animation: 'pulse', themeTag: 'classic', desc: 'High-voltage bolts snapping around an energized frame.' },
+  { key: 'galaxy', label: 'Orbit', noun: 'Galaxy Saturn Ring', animation: 'spin', themeTag: 'classic', desc: 'Tilted ringed nebula orbiting twin glowing moons.' },
+  { key: 'horns', label: 'Drake', noun: 'Spirit Horns', animation: 'float', themeTag: 'classic', desc: 'Curved celestial horns rising with crackling ember wisps.' },
+  { key: 'flames', label: 'Ember', noun: 'Inferno Flame Aura', animation: 'pulse', themeTag: 'classic', desc: 'Layered roaring flames flickering wildly around the edges.' },
+  { key: 'visor', label: 'Cyber', noun: 'Holo Scanner Visor', animation: 'shimmer', themeTag: 'classic', desc: 'Tactical sci-fi HUD reticle with corner target brackets.' },
+  { key: 'crystal', label: 'Shard', noun: 'Crystal Tiara', animation: 'shimmer', themeTag: 'classic', desc: 'Faceted prism spikes refracting sharp starlight highlights.' },
+  { key: 'koi', label: 'Koi', noun: 'Twin Spirit Swirl', animation: 'spin', themeTag: 'classic', desc: 'Yin-yang current ring swirling with luminous water ribbons.' },
+  { key: 'comet', label: 'Comet', noun: 'Meteor Star Trail', animation: 'spin', themeTag: 'classic', desc: 'Blazing twin comets carving glowing arcs across the ring.' },
+  { key: 'headset', label: 'Pulse', noun: 'Bass Neon Headset', animation: 'pulse', themeTag: 'classic', desc: 'Studio gaming earcups with animated audio waveform bars.' },
+  { key: 'lotus', label: 'Lotus', noun: 'Sacred Lotus Bloom', animation: 'float', themeTag: 'classic', desc: 'Eight blooming petals pulsing gently like liquid glass.' },
+  { key: 'rune', label: 'Sigil', noun: 'Arcane Runes', animation: 'spin', themeTag: 'classic', desc: 'Rotating celestial hexagram etched with ancient glyphs.' },
+  { key: 'phoenix', label: 'Aegis', noun: 'Phoenix Crest', animation: 'float', themeTag: 'classic', desc: 'Fiery outstretched pinions rising beneath an ember diamond.' },
+  { key: 'frost', label: 'Rime', noun: 'Glacier Frost Wreath', animation: 'spin', themeTag: 'classic', desc: 'Razor-sharp snowflake crystals orbiting a frozen mirror ring.' },
+
+  // Super Scary Horror (12 terrifying distinct designs!)
+  { key: 'skull_crown', label: 'Skull', noun: 'Dread Skull Crown', animation: 'pulse', themeTag: 'horror', desc: 'Cracked grinning skulls chained atop jagged bone spikes.' },
+  { key: 'blood_moon', label: 'Eclipse', noun: 'Bleeding Blood Moon', animation: 'pulse', themeTag: 'horror', desc: 'Total crimson eclipse dripping thick shadows across your frame.' },
+  { key: 'reaper_scythe', label: 'Reaper', noun: 'Grim Reaper Scythe', animation: 'float', themeTag: 'horror', desc: 'Twin curved soul-scythes slicing behind drifting spectral smoke.' },
+  { key: 'spider_web', label: 'Widow', noun: 'Widowmaker Web', animation: 'spin', themeTag: 'horror', desc: 'Torn cobweb stretching over your avatar as a glowing spider drops.' },
+  { key: 'demon_eyes', label: 'Eyes', noun: 'Watching Demon Eyes', animation: 'pulse', themeTag: 'horror', desc: 'Six sinister glowing eyes blinking out from pure shadow.' },
+  { key: 'ghost_wisp', label: 'Wraith', noun: 'Screaming Wraiths', animation: 'float', themeTag: 'horror', desc: 'Hollow-eyed phantoms howling and orbiting your portrait.' },
+  { key: 'stitch_mask', label: 'Stitch', noun: 'Cursed Stitch Mask', animation: 'shimmer', themeTag: 'horror', desc: 'Crossed-out glowing X-eyes and jagged stitched horror grin.' },
+  { key: 'glitch_corrupt', label: 'Glitch', noun: 'Corrupted VHS Terror', animation: 'shimmer', themeTag: 'horror', desc: 'Broken RGB scanlines ripping violently across the avatar border.' },
+  { key: 'abyss_tentacles', label: 'Abyss', noun: 'Eldritch Tentacles', animation: 'float', themeTag: 'horror', desc: 'Writhing ink-black tentacles clawing out of an unknown rift.' },
+  { key: 'razor_halo', label: 'Razor', noun: 'Barbed Razor Halo', animation: 'spin', themeTag: 'horror', desc: 'Spinning rusty sawblade ring wrapped in barbed wire & spikes.' },
+  { key: 'bone_cage', label: 'Ribs', noun: 'Shattered Bone Cage', animation: 'pulse', themeTag: 'horror', desc: 'Twisted skeletal ribcage clamping tight around your profile.' },
+  { key: 'crypt_hands', label: 'Crypt', noun: 'Clawing Crypt Hands', animation: 'float', themeTag: 'horror', desc: 'Pale undead fingers grabbing eagerly from the dark below.' },
+
+  // Seasonal Christmas (4 festive distinct designs!)
+  { key: 'santa_hat', label: 'Santa', noun: 'Plush Santa Hat', animation: 'float', themeTag: 'christmas', desc: 'Velvet Santa cap draped across your avatar with fluffy trim & pom-pom.' },
+  { key: 'candy_cane', label: 'Candy', noun: 'Peppermint Swirl Ring', animation: 'spin', themeTag: 'christmas', desc: 'Classic red-and-white striped candy cane wreath dusted with frost.' },
+  { key: 'elf_bells', label: 'Bells', noun: 'Golden Jingle Bells', animation: 'float', themeTag: 'christmas', desc: 'Ringing holiday brass bells tied with holly leaves & satin ribbon.' },
+  { key: 'winter_garland', label: 'Garland', noun: 'Twinkling Fairy Garland', animation: 'pulse', themeTag: 'christmas', desc: 'Lush pine branches strung with glowing red, gold & green bulbs.' },
 ];
 
-const TITLE_WORDS = [
+const HORROR_TITLE_WORDS = [
+  'Sleep Paralysis', 'Blood Moon Fiend', 'Nightmare Fuel', 'Soul Collector',
+  'Crypt Stalker', 'Void Whisperer', 'Cursed Tape 09', 'Midnight Haunter',
+  'Bone Sovereign', 'Abyssal Entity', 'Redacted File', 'Static Phantom',
+];
+
+const CHRISTMAS_TITLE_WORDS = [
+  'Santa’s MVP', 'North Pole VIP', 'Holiday Legend', 'Snowflake Monarch',
+  'Candy Cane Kid', 'Frostbite Elf', 'Jingle Master', 'Winter Solstice',
+];
+
+const CLASSIC_TITLE_WORDS = [
   'Night Owl', 'Edit Architect', 'Wave Rider', 'Pixel Sovereign', 'Frame Chaser', 'Sonic Phantom',
   'Neon Dreamer', 'Starlight OG', 'Cloud Runner', 'Vibe Curator', 'Reel Legend', 'Echo Maker',
   'Solar Drift', 'Glitch Artist', 'Tempo Keeper', 'Horizon Chaser', 'Velvet Pulse', 'Zero Gravity',
   'Mythic Editor', 'Apex Viewer', 'Cosmic Wanderer', 'Silent Spark', 'Turbo Creator', 'Day One',
-  'Dreamweaver', 'Beat Sculptor', 'Skyline Soul', 'Hyper Focus',
 ];
 
 const FLAIR_WORDS = [
-  'Spark', 'Bloom', 'Bolt', 'Crown', 'Orbit', 'Wave',
-  'Frost', 'Flare', 'Rune', 'Prism', 'Pulse', 'Echo',
-  'Drift', 'Crest', 'Glint', 'Shiver', 'Aura', 'Nova',
-  'Ember', 'Lotus', 'Mist', 'Halo', 'Arc', 'Comet',
+  'Spark', 'Bloom', 'Bolt', 'Crown', 'Orbit', 'Wave', 'Frost', 'Flare', 'Rune', 'Prism',
+  'Pulse', 'Echo', 'Skull', 'Fang', 'Hex', 'Ghost', 'Ash', 'Blight', 'Holly', 'Jingle',
+  'Snow', 'Pine', 'Tinsel', 'Star',
 ];
 
 function computeRarityFromIndex(idx: number, total: number): StoreRarity {
   const ratio = idx / Math.max(1, total - 1);
-  if (ratio < 0.34) return 'common';
-  if (ratio < 0.62) return 'rare';
-  if (ratio < 0.82) return 'epic';
-  if (ratio < 0.94) return 'legendary';
+  if (ratio < 0.30) return 'common';
+  if (ratio < 0.56) return 'rare';
+  if (ratio < 0.78) return 'epic';
+  if (ratio < 0.92) return 'legendary';
   return 'mythic';
 }
 
 function deterministicPrice(rarity: StoreRarity, seed: number): number {
   const meta = STORE_RARITY_META[rarity];
   const span = meta.maxPrice - meta.minPrice;
-  const raw = meta.minPrice + ((seed * 9301 + 49297) % 233280) / 233280 * span;
+  const raw = meta.minPrice + (((seed * 9301 + 49297) % 233280) / 233280) * span;
   return Math.round(raw / 50) * 50;
 }
 
 function buildCatalog(): StoreItem[] {
   const items: StoreItem[] = [];
 
-  // 1. 400 Avatar Decorations (16 rich SVG styles × 25 palettes)
-  const decorTotal = 400;
-  for (let i = 0; i < decorTotal; i += 1) {
-    const style = STYLE_KEYS[i % STYLE_KEYS.length];
-    const palette = DECOR_PALETTES[Math.floor(i / STYLE_KEYS.length) % DECOR_PALETTES.length];
-    const rarity = computeRarityFromIndex((i * 7 + Math.floor(i / 16) * 13) % decorTotal, decorTotal);
-    const price = deterministicPrice(rarity, i + 11);
-    const id = `st_dec_${String(i + 1).padStart(4, '0')}`;
-    items.push({
-      id,
-      name: `${palette.name} ${style.noun}`,
-      category: 'avatar_decor',
-      rarity,
-      price,
-      description: `Animated ${style.noun.toLowerCase()} in ${palette.name.toLowerCase()} hues that frames your HopPic avatar everywhere.`,
-      styleKey: style.key,
-      primaryHex: palette.primary,
-      secondaryHex: palette.secondary,
-      accentHex: palette.accent,
-      animation: style.animation,
-    });
+  // 1. Avatar Decorations: 36 distinct archetypes with themed palettes (432 total)
+  let decIdx = 0;
+  for (const style of STYLE_KEYS) {
+    const palettes =
+      style.themeTag === 'horror'
+        ? HORROR_PALETTES
+        : style.themeTag === 'christmas'
+        ? CHRISTMAS_PALETTES
+        : DECOR_PALETTES;
+    const countPerStyle = style.themeTag === 'classic' ? 12 : style.themeTag === 'horror' ? 10 : 12;
+    for (let p = 0; p < countPerStyle; p += 1) {
+      const palette = palettes[p % palettes.length];
+      const suffix = p >= palettes.length ? ` Mk.${Math.floor(p / palettes.length) + 1}` : '';
+      const rarity =
+        style.themeTag === 'horror' && p % 3 === 0
+          ? 'mythic'
+          : style.themeTag === 'christmas' && p % 2 === 0
+          ? 'legendary'
+          : computeRarityFromIndex((decIdx * 7 + p * 17) % 420, 420);
+      const price = deterministicPrice(rarity, decIdx * 13 + 29);
+      decIdx += 1;
+      items.push({
+        id: `st_dec_${String(decIdx).padStart(4, '0')}`,
+        name: `${palette.name} ${style.noun}${suffix}`,
+        category: 'avatar_decor',
+        rarity,
+        themeTag: style.themeTag,
+        price,
+        description: style.desc,
+        styleKey: style.key,
+        primaryHex: palette.primary,
+        secondaryHex: palette.secondary,
+        accentHex: palette.accent,
+        animation: style.animation,
+      });
+    }
   }
 
-  // 2. 200 Profile Banners
-  const bannerTotal = 200;
-  const bannerStyles = ['Horizon', 'Gradient', 'Mesh', 'Aura', 'Prism', 'Cascade', 'Vortex', 'Ridge'];
-  for (let i = 0; i < bannerTotal; i += 1) {
-    const palette = DECOR_PALETTES[i % DECOR_PALETTES.length];
-    const style = STYLE_KEYS[i % STYLE_KEYS.length];
-    const motif = bannerStyles[Math.floor(i / DECOR_PALETTES.length) % bannerStyles.length];
-    const rarity = computeRarityFromIndex((i * 11) % bannerTotal, bannerTotal);
+  // 2. 220 Profile Banners (Classic + Horror + Christmas)
+  const bannerStyles = ['Horizon', 'Eclipse', 'Mesh', 'Aura', 'Prism', 'Cataclysm', 'Blizzard', 'Vortex'];
+  for (let i = 0; i < 220; i += 1) {
+    const themeTag: StoreThemeTag =
+      i % 5 === 0 ? 'horror' : i % 9 === 0 ? 'christmas' : 'classic';
+    const palettes =
+      themeTag === 'horror'
+        ? HORROR_PALETTES
+        : themeTag === 'christmas'
+        ? CHRISTMAS_PALETTES
+        : DECOR_PALETTES;
+    const palette = palettes[i % palettes.length];
+    const themeStyles = STYLE_KEYS.filter((s) => s.themeTag === themeTag);
+    const style = themeStyles[i % themeStyles.length];
+    const motif =
+      themeTag === 'horror'
+        ? ['Crypt', 'Blood Mist', 'Nightmare', 'Haunted', 'Abyss'][i % 5]
+        : themeTag === 'christmas'
+        ? ['Snowfall', 'Fireside', 'North Star', 'Evergreen'][i % 4]
+        : bannerStyles[i % bannerStyles.length];
+    const rarity = computeRarityFromIndex((i * 11) % 220, 220);
     const price = deterministicPrice(rarity, i + 503);
     items.push({
       id: `st_ban_${String(i + 1).padStart(4, '0')}`,
       name: `${palette.name} ${motif} Banner`,
       category: 'banner',
       rarity,
+      themeTag,
       price,
-      description: `Custom animated ${motif.toLowerCase()} backdrop for your profile header.`,
+      description:
+        themeTag === 'horror'
+          ? `Spine-chilling ${motif.toLowerCase()} banner that transforms your profile header.`
+          : themeTag === 'christmas'
+          ? `Cozy holiday ${motif.toLowerCase()} banner for the winter season.`
+          : `Custom ${motif.toLowerCase()} backdrop for your HopPic profile header.`,
       styleKey: style.key,
       primaryHex: palette.primary,
       secondaryHex: palette.secondary,
@@ -241,22 +356,35 @@ function buildCatalog(): StoreItem[] {
     });
   }
 
-  // 3. 160 Profile Effects
-  const effectTotal = 160;
-  const effectNames = ['Shimmer', 'Starfall', 'Ripple', 'Vignette', 'Glow', 'Pulse', 'Mirage', 'Aurora'];
-  for (let i = 0; i < effectTotal; i += 1) {
-    const palette = DECOR_PALETTES[i % DECOR_PALETTES.length];
-    const style = STYLE_KEYS[(i + 3) % STYLE_KEYS.length];
-    const fx = effectNames[Math.floor(i / DECOR_PALETTES.length) % effectNames.length];
-    const rarity = computeRarityFromIndex((i * 9) % effectTotal, effectTotal);
+  // 3. 180 Profile Effects (Classic + Horror + Christmas)
+  for (let i = 0; i < 180; i += 1) {
+    const themeTag: StoreThemeTag =
+      i % 4 === 0 ? 'horror' : i % 7 === 0 ? 'christmas' : 'classic';
+    const palettes =
+      themeTag === 'horror'
+        ? HORROR_PALETTES
+        : themeTag === 'christmas'
+        ? CHRISTMAS_PALETTES
+        : DECOR_PALETTES;
+    const palette = palettes[i % palettes.length];
+    const themeStyles = STYLE_KEYS.filter((s) => s.themeTag === themeTag);
+    const style = themeStyles[(i + 2) % themeStyles.length];
+    const fx =
+      themeTag === 'horror'
+        ? ['Blood Fog', 'Static Glitch', 'Shadow Creep', 'Haunted Pulse'][i % 4]
+        : themeTag === 'christmas'
+        ? ['Falling Snow', 'Fairy Glow', 'Frost Sparkle'][i % 3]
+        : ['Shimmer', 'Starfall', 'Ripple', 'Vignette', 'Aurora', 'Mirage'][i % 6];
+    const rarity = computeRarityFromIndex((i * 9) % 180, 180);
     const price = deterministicPrice(rarity, i + 809);
     items.push({
       id: `st_fx_${String(i + 1).padStart(4, '0')}`,
-      name: `${palette.name} ${fx} Effect`,
+      name: `${palette.name} ${fx}`,
       category: 'effect',
       rarity,
+      themeTag,
       price,
-      description: `Ambient ${fx.toLowerCase()} overlay around your profile card and avatar badge.`,
+      description: `Ambient ${fx.toLowerCase()} effect overlaid across your profile header.`,
       styleKey: style.key,
       primaryHex: palette.primary,
       secondaryHex: palette.secondary,
@@ -265,21 +393,36 @@ function buildCatalog(): StoreItem[] {
     });
   }
 
-  // 4. 140 Nameplate Titles
-  const titleTotal = 140;
-  for (let i = 0; i < titleTotal; i += 1) {
-    const base = TITLE_WORDS[i % TITLE_WORDS.length];
-    const palette = DECOR_PALETTES[(i * 3) % DECOR_PALETTES.length];
-    const style = STYLE_KEYS[i % STYLE_KEYS.length];
-    const tierSuffix = Math.floor(i / TITLE_WORDS.length);
+  // 4. 160 Nameplate Titles (Classic + Horror + Christmas)
+  for (let i = 0; i < 160; i += 1) {
+    const themeTag: StoreThemeTag =
+      i % 4 === 0 ? 'horror' : i % 8 === 0 ? 'christmas' : 'classic';
+    const words =
+      themeTag === 'horror'
+        ? HORROR_TITLE_WORDS
+        : themeTag === 'christmas'
+        ? CHRISTMAS_TITLE_WORDS
+        : CLASSIC_TITLE_WORDS;
+    const palettes =
+      themeTag === 'horror'
+        ? HORROR_PALETTES
+        : themeTag === 'christmas'
+        ? CHRISTMAS_PALETTES
+        : DECOR_PALETTES;
+    const base = words[i % words.length];
+    const palette = palettes[(i * 3) % palettes.length];
+    const themeStyles = STYLE_KEYS.filter((s) => s.themeTag === themeTag);
+    const style = themeStyles[i % themeStyles.length];
+    const tierSuffix = Math.floor(i / words.length);
     const label = tierSuffix === 0 ? base : `${palette.name} ${base}`;
-    const rarity = computeRarityFromIndex((i * 5) % titleTotal, titleTotal);
+    const rarity = computeRarityFromIndex((i * 5) % 160, 160);
     const price = deterministicPrice(rarity, i + 1201);
     items.push({
       id: `st_ttl_${String(i + 1).padStart(4, '0')}`,
       name: label,
       category: 'title',
       rarity,
+      themeTag,
       price,
       description: `Display the "${label}" nameplate title beneath your HopPic handle.`,
       styleKey: style.key,
@@ -292,20 +435,33 @@ function buildCatalog(): StoreItem[] {
   }
 
   // 5. 120 Comment Flairs
-  const flairTotal = 120;
-  for (let i = 0; i < flairTotal; i += 1) {
+  for (let i = 0; i < 120; i += 1) {
     const word = FLAIR_WORDS[i % FLAIR_WORDS.length];
-    const palette = DECOR_PALETTES[(i * 2) % DECOR_PALETTES.length];
-    const style = STYLE_KEYS[(i + 5) % STYLE_KEYS.length];
+    const themeTag: StoreThemeTag =
+      ['Skull', 'Fang', 'Hex', 'Ghost', 'Ash', 'Blight'].includes(word)
+        ? 'horror'
+        : ['Holly', 'Jingle', 'Snow', 'Pine', 'Tinsel'].includes(word)
+        ? 'christmas'
+        : 'classic';
+    const palettes =
+      themeTag === 'horror'
+        ? HORROR_PALETTES
+        : themeTag === 'christmas'
+        ? CHRISTMAS_PALETTES
+        : DECOR_PALETTES;
+    const palette = palettes[(i * 2) % palettes.length];
+    const themeStyles = STYLE_KEYS.filter((s) => s.themeTag === themeTag);
+    const style = themeStyles[(i + 1) % themeStyles.length];
     const tier = Math.floor(i / FLAIR_WORDS.length);
     const name = tier === 0 ? `${word} Tag` : `${palette.name} ${word}`;
-    const rarity = computeRarityFromIndex((i * 7) % flairTotal, flairTotal);
+    const rarity = computeRarityFromIndex((i * 7) % 120, 120);
     const price = deterministicPrice(rarity, i + 1607);
     items.push({
       id: `st_flr_${String(i + 1).padStart(4, '0')}`,
       name,
       category: 'flair',
       rarity,
+      themeTag,
       price,
       description: `Signature "${word}" flair beside your comments and community posts.`,
       styleKey: style.key,
@@ -340,6 +496,7 @@ export interface StoreCatalogQuery {
   q?: string;
   category?: StoreCategory | 'all';
   rarity?: StoreRarity | 'all';
+  theme?: StoreThemeTag | 'all';
   sort?: 'featured' | 'price_asc' | 'price_desc' | 'rarity';
   page?: number;
   pageSize?: number;
@@ -354,6 +511,49 @@ const RARITY_ORDER: Record<StoreRarity, number> = {
   common: 1,
 };
 
+/**
+ * Round-robin interleaves items by unique styleKey so users NEVER see rows of identical
+ * recolored variants on the same shop page.
+ */
+function diversifyByArchetype(items: StoreItem[]): StoreItem[] {
+  const buckets = new Map<string, StoreItem[]>();
+  for (const item of items) {
+    const key = `${item.category}:${item.styleKey}`;
+    const list = buckets.get(key) || [];
+    list.push(item);
+    buckets.set(key, list);
+  }
+  // Order buckets to surface avatar_decor & horror/christmas standouts early
+  const bucketKeys = Array.from(buckets.keys()).sort((a, b) => {
+    const itemA = buckets.get(a)![0];
+    const itemB = buckets.get(b)![0];
+    const catA = itemA.category === 'avatar_decor' ? 2 : 0;
+    const catB = itemB.category === 'avatar_decor' ? 2 : 0;
+    if (catA !== catB) return catB - catA;
+    const themeRank = (t: StoreThemeTag) => (t === 'horror' ? 2 : t === 'christmas' ? 1 : 0);
+    const ta = themeRank(itemA.themeTag);
+    const tb = themeRank(itemB.themeTag);
+    if (ta !== tb) return tb - ta;
+    return RARITY_ORDER[itemB.rarity] - RARITY_ORDER[itemA.rarity];
+  });
+
+  const out: StoreItem[] = [];
+  let round = 0;
+  while (out.length < items.length) {
+    let pushedAny = false;
+    for (const k of bucketKeys) {
+      const list = buckets.get(k)!;
+      if (round < list.length) {
+        out.push(list[round]);
+        pushedAny = true;
+      }
+    }
+    if (!pushedAny) break;
+    round += 1;
+  }
+  return out;
+}
+
 export function queryStoreCatalog(query: StoreCatalogQuery = {}): {
   items: StoreItem[];
   total: number;
@@ -364,6 +564,7 @@ export function queryStoreCatalog(query: StoreCatalogQuery = {}): {
   const q = (query.q || '').trim().toLowerCase();
   const category = query.category && query.category !== 'all' ? query.category : null;
   const rarity = query.rarity && query.rarity !== 'all' ? query.rarity : null;
+  const theme = query.theme && query.theme !== 'all' ? query.theme : null;
   const sort = query.sort || 'featured';
   const pageSize = Math.min(60, Math.max(6, Number(query.pageSize) || 24));
 
@@ -371,8 +572,9 @@ export function queryStoreCatalog(query: StoreCatalogQuery = {}): {
     if (query.onlyIds && !query.onlyIds.has(item.id)) return false;
     if (category && item.category !== category) return false;
     if (rarity && item.rarity !== rarity) return false;
+    if (theme && item.themeTag !== theme) return false;
     if (q) {
-      const hay = `${item.name} ${item.category} ${item.rarity} ${item.styleKey} ${item.description}`.toLowerCase();
+      const hay = `${item.name} ${item.category} ${item.rarity} ${item.themeTag} ${item.styleKey} ${item.description}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -383,17 +585,15 @@ export function queryStoreCatalog(query: StoreCatalogQuery = {}): {
   } else if (sort === 'price_desc') {
     filtered = [...filtered].sort((a, b) => b.price - a.price || a.id.localeCompare(b.id));
   } else if (sort === 'rarity') {
-    filtered = [...filtered].sort(
+    const ranked = [...filtered].sort(
       (a, b) => RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity] || b.price - a.price,
     );
+    filtered = diversifyByArchetype(ranked);
   } else {
-    // Featured puts visually stunning rare/epic/legendary/mythic avatar decors up front
-    filtered = [...filtered].sort((a, b) => {
-      const catBoostA = a.category === 'avatar_decor' ? 1 : 0;
-      const catBoostB = b.category === 'avatar_decor' ? 1 : 0;
-      if (catBoostA !== catBoostB) return catBoostB - catBoostA;
-      return RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity] || a.id.localeCompare(b.id);
-    });
+    const ranked = [...filtered].sort(
+      (a, b) => RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity] || a.id.localeCompare(b.id),
+    );
+    filtered = diversifyByArchetype(ranked);
   }
 
   const total = filtered.length;

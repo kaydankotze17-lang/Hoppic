@@ -7,19 +7,30 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -27,15 +38,36 @@ import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private lateinit var rootContainer: FrameLayout
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var webView: WebView
+    private lateinit var offlineView: LinearLayout
+    private var fullscreenView: View? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
     private var lastManifestCheckMs: Long = 0L
 
+    private val bgDark = Color.parseColor("#071426")
+    private val accentCyan = Color.parseColor("#00CFFF")
+    private val surfaceBlue = Color.parseColor("#0D223E")
+
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            val data = result.data
+            val multiUris = mutableListOf<Uri>()
+            val clipData = data?.clipData
+            if (result.resultCode == RESULT_OK && clipData != null) {
+                for (i in 0 until clipData.itemCount) {
+                    clipData.getItemAt(i)?.uri?.let { multiUris.add(it) }
+                }
+            }
+            val uris = if (multiUris.isNotEmpty()) {
+                multiUris.toTypedArray()
+            } else {
+                WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
+            }
             fileUploadCallback?.onReceiveValue(uris)
             fileUploadCallback = null
         }
@@ -58,22 +90,32 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.parseColor("#202124")
-        window.navigationBarColor = Color.parseColor("#202124")
+        window.statusBarColor = bgDark
+        window.navigationBarColor = bgDark
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(bgDark)
+        }
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
-            setColorSchemeColors(Color.parseColor("#E8EAED"))
-            setProgressBackgroundColorSchemeColor(Color.parseColor("#303134"))
+            setColorSchemeColors(accentCyan, Color.parseColor("#1677FF"))
+            setProgressBackgroundColorSchemeColor(surfaceBlue)
         }
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(bgDark)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 allowFileAccess = true
+                allowContentAccess = true
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                setSupportZoom(false)
+                cacheMode = WebSettings.LOAD_DEFAULT
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 userAgentString = "$userAgentString HopPicAndroid/${BuildConfig.VERSION_NAME}"
             }
@@ -88,7 +130,7 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     val uri = request?.url ?: return false
                     val host = uri.host ?: ""
-                    // Keep Google OAuth compliant with Google policy via Chrome Custom Tabs
+                    // Open Google OAuth in Chrome Custom Tabs for policy compliance
                     if (host.endsWith("accounts.google.com") || host.endsWith("googleusercontent.com")) {
                         CustomTabsIntent.Builder()
                             .setShowTitle(true)
@@ -97,9 +139,13 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     val baseHost = Uri.parse(BuildConfig.HOPPIC_BASE_URL).host ?: ""
-                    if (baseHost.isNotEmpty() && host != baseHost && !uri.toString().startsWith("blob:")) {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        return true
+                    if (baseHost.isNotEmpty() && host.isNotEmpty() && host != baseHost && !uri.toString().startsWith("blob:")) {
+                        return try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
                     }
                     return false
                 }
@@ -107,6 +153,21 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     swipeRefresh.isRefreshing = false
+                    if (url != null && !url.startsWith("about:blank")) {
+                        offlineView.visibility = View.GONE
+                        webView.visibility = View.VISIBLE
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        swipeRefresh.isRefreshing = false
+                        showOfflineScreen()
+                    }
                 }
             }
 
@@ -118,12 +179,17 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     fileUploadCallback?.onReceiveValue(null)
                     fileUploadCallback = filePathCallback
-                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
                         type = "*/*"
-                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("video/mp4", "video/webm", "image/jpeg", "image/png", "image/gif"))
+                        putExtra(
+                            Intent.EXTRA_MIME_TYPES,
+                            arrayOf("video/mp4", "video/webm", "image/jpeg", "image/png", "image/webp", "image/gif")
+                        )
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                     }
                     return try {
-                        fileChooserLauncher.launch(intent)
+                        fileChooserLauncher.launch(Intent.createChooser(intent, "Select media for HopPic"))
                         true
                     } catch (_: Exception) {
                         fileUploadCallback = null
@@ -147,22 +213,61 @@ class MainActivity : AppCompatActivity() {
                         mediaPermissionLauncher.launch(needed.toTypedArray())
                     }
                 }
+
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (fullscreenView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    fullscreenView = view
+                    fullscreenCallback = callback
+                    swipeRefresh.visibility = View.GONE
+                    rootContainer.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    enterImmersiveMode()
+                }
+
+                override fun onHideCustomView() {
+                    exitFullscreenVideo()
+                }
             }
         }
 
+        offlineView = buildOfflineRetryView()
         swipeRefresh.addView(webView)
         swipeRefresh.setOnRefreshListener {
             checkForWebOtaSync(force = true)
             webView.reload()
         }
-        setContentView(swipeRefresh)
+
+        rootContainer.addView(
+            swipeRefresh,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        rootContainer.addView(
+            offlineView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    finish()
+                when {
+                    fullscreenView != null -> exitFullscreenVideo()
+                    webView.canGoBack() -> webView.goBack()
+                    else -> finish()
                 }
             }
         })
@@ -172,9 +277,72 @@ class MainActivity : AppCompatActivity() {
         checkForWebOtaSync(force = true)
     }
 
+    private fun buildOfflineRetryView(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bgDark)
+            setPadding(72, 72, 72, 72)
+            visibility = View.GONE
+
+            addView(TextView(this@MainActivity).apply {
+                text = "You're offline"
+                textSize = 22f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            })
+
+            addView(TextView(this@MainActivity).apply {
+                text = "Check your internet connection and tap Retry to reopen HopPic."
+                textSize = 14f
+                setTextColor(Color.parseColor("#9CC5FF"))
+                gravity = Gravity.CENTER
+                setPadding(0, 24, 0, 48)
+            })
+
+            addView(Button(this@MainActivity).apply {
+                text = "Retry Connection"
+                setTextColor(bgDark)
+                setBackgroundColor(accentCyan)
+                setPadding(56, 24, 56, 24)
+                setOnClickListener {
+                    offlineView.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                    webView.loadUrl(BuildConfig.HOPPIC_BASE_URL)
+                }
+            })
+        }
+    }
+
+    private fun showOfflineScreen() {
+        webView.visibility = View.GONE
+        offlineView.visibility = View.VISIBLE
+    }
+
+    private fun enterImmersiveMode() {
+        val controller = WindowInsetsControllerCompat(window, rootContainer)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    private fun exitFullscreenVideo() {
+        fullscreenView?.let { rootContainer.removeView(it) }
+        fullscreenView = null
+        fullscreenCallback?.onCustomViewHidden()
+        fullscreenCallback = null
+        swipeRefresh.visibility = View.VISIBLE
+        WindowInsetsControllerCompat(window, rootContainer).show(WindowInsetsCompat.Type.systemBars())
+    }
+
     override fun onResume() {
         super.onResume()
+        webView.onResume()
         checkForWebOtaSync(force = false)
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -185,10 +353,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Automatically detects when HopPic web releases a new build and clears/reloads WebView assets
-     * so users never stay stuck on stale cached bundles.
-     */
     private fun checkForWebOtaSync(force: Boolean) {
         val now = System.currentTimeMillis()
         if (!force && now - lastManifestCheckMs < 180_000L) return
@@ -222,9 +386,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 conn.disconnect()
             } catch (_: Exception) {
-                // Keep playing cached/live web session offline gracefully
+                // Offline graceful fallback
             }
         }.start()
     }
 }
-

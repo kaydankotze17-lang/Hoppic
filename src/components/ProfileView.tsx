@@ -10,12 +10,16 @@ import {
   ArrowLeft,
   Award,
   Bookmark,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Film,
   Flag,
   Flame,
   FolderHeart,
   Handshake,
   MessageCircle,
+  Move,
   Play,
   Plus,
   Settings,
@@ -117,6 +121,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [viewingStatusIdx, setViewingStatusIdx] = useState<number | null>(null);
 
+  // Banner non-destructive drag-to-reposition state
+  const [repositioningBanner, setRepositioningBanner] = useState(false);
+  const [bannerPosX, setBannerPosX] = useState(50);
+  const [bannerPosY, setBannerPosY] = useState(50);
+  const [bannerZoom, setBannerZoom] = useState(1);
+  const [savingBannerPos, setSavingBannerPos] = useState(false);
+  const bannerDragRef = React.useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 50,
+    origY: 50,
+  });
+
   async function loadProfile() {
     if (!targetId) return;
     try {
@@ -138,8 +156,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useEffect(() => {
     setFeedTab('videos');
     setReportMenuOpen(false);
+    setRepositioningBanner(false);
     void loadProfile();
   }, [targetId, currentUser?.id]);
+
+  useEffect(() => {
+    if (profile) {
+      setBannerPosX(typeof profile.bannerPositionX === 'number' ? profile.bannerPositionX : 50);
+      setBannerPosY(typeof profile.bannerPositionY === 'number' ? profile.bannerPositionY : 50);
+      setBannerZoom(typeof profile.bannerZoom === 'number' ? profile.bannerZoom : 1);
+    }
+  }, [profile?.id, profile?.bannerPositionX, profile?.bannerPositionY, profile?.bannerZoom]);
+
+  // Allow Escape key to always exit the PFP status viewer
+  useEffect(() => {
+    if (viewingStatusIdx === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setViewingStatusIdx(null);
+      if (e.key === 'ArrowRight') {
+        setViewingStatusIdx((i) => (i !== null && i + 1 < profileStatuses.length ? i + 1 : i));
+      }
+      if (e.key === 'ArrowLeft') {
+        setViewingStatusIdx((i) => (i !== null && i - 1 >= 0 ? i - 1 : i));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewingStatusIdx]);
 
   const profileStatuses = useMemo(
     () => (profile ? statuses.filter((s) => s.userId === profile.id) : []),
@@ -365,7 +408,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
 
-            {/* Clean 3:1 Banner Header */}
+            {/* Upgraded Banner Header with TOP + BOTTOM seamless fade & Drag-to-Reposition */}
             {(() => {
               const effectId = profile.hopEvolution?.equippedEffectId;
               const storeBanner = getStoreItemById(profile.equippedStoreBannerId);
@@ -378,9 +421,59 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   : effectId === 'cos_effect_rising_glow'
                   ? 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#1677FF]/30'
                   : 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#0D223E]';
+              async function saveBannerPosition() {
+                setSavingBannerPos(true);
+                try {
+                  await apiRequest('/api/profile/banner-position', {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      bannerPositionX: bannerPosX,
+                      bannerPositionY: bannerPosY,
+                      bannerZoom,
+                    }),
+                  });
+                  setProfile((prev) =>
+                    prev
+                      ? { ...prev, bannerPositionX: bannerPosX, bannerPositionY: bannerPosY, bannerZoom }
+                      : prev,
+                  );
+                  setRepositioningBanner(false);
+                  setProfileActionMsg('Banner position saved.');
+                  setTimeout(() => setProfileActionMsg(null), 2200);
+                } finally {
+                  setSavingBannerPos(false);
+                }
+              }
               return (
                 <div
-                  className={`relative aspect-[3/1] max-h-44 sm:max-h-52 w-full overflow-hidden ${effectClass}`}
+                  onPointerDown={(e) => {
+                    if (!repositioningBanner || !profile.bannerUrl) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    bannerDragRef.current = {
+                      active: true,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origX: bannerPosX,
+                      origY: bannerPosY,
+                    };
+                  }}
+                  onPointerMove={(e) => {
+                    if (!bannerDragRef.current.active) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const dxPct = ((e.clientX - bannerDragRef.current.startX) / Math.max(1, rect.width)) * 100;
+                    const dyPct = ((e.clientY - bannerDragRef.current.startY) / Math.max(1, rect.height)) * 100;
+                    setBannerPosX(Math.max(0, Math.min(100, bannerDragRef.current.origX - dxPct)));
+                    setBannerPosY(Math.max(0, Math.min(100, bannerDragRef.current.origY - dyPct)));
+                  }}
+                  onPointerUp={() => {
+                    bannerDragRef.current.active = false;
+                  }}
+                  onPointerCancel={() => {
+                    bannerDragRef.current.active = false;
+                  }}
+                  className={`relative aspect-[3/1] min-h-[160px] max-h-56 sm:max-h-64 w-full overflow-hidden select-none ${
+                    repositioningBanner ? 'cursor-grab active:cursor-grabbing touch-none ring-2 ring-inset ring-[var(--hp-cyan)]' : ''
+                  } ${effectClass}`}
                   style={
                     storeBanner
                       ? {
@@ -393,8 +486,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <img
                       src={profile.bannerUrl}
                       alt={`${profile.displayName} banner`}
+                      draggable={false}
                       referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
+                      style={{
+                        objectPosition: `${bannerPosX}% ${bannerPosY}%`,
+                        transform: bannerZoom !== 1 ? `scale(${bannerZoom})` : undefined,
+                        transformOrigin: `${bannerPosX}% ${bannerPosY}%`,
+                      }}
+                      className="h-full w-full object-cover pointer-events-none"
                     />
                   )}
                   {storeEffect && (
@@ -406,10 +505,70 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }}
                     />
                   )}
+                  {/* Top seamless fade-out so the banner never looks harshly cut off */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/45 to-[var(--hp-surface)]"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[var(--hp-surface)] via-[var(--hp-surface)]/45 to-transparent"
                   />
+                  {/* Bottom seamless fade-out */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/55 to-[var(--hp-surface)]"
+                  />
+                  {/* Banner Reposition Controls for Owner */}
+                  {isOwnProfile && profile.bannerUrl && (
+                    <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
+                      {repositioningBanner ? (
+                        <>
+                          <input
+                            type="range"
+                            min={1}
+                            max={2.4}
+                            step={0.05}
+                            value={bannerZoom}
+                            onChange={(e) => setBannerZoom(Number(e.target.value))}
+                            aria-label="Banner zoom"
+                            className="w-20 accent-[var(--hp-cyan)]"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingBannerPos}
+                            onClick={() => void saveBannerPosition()}
+                            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[var(--hp-cyan)] px-2.5 text-[11px] font-bold text-[#071426] shadow"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {savingBannerPos ? 'Saving' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRepositioningBanner(false);
+                              setBannerPosX(profile.bannerPositionX ?? 50);
+                              setBannerPosY(profile.bannerPositionY ?? 50);
+                              setBannerZoom(profile.bannerZoom ?? 1);
+                            }}
+                            className="inline-flex min-h-[30px] items-center rounded-lg bg-black/70 px-2 text-[11px] font-semibold text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRepositioningBanner(true)}
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-white/20 bg-black/55 px-2.5 text-[11px] font-semibold text-white backdrop-blur-sm hover:bg-black/75"
+                        >
+                          <Move className="h-3.5 w-3.5" />
+                          <span>Reposition</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {repositioningBanner && (
+                    <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] font-semibold text-white">
+                      Drag banner to center face / subject
+                    </div>
+                  )}
                   {profile.bannerText && (
                     <div className="absolute inset-x-4 bottom-3 z-10 text-center text-sm sm:text-base font-bold tracking-tight text-white drop-shadow">
                       {profile.bannerText}
@@ -512,32 +671,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   onSelectStreaks={() => setFeedTab('streaks')}
                 />
 
-                {/* Core Stats */}
-                <div className="mt-4 flex items-center justify-center gap-7 sm:gap-10 tabular-nums">
-                  <div className="text-center">
-                    <div className="font-mono-nums text-base font-bold text-[var(--hp-text)]">
-                      {profile.followingCount}
+                {/* Upgraded Glass Stats Grid */}
+                <div className="mt-5 grid w-full max-w-md grid-cols-4 gap-2 tabular-nums">
+                  {[
+                    { label: 'Following', value: profile.followingCount },
+                    { label: 'Followers', value: profile.followersCount },
+                    { label: 'Likes', value: profile.totalLikesReceived },
+                    { label: 'Videos', value: videos.length },
+                  ].map((st) => (
+                    <div
+                      key={st.label}
+                      className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]/80 px-2 py-2.5 text-center transition-colors hover:border-[var(--hp-cyan)]/50"
+                    >
+                      <div className="font-mono-nums text-base sm:text-lg font-extrabold text-[var(--hp-text)]">
+                        {st.value}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--hp-muted)]">
+                        {st.label}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[var(--hp-muted)]">Following</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="font-mono-nums text-base font-bold text-[var(--hp-text)]">
-                      {profile.followersCount}
-                    </div>
-                    <div className="text-[11px] text-[var(--hp-muted)]">Followers</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="font-mono-nums text-base font-bold text-[var(--hp-text)]">
-                      {profile.totalLikesReceived}
-                    </div>
-                    <div className="text-[11px] text-[var(--hp-muted)]">Likes</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="font-mono-nums text-base font-bold text-[var(--hp-text)]">
-                      {videos.length}
-                    </div>
-                    <div className="text-[11px] text-[var(--hp-muted)]">Videos</div>
-                  </div>
+                  ))}
                 </div>
 
                 {/* Crisp, Uncluttered Action Row */}
@@ -869,16 +1022,75 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* VIEW STATUS LIGHTBOX MODAL */}
+      {/* VIEW STATUS LIGHTBOX MODAL (Always dismissible via floating X, backdrop click, or Escape) */}
       {activeViewedStatus && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Status story"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          onClick={() => setViewingStatusIdx(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/92 p-4 backdrop-blur-sm"
         >
-          <div className="relative flex w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-white/15 bg-black">
-            <div className="flex items-center justify-between bg-black/70 px-4 py-3 text-white">
+          {/* Guaranteed visible floating close button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setViewingStatusIdx(null);
+            }}
+            aria-label="Close status viewer"
+            className="fixed right-4 top-4 z-[110] flex h-11 w-11 items-center justify-center rounded-full border border-white/30 bg-black/80 text-white shadow-xl hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          {profileStatuses.length > 1 && viewingStatusIdx !== null && viewingStatusIdx > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setViewingStatusIdx(viewingStatusIdx - 1);
+              }}
+              aria-label="Previous status"
+              className="fixed left-3 top-1/2 z-[110] -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white border border-white/20 hover:bg-white/20"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+          )}
+          {profileStatuses.length > 1 &&
+            viewingStatusIdx !== null &&
+            viewingStatusIdx + 1 < profileStatuses.length && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setViewingStatusIdx(viewingStatusIdx + 1);
+                }}
+                aria-label="Next status"
+                className="fixed right-3 top-1/2 z-[110] -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white border border-white/20 hover:bg-white/20"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            )}
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-white/20 bg-black shadow-2xl max-h-[86dvh]"
+          >
+            {/* Progress bars */}
+            {profileStatuses.length > 1 && (
+              <div className="flex gap-1 bg-black/80 px-3 pt-2.5">
+                {profileStatuses.map((s, idx) => (
+                  <div
+                    key={s.id}
+                    className={`h-1 flex-1 rounded-full ${
+                      idx <= (viewingStatusIdx ?? 0) ? 'bg-white' : 'bg-white/25'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+            <div className="flex shrink-0 items-center justify-between bg-black/80 px-4 py-3 text-white">
               <div className="min-w-0">
                 <div className="truncate text-sm font-bold">{activeViewedStatus.displayName}</div>
                 <div className="text-[11px] text-white/70">@{activeViewedStatus.username} · 24h Status</div>
@@ -897,7 +1109,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewingStatusIdx(null)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
+                  aria-label="Exit status"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -905,19 +1118,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
             <div
               style={{ backgroundColor: activeViewedStatus.backgroundTone || '#18191c' }}
-              className="relative flex aspect-[9/16] w-full items-center justify-center"
+              className="relative flex min-h-[260px] max-h-[72dvh] w-full items-center justify-center overflow-hidden"
             >
               {activeViewedStatus.mediaKind === 'video' && activeViewedStatus.mediaUrl ? (
-                <video src={activeViewedStatus.mediaUrl} controls autoPlay playsInline className="h-full w-full object-cover" />
+                <video
+                  src={activeViewedStatus.mediaUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-h-[72dvh] w-full object-contain"
+                />
               ) : activeViewedStatus.mediaKind === 'image' && activeViewedStatus.mediaUrl ? (
                 <img
                   src={activeViewedStatus.mediaUrl}
                   alt={activeViewedStatus.text || 'Status'}
-                  className="h-full w-full object-cover"
+                  className="max-h-[72dvh] w-full object-contain"
                 />
               ) : null}
               {activeViewedStatus.text && (
-                <div className="absolute inset-x-5 bottom-10 rounded-xl bg-black/60 px-4 py-3 text-center text-sm font-semibold text-white">
+                <div className="absolute inset-x-4 bottom-4 rounded-xl bg-black/70 px-4 py-2.5 text-center text-sm font-semibold text-white backdrop-blur-sm">
                   {activeViewedStatus.text}
                 </div>
               )}

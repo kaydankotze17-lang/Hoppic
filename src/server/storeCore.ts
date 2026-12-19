@@ -130,6 +130,9 @@ export interface StoredUser {
   avatarUrl: string;
   bannerUrl: string;
   bannerText: string;
+  bannerPositionX?: number;
+  bannerPositionY?: number;
+  bannerZoom?: number;
   bio: string;
   profileTheme: ThemeId;
   profileFont: FontChoice;
@@ -826,6 +829,9 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     avatarUrl: user.avatarUrl || '',
     bannerUrl: user.bannerUrl || '',
     bannerText: user.bannerText,
+    bannerPositionX: typeof user.bannerPositionX === 'number' ? user.bannerPositionX : 50,
+    bannerPositionY: typeof user.bannerPositionY === 'number' ? user.bannerPositionY : 50,
+    bannerZoom: typeof user.bannerZoom === 'number' ? user.bannerZoom : 1,
     bio: user.bio,
     role: user.role,
     triageBadge: user.triageBadge,

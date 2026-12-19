@@ -73,6 +73,9 @@ export interface PublicUserSummary {
   avatarUrl: string;
   bannerUrl: string;
   bannerText: string;
+  bannerPositionX?: number;
+  bannerPositionY?: number;
+  bannerZoom?: number;
   bio: string;
   role: PlatformRole;
   triageBadge: string | null;
@@ -528,13 +531,27 @@ export interface CommunityGroupRecord {
   maxMembers: number;
   rules: string[];
   sectionsOrder: Array<'chat' | 'showcase' | 'events' | 'leaderboard' | 'featured' | 'activity'>;
+  channels?: CommunityChannelRecord[];
   viewerJoined?: boolean;
   viewerRole?: GroupRole | null;
+}
+
+export interface CommunityChannelRecord {
+  id: string;
+  name: string;
+  category: string;
+  kind: 'text' | 'announcement' | 'showcase' | 'voice';
+  description?: string;
 }
 
 export interface CommunityRoomMessageRecord {
   id: string;
   groupId: string;
+  channelId?: string;
+  replyToId?: string | null;
+  replyPreview?: { senderUsername: string; body: string } | null;
+  reactions?: Record<string, string[]>;
+  pinned?: boolean;
   senderId: string;
   senderUsername: string;
   senderDisplayName: string;
@@ -711,6 +728,17 @@ export interface PlatformConfigState {
   publicAppUrl?: string | null;
   lastBackupExportAt: string | null;
   deploymentHistory: DeploymentHistoryRecord[];
+  christmasModeEnabled?: boolean;
+  christmasActivatedAt?: string | null;
+  christmasActivatedBy?: string | null;
+  liveAnnouncement?: {
+    id: string;
+    title: string;
+    message: string;
+    severity: 'info' | 'celebration' | 'urgent';
+    authorUsername: string;
+    createdAt: string;
+  } | null;
 }
 
 export interface ExternalScrapeStatus {
@@ -1811,7 +1839,9 @@ export interface UserNotificationPreferences {
 export type LegalPolicyDocumentId =
   | 'terms'
   | 'privacy'
+  | 'security'
   | 'guidelines'
+  | 'acceptable_use'
   | 'enforcement'
   | 'copyright'
   | 'retention'

@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val hoppicBaseUrl: String = (project.findProperty("hoppicUrl") as String?)
+    ?.trim()
+    ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+    ?: "https://ais-pre-prug7ar4s5nsweug6fobd6-518905199253.europe-west2.run.app"
+
 android {
     namespace = "com.hoppic.app"
     compileSdk = 35
@@ -11,11 +16,11 @@ android {
         applicationId = "com.hoppic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
-        // Set this to your live HopPic server URL (or http://10.0.2.2:3000 for Android Emulator)
-        buildConfigField("String", "HOPPIC_BASE_URL", "\"http://10.0.2.2:3000\"")
+        // Override at build time with: ./gradlew assembleDebug -PhoppicUrl=https://your-domain.com
+        buildConfigField("String", "HOPPIC_BASE_URL", "\"$hoppicBaseUrl\"")
     }
 
     buildTypes {
@@ -29,6 +34,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            isDebuggable = true
         }
     }
 

@@ -41,10 +41,16 @@ import {
 } from 'lucide-react';
 import { AndroidAppPopup } from './components/AndroidAppPopup';
 import { AuthModal } from './components/AuthModal';
+import { ChristmasOverlay } from './components/ChristmasOverlay';
 import { CreateStudioOverlay } from './components/CreateStudioOverlay';
 import { HopMomentsModal } from './components/HopMomentsModal';
 import { HopPicLogo } from './components/HopPicLogo';
 import { LevelUpCelebration, type LevelUpEvent } from './components/LevelUpCelebration';
+import {
+  LivePopupsOverlay,
+  type AwayRecapPayload,
+  type LiveToastItem,
+} from './components/LivePopupsOverlay';
 import { PlatformUpdatesModal } from './components/PlatformUpdatesModal';
 import { RegionalNoticeCard } from './components/RegionalNoticeCard';
 import type { ReportPrefillTarget } from './components/ReportCentreView';
@@ -257,6 +263,32 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [publicShareOrigin, setPublicShareOrigin] = useState<string | null>(() => rememberLivePublicOrigin());
+
+  // Live Christmas theme, immediate staff announcement popup, live toasts & away recap
+  const [christmasModeEnabled, setChristmasModeEnabled] = useState(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState<
+    NonNullable<import('./shared/types').PlatformConfigState['liveAnnouncement']> | null
+  >(null);
+  const [dismissedAnnId, setDismissedAnnId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('hoppic_dismissed_live_ann_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [liveToasts, setLiveToasts] = useState<LiveToastItem[]>([]);
+  const [awayRecap, setAwayRecap] = useState<AwayRecapPayload | null>(null);
+  const awayCheckedUserRef = useRef<string | null>(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+
+  const pushLiveToast = useCallback((toast: Omit<LiveToastItem, 'id'>) => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    setLiveToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 4));
+    window.setTimeout(() => {
+      setLiveToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 5200);
+  }, []);
 
   const [guestTheme, setGuestTheme] = useState<ThemeId>(() => {
     try {
@@ -647,6 +679,171 @@ export default function App() {
     currentUser?.reducedMotion,
     effectiveAppearance,
   ]);
+
+  // Apply / remove site-wide Christmas Update class
+  useEffect(() => {
+    const root = document.documentElement;
+    if (christmasModeEnabled) {
+      root.classList.add('hp-christmas-active');
+    } else {
+      root.classList.remove('hp-christmas-active');
+    }
+    return () => {
+      root.classList.remove('hp-christmas-active');
+    };
+  }, [christmasModeEnabled]);
+
+  // Poll public live platform state (Christmas toggle + active staff announcement)
+  useEffect(() => {
+    let cancelled = false;
+    const syncLiveState = async () => {
+      try {
+        const res = await apiRequest<{
+          christmasModeEnabled?: boolean;
+          liveAnnouncement?: NonNullable<import('./shared/types').PlatformConfigState['liveAnnouncement']> | null;
+        }>('/api/platform/live-state');
+        if (cancelled) return;
+        setChristmasModeEnabled(Boolean(res.christmasModeEnabled));
+        setLiveAnnouncement(res.liveAnnouncement || null);
+      } catch {
+        // non-fatal background sync
+      }
+    };
+    void syncLiveState();
+    const timer = window.setInterval(() => void syncLiveState(), 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // Real-time SSE stream for instant likes, messages, Christmas toggle, and staff announcements
+  useEffect(() => {
+    if (!currentUser?.id || typeof EventSource === 'undefined') return;
+    const token = getStoredSessionToken();
+    const sseUrl = token
+      ? `/api/realtime/stream?token=${encodeURIComponent(token)}`
+      : '/api/realtime/stream';
+    const sse = new EventSource(sseUrl);
+
+    sse.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data) as {
+          type?: string;
+          payload?: Record<string, unknown>;
+        };
+        if (msg.type === 'platform_config' && msg.payload) {
+          if (typeof msg.payload.christmasModeEnabled === 'boolean') {
+            setChristmasModeEnabled(msg.payload.christmasModeEnabled);
+          }
+        } else if (msg.type === 'staff_announcement' && msg.payload) {
+          const ann = msg.payload.announcement as
+            | NonNullable<import('./shared/types').PlatformConfigState['liveAnnouncement']>
+            | null;
+          setLiveAnnouncement(ann || null);
+        } else if (msg.type === 'like_received' && msg.payload) {
+          const likerUsername = String(msg.payload.likerUsername || 'someone');
+          const videoTitle = String(msg.payload.videoTitle || 'your video');
+          const videoId = msg.payload.videoId ? String(msg.payload.videoId) : undefined;
+          pushLiveToast({
+            kind: 'like',
+            title: `@${likerUsername} liked your video`,
+            body: videoTitle,
+            actionTab: videoId ? 'home' : 'profile',
+            videoId,
+          });
+        } else if (msg.type === 'chat_message' && msg.payload) {
+          const rawMsg = msg.payload.message as
+            | { senderId?: string; senderUsername?: string; body?: string; text?: string }
+            | undefined;
+          if (!rawMsg || rawMsg.senderId === currentUser.id) return;
+          if (activeTabRef.current === 'inbox') return;
+          const sender = rawMsg.senderUsername || String(msg.payload.senderUsername || 'someone');
+          const text = rawMsg.body || rawMsg.text || 'Sent you a message';
+          pushLiveToast({
+            kind: 'message',
+            title: `New message from @${sender}`,
+            body: text,
+            actionTab: 'inbox',
+          });
+        }
+      } catch {
+        // ignore malformed SSE packets
+      }
+    };
+
+    return () => {
+      sse.close();
+    };
+  }, [currentUser?.id, pushLiveToast]);
+
+  // "While You Were Away" recap once per signed-in session
+  useEffect(() => {
+    if (!currentUser?.id) {
+      awayCheckedUserRef.current = null;
+      return;
+    }
+    if (awayCheckedUserRef.current === currentUser.id) return;
+    awayCheckedUserRef.current = currentUser.id;
+
+    let cancelled = false;
+    const snapKey = `hoppic_away_snapshot_${currentUser.id}`;
+    (async () => {
+      try {
+        const res = await apiRequest<{
+          totalLikes: number;
+          totalViews: number;
+          followersCount: number;
+          unreadMessages: number;
+          hopCoins: number;
+          recentLikers?: Array<{ username: string; displayName: string; videoTitle: string }>;
+        }>('/api/account/away-recap');
+        if (cancelled) return;
+
+        const prevRaw = window.localStorage.getItem(snapKey);
+        if (prevRaw) {
+          const prev = JSON.parse(prevRaw) as {
+            totalLikes?: number;
+            totalViews?: number;
+            followersCount?: number;
+            unreadMessages?: number;
+          };
+          const newLikes = Math.max(0, (res.totalLikes || 0) - (prev.totalLikes || 0));
+          const newViews = Math.max(0, (res.totalViews || 0) - (prev.totalViews || 0));
+          const newFollowers = Math.max(0, (res.followersCount || 0) - (prev.followersCount || 0));
+          const newMessages = Math.max(0, (res.unreadMessages || 0) - (prev.unreadMessages || 0));
+
+          if (newLikes > 0 || newViews > 0 || newFollowers > 0 || newMessages > 0) {
+            setAwayRecap({
+              newLikes,
+              newViews,
+              newFollowers,
+              newMessages,
+              hopCoins: res.hopCoins || 0,
+              recentLikers: Array.isArray(res.recentLikers) ? res.recentLikers : [],
+            });
+          }
+        }
+
+        window.localStorage.setItem(
+          snapKey,
+          JSON.stringify({
+            totalLikes: res.totalLikes || 0,
+            totalViews: res.totalViews || 0,
+            followersCount: res.followersCount || 0,
+            unreadMessages: res.unreadMessages || 0,
+            savedAt: Date.now(),
+          }),
+        );
+      } catch {
+        // ignore non-critical recap failure
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
 
   async function setThemeChoice(nextTheme: ThemeId) {
     setGuestTheme(nextTheme);
@@ -1504,6 +1701,12 @@ export default function App() {
                   currentUser={currentUser}
                   onConfigUpdated={(cfg) => {
                     setPlatformConfig(cfg);
+                    if (typeof cfg.christmasModeEnabled === 'boolean') {
+                      setChristmasModeEnabled(cfg.christmasModeEnabled);
+                    }
+                    if ('liveAnnouncement' in cfg) {
+                      setLiveAnnouncement(cfg.liveAnnouncement || null);
+                    }
                     const live = rememberLivePublicOrigin() || cfg.publicAppUrl || null;
                     if (live) setPublicShareOrigin(live);
                   }}
@@ -1735,6 +1938,40 @@ export default function App() {
       <LevelUpCelebration
         event={levelUpEvent}
         onDismiss={() => setLevelUpEvent(null)}
+      />
+
+      <ChristmasOverlay active={christmasModeEnabled} />
+
+      <LivePopupsOverlay
+        toasts={liveToasts}
+        onDismissToast={(id) =>
+          setLiveToasts((prev) => prev.filter((item) => item.id !== id))
+        }
+        onClickToast={(toast) => {
+          setLiveToasts((prev) => prev.filter((item) => item.id !== toast.id));
+          if (toast.videoId) {
+            openVideoInFeed(toast.videoId);
+          } else if (toast.actionTab) {
+            setActiveTab(toast.actionTab);
+          }
+        }}
+        activeAnnouncement={
+          liveAnnouncement && liveAnnouncement.id !== dismissedAnnId
+            ? liveAnnouncement
+            : null
+        }
+        onDismissAnnouncement={() => {
+          if (liveAnnouncement) {
+            setDismissedAnnId(liveAnnouncement.id);
+            try {
+              window.localStorage.setItem('hoppic_dismissed_live_ann_id', liveAnnouncement.id);
+            } catch {
+              // ignore storage error
+            }
+          }
+        }}
+        awayRecap={awayRecap}
+        onDismissAwayRecap={() => setAwayRecap(null)}
       />
     </div>
   );

@@ -15,7 +15,10 @@ export interface RealtimeEventEnvelope {
     | 'chat_delete'
     | 'room_message'
     | 'reaction_update'
-    | 'notification_event';
+    | 'notification_event'
+    | 'like_received'
+    | 'platform_config'
+    | 'staff_announcement';
   payload: Record<string, unknown>;
 }
 
@@ -56,6 +59,22 @@ export function publishRealtimeToUsers(userIds: string[], evt: RealtimeEventEnve
   for (const uid of uniqueIds) {
     const set = sseClientsByUser.get(uid);
     if (!set) continue;
+    for (const controller of Array.from(set)) {
+      try {
+        controller.enqueue(chunk);
+      } catch {
+        set.delete(controller);
+      }
+    }
+    if (set.size === 0) {
+      sseClientsByUser.delete(uid);
+    }
+  }
+}
+
+export function publishRealtimeToAll(evt: RealtimeEventEnvelope): void {
+  const chunk = encodeSseEvent(evt);
+  for (const [uid, set] of sseClientsByUser.entries()) {
     for (const controller of Array.from(set)) {
       try {
         controller.enqueue(chunk);

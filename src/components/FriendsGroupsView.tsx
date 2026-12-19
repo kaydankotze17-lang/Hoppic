@@ -1,24 +1,44 @@
-import React, { useCallback, useEffect, useState } from 'react';
+/**
+ * @file src/components/FriendsGroupsView.tsx
+ * @description Mutual Friends directory plus a full Discord-style Communities workspace:
+ * vertical server rail, categorized text/announcement/showcase/voice channels, live message
+ * feed with replies, emoji reactions, pinned messages, events drawer, invite & Hype promo
+ * redemption, and role-grouped right member sidebar.
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Bell,
   Calendar,
+  Compass,
+  Crown,
   Flame,
+  Hash,
   Loader2,
   Lock,
+  Megaphone,
   MessageCircle,
+  Pin,
   Plus,
   Radio,
+  Reply,
   Search,
   Send,
+  Shield,
   ShieldAlert,
+  SmilePlus,
+  Sparkles,
   UserCheck,
   UserPlus,
   Users,
+  Volume2,
+  X,
 } from 'lucide-react';
 import { apiRequest, getStoredSessionToken } from '../lib/api';
 import type {
   AgeCategory,
+  CommunityChannelRecord,
   CommunityGroupRecord,
   CommunityRoomMessageRecord,
   GroupEventRecord,
@@ -27,6 +47,7 @@ import type {
   PrivateAccountDetails,
 } from '../shared/types';
 import { formatCommentDateTime } from '../shared/videoPlayback';
+import { AvatarWithDecor } from './AvatarWithDecor';
 import { CustomSelect } from './ui/CustomSelect';
 
 interface RoomMemberSummary {
@@ -46,6 +67,40 @@ interface FriendsGroupsViewProps {
   onOpenReportModal: (target: { targetType: 'group'; targetId: string; targetLabel: string }) => void;
 }
 
+const DEFAULT_CHANNELS: CommunityChannelRecord[] = [
+  { id: 'announcements', name: 'announcements', category: 'Information', kind: 'announcement', description: 'Server news, rules & updates' },
+  { id: 'general', name: 'general', category: 'Text Channels', kind: 'text', description: 'Hang out and talk with everyone' },
+  { id: 'edits-showcase', name: 'edits-showcase', category: 'Creative', kind: 'showcase', description: 'Drop your best clips, edits & previews' },
+  { id: 'voice-lounge', name: 'voice-lounge', category: 'Voice Lounges', kind: 'voice', description: 'Live watch parties & voice sessions' },
+];
+
+const QUICK_EMOJIS = ['🔥', '❤️', '😂', '👏', '💀', '🎄'];
+
+const ROLE_COLOR: Record<GroupRole, string> = {
+  Owner: 'text-amber-300',
+  Admin: 'text-rose-300',
+  Moderator: 'text-sky-300',
+  Helper: 'text-emerald-300',
+  VIP: 'text-fuchsia-300',
+  Member: 'text-[#dbdee1]',
+};
+
+const ROLE_ORDER: GroupRole[] = ['Owner', 'Admin', 'Moderator', 'Helper', 'VIP', 'Member'];
+
+function serverGradient(id: string): string {
+  const grads = [
+    'from-indigo-500 to-purple-600',
+    'from-sky-500 to-blue-600',
+    'from-emerald-500 to-teal-600',
+    'from-rose-500 to-pink-600',
+    'from-amber-500 to-orange-600',
+    'from-violet-500 to-fuchsia-600',
+  ];
+  let sum = 0;
+  for (let i = 0; i < id.length; i += 1) sum += id.charCodeAt(i);
+  return grads[sum % grads.length];
+}
+
 export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   currentUser,
   onRequireAuth,
@@ -54,7 +109,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   onOpenLiveStream,
   onOpenReportModal,
 }) => {
-  const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>('mutual');
+  const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>('communities');
 
   // Mutual Friends state
   const [mutualFriends, setMutualFriends] = useState<MutualFriendRecord[]>([]);
@@ -65,9 +120,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [loadingMoreMutual, setLoadingMoreMutual] = useState(false);
   const [mutualError, setMutualError] = useState<string | null>(null);
 
+  // Communities / Discord server state
   const [groups, setGroups] = useState<CommunityGroupRecord[]>([]);
   const [events, setEvents] = useState<GroupEventRecord[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [serverView, setServerView] = useState<'server' | 'discover'>('server');
+  const [activeChannelId, setActiveChannelId] = useState<string>('general');
+  const [showMembersRail, setShowMembersRail] = useState(true);
+  const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
+  const [showEventsDrawer, setShowEventsDrawer] = useState(false);
+  const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
+
   const [filter, setFilter] = useState<'recommended' | 'popular' | 'new'>('recommended');
   const [communitySearch, setCommunitySearch] = useState('');
   const [communityCategory, setCommunityCategory] = useState<string>('All');
@@ -76,24 +139,34 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Create Group form
+  // Create Server modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupCategory, setNewGroupCategory] = useState('Creators');
   const [newGroupDesc, setNewGroupDesc] = useState('');
   const [newGroupAge, setNewGroupAge] = useState<AgeCategory>('teen');
 
-  // Create Event form
+  // Create Channel modal
+  const [createChannelOpen, setCreateChannelOpen] = useState(false);
+  const [newChannelName, setNewChannelName] = useState('');
+  const [newChannelCategory, setNewChannelCategory] = useState('Text Channels');
+  const [newChannelKind, setNewChannelKind] = useState<CommunityChannelRecord['kind']>('text');
+  const [newChannelDesc, setNewChannelDesc] = useState('');
+
+  // Create Event modal
   const [eventOpen, setEventOpen] = useState(false);
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newEventDesc, setNewEventDesc] = useState('');
 
-  // Segment 10: Room detail, members, chat & invites
+  // Room detail, chat & replies
   const [roomMembers, setRoomMembers] = useState<RoomMemberSummary[]>([]);
   const [roomMessages, setRoomMessages] = useState<CommunityRoomMessageRecord[]>([]);
   const [roomMessageInput, setRoomMessageInput] = useState('');
+  const [replyingTo, setReplyingTo] = useState<CommunityRoomMessageRecord | null>(null);
+  const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
   const [sendingRoomMsg, setSendingRoomMsg] = useState(false);
   const [inviteUsername, setInviteUsername] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [loadingRoom, setLoadingRoom] = useState(false);
 
   const loadMutualFriends = useCallback(
@@ -161,6 +234,122 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [currentUser?.id, mutualSearch, loadMutualFriends]);
 
+  const activeGroup = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId) || groups[0] || null,
+    [groups, selectedGroupId],
+  );
+
+  const serverChannels: CommunityChannelRecord[] = useMemo(() => {
+    if (activeGroup?.channels && activeGroup.channels.length > 0) return activeGroup.channels;
+    return DEFAULT_CHANNELS;
+  }, [activeGroup?.channels]);
+
+  const groupedChannels = useMemo(() => {
+    const map = new Map<string, CommunityChannelRecord[]>();
+    for (const ch of serverChannels) {
+      const list = map.get(ch.category) || [];
+      list.push(ch);
+      map.set(ch.category, list);
+    }
+    return Array.from(map.entries());
+  }, [serverChannels]);
+
+  const activeChannel =
+    serverChannels.find((c) => c.id === activeChannelId) ||
+    serverChannels.find((c) => c.id === 'general') ||
+    serverChannels[0];
+
+  const activeEvents = events.filter((e) => e.groupId === activeGroup?.id);
+
+  const channelMessages = useMemo(() => {
+    return roomMessages.filter((m) => {
+      if (!m.channelId) return activeChannel?.id === 'general';
+      return m.channelId === activeChannel?.id;
+    });
+  }, [roomMessages, activeChannel?.id]);
+
+  const pinnedMessages = useMemo(
+    () => channelMessages.filter((m) => m.pinned),
+    [channelMessages],
+  );
+
+  const membersByRole = useMemo(() => {
+    const map = new Map<GroupRole, RoomMemberSummary[]>();
+    for (const r of ROLE_ORDER) map.set(r, []);
+    for (const m of roomMembers) {
+      const list = map.get(m.role) || [];
+      list.push(m);
+      map.set(m.role, list);
+    }
+    return ROLE_ORDER.map((role) => ({ role, members: map.get(role) || [] })).filter(
+      (g) => g.members.length > 0,
+    );
+  }, [roomMembers]);
+
+  const canManageServer = Boolean(
+    activeGroup?.viewerRole && ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole),
+  );
+
+  const loadActiveRoom = useCallback(async (groupId: string) => {
+    setLoadingRoom(true);
+    try {
+      const res = await apiRequest<{
+        group: CommunityGroupRecord;
+        members: RoomMemberSummary[];
+        messages: CommunityRoomMessageRecord[];
+        events: GroupEventRecord[];
+      }>(`/api/groups/${encodeURIComponent(groupId)}/room`);
+      setRoomMembers(res.members || []);
+      setRoomMessages(res.messages || []);
+      if (Array.isArray(res.events)) {
+        setEvents((prev) => {
+          const other = prev.filter((e) => e.groupId !== groupId);
+          return [...other, ...res.events];
+        });
+      }
+      setGroups((prev) => prev.map((g) => (g.id === res.group.id ? { ...g, ...res.group } : g)));
+    } catch {
+      setRoomMembers([]);
+      setRoomMessages([]);
+    } finally {
+      setLoadingRoom(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sectionTab === 'communities' && activeGroup?.id) {
+      void loadActiveRoom(activeGroup.id);
+    }
+  }, [sectionTab, activeGroup?.id, activeGroup?.viewerJoined, currentUser?.id, loadActiveRoom]);
+
+  // Live SSE room updates
+  useEffect(() => {
+    if (!currentUser || sectionTab !== 'communities' || !activeGroup?.id || typeof EventSource === 'undefined') {
+      return;
+    }
+    const token = getStoredSessionToken();
+    const sseUrl = token
+      ? `/api/realtime/stream?token=${encodeURIComponent(token)}`
+      : '/api/realtime/stream';
+    const sse = new EventSource(sseUrl);
+    sse.onmessage = (e) => {
+      try {
+        const evt = JSON.parse(e.data) as { type?: string; payload?: Record<string, unknown> };
+        if (evt.type === 'room_message' && evt.payload?.message) {
+          const msg = evt.payload.message as CommunityRoomMessageRecord;
+          if (msg.groupId === activeGroup.id) {
+            setRoomMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          }
+        }
+      } catch {
+        // ignore parse errors
+      }
+    };
+    return () => {
+      sse.close();
+    };
+  }, [currentUser?.id, sectionTab, activeGroup?.id]);
+
   async function handleCreateGroup(e: React.FormEvent) {
     e.preventDefault();
     if (!currentUser) {
@@ -183,34 +372,40 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       setNewGroupDesc('');
       setCreateOpen(false);
       setSelectedGroupId(res.group.id);
-      setFeedback(`Created community "${res.group.name}".`);
+      setServerView('server');
+      setFeedback(`Server "${res.group.name}" created!`);
       await loadGroups();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create group.');
+      setError(err instanceof Error ? err.message : 'Unable to create server.');
     }
   }
 
-  async function handleCreateEvent(e: React.FormEvent, groupId: string) {
+  async function handleCreateChannel(e: React.FormEvent) {
     e.preventDefault();
-    if (!currentUser) {
-      onRequireAuth();
-      return;
-    }
+    if (!activeGroup) return;
     setError(null);
     try {
-      await apiRequest(`/api/groups/${groupId}/events`, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: newEventTitle,
-          description: newEventDesc,
-        }),
-      });
-      setNewEventTitle('');
-      setNewEventDesc('');
-      setEventOpen(false);
-      await loadGroups();
+      const res = await apiRequest<{ channel: CommunityChannelRecord; channels: CommunityChannelRecord[] }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/channels`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: newChannelName,
+            category: newChannelCategory,
+            kind: newChannelKind,
+            description: newChannelDesc,
+          }),
+        },
+      );
+      setGroups((prev) =>
+        prev.map((g) => (g.id === activeGroup.id ? { ...g, channels: res.channels } : g)),
+      );
+      setActiveChannelId(res.channel.id);
+      setNewChannelName('');
+      setNewChannelDesc('');
+      setCreateChannelOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create event.');
+      setError(err instanceof Error ? err.message : 'Unable to create channel.');
     }
   }
 
@@ -225,137 +420,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       const res = await apiRequest<{ joined: boolean }>(`/api/groups/${groupId}/join`, {
         method: 'POST',
       });
-      setFeedback(res.joined ? 'Joined community.' : 'Left community.');
+      setFeedback(res.joined ? 'Joined server!' : 'Left server.');
       await loadGroups();
+      await loadActiveRoom(groupId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to join community.');
+      setError(err instanceof Error ? err.message : 'Unable to update server membership.');
     }
   }
-
-  async function handleRsvp(groupId: string, eventId: string, status: 'going' | 'interested' | 'cant_attend') {
-    if (!currentUser) {
-      onRequireAuth();
-      return;
-    }
-    setError(null);
-    try {
-      await apiRequest(`/api/groups/${groupId}/events/${eventId}/rsvp`, {
-        method: 'POST',
-        body: JSON.stringify({ status }),
-      });
-      await loadGroups();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'RSVP update failed.');
-    }
-  }
-
-  async function handleRedeemPromo(groupId: string) {
-    if (!currentUser) {
-      onRequireAuth();
-      return;
-    }
-    setError(null);
-    setFeedback(null);
-    try {
-      await apiRequest(`/api/groups/${groupId}/hype-redeem`, {
-        method: 'POST',
-        body: JSON.stringify({ code: promoInput }),
-      });
-      setPromoInput('');
-      setFeedback('Hype promo code redeemed. Community level updated.');
-      await loadGroups();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to redeem promo code.');
-    }
-  }
-
-  const communityCategories = Array.from(
-    new Set(['All', 'Joined', ...groups.map((g) => g.category).filter(Boolean)]),
-  );
-
-  const filteredGroups = [...groups]
-    .filter((g) => {
-      if (communityCategory === 'Joined' && !g.viewerJoined) return false;
-      if (communityCategory !== 'All' && communityCategory !== 'Joined' && g.category !== communityCategory) {
-        return false;
-      }
-      const q = communitySearch.trim().toLowerCase();
-      if (q) {
-        return `${g.name} ${g.category} ${g.description}`.toLowerCase().includes(q);
-      }
-      return true;
-    })
-    .sort((a, b) => {
-      if (filter === 'popular') return b.memberCount - a.memberCount;
-      if (filter === 'new') return String(b.id || '').localeCompare(String(a.id || ''));
-      return b.hypePoints - a.hypePoints;
-    });
-
-  const activeGroup = groups.find((g) => g.id === selectedGroupId) || filteredGroups[0] || null;
-  const activeEvents = events.filter((e) => e.groupId === activeGroup?.id);
-
-  const loadActiveRoom = useCallback(async (groupId: string) => {
-    setLoadingRoom(true);
-    try {
-      const res = await apiRequest<{
-        group: CommunityGroupRecord;
-        members: RoomMemberSummary[];
-        messages: CommunityRoomMessageRecord[];
-        events: GroupEventRecord[];
-      }>(`/api/groups/${encodeURIComponent(groupId)}/room`);
-      setRoomMembers(res.members || []);
-      setRoomMessages(res.messages || []);
-      if (Array.isArray(res.events)) {
-        setEvents((prev) => {
-          const other = prev.filter((e) => e.groupId !== groupId);
-          return [...other, ...res.events];
-        });
-      }
-    } catch {
-      setRoomMembers([]);
-      setRoomMessages([]);
-    } finally {
-      setLoadingRoom(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (sectionTab === 'communities' && activeGroup?.id) {
-      void loadActiveRoom(activeGroup.id);
-    }
-  }, [sectionTab, activeGroup?.id, activeGroup?.viewerJoined, currentUser?.id, loadActiveRoom]);
-
-  // Live room_message SSE listener
-  useEffect(() => {
-    if (!currentUser || sectionTab !== 'communities' || !activeGroup?.id || typeof EventSource === 'undefined') {
-      return;
-    }
-    const token = getStoredSessionToken();
-    const sseUrl = token
-      ? `/api/realtime/stream?token=${encodeURIComponent(token)}`
-      : '/api/realtime/stream';
-    const sse = new EventSource(sseUrl);
-    sse.onmessage = (e) => {
-      try {
-        const evt = JSON.parse(e.data) as { type?: string; payload?: Record<string, unknown> };
-        if (evt.type === 'room_message' && evt.payload?.message) {
-          const msg = evt.payload.message as CommunityRoomMessageRecord;
-          if (msg.groupId === activeGroup.id) {
-            setRoomMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-          }
-        }
-      } catch {
-        // ignore parse failure
-      }
-    };
-    return () => {
-      sse.close();
-    };
-  }, [currentUser?.id, sectionTab, activeGroup?.id]);
 
   async function handleSendRoomMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeGroup) return;
+    if (!activeGroup || !activeChannel) return;
     if (!currentUser) {
       onRequireAuth();
       return;
@@ -369,15 +444,50 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
         `/api/groups/${encodeURIComponent(activeGroup.id)}/messages`,
         {
           method: 'POST',
-          body: JSON.stringify({ body }),
+          body: JSON.stringify({
+            body,
+            channelId: activeChannel.id,
+            replyToId: replyingTo?.id || null,
+          }),
         },
       );
       setRoomMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
       setRoomMessageInput('');
+      setReplyingTo(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send room message.');
+      setError(err instanceof Error ? err.message : 'Unable to send message.');
     } finally {
       setSendingRoomMsg(false);
+    }
+  }
+
+  async function handleToggleReaction(msgId: string, emoji: string) {
+    if (!activeGroup || !currentUser) return;
+    setReactPickerMsgId(null);
+    try {
+      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/messages/${encodeURIComponent(msgId)}/react`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ emoji }),
+        },
+      );
+      setRoomMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, reactions: res.message.reactions } : m)));
+    } catch {
+      // ignore reaction error
+    }
+  }
+
+  async function handleTogglePin(msgId: string) {
+    if (!activeGroup || !canManageServer) return;
+    try {
+      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/messages/${encodeURIComponent(msgId)}/pin`,
+        { method: 'PATCH' },
+      );
+      setRoomMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, pinned: res.message.pinned } : m)));
+    } catch {
+      // ignore
     }
   }
 
@@ -385,7 +495,6 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     e.preventDefault();
     if (!activeGroup || !inviteUsername.trim()) return;
     setError(null);
-    setFeedback(null);
     try {
       const res = await apiRequest<{ invitedUsername: string }>(
         `/api/groups/${encodeURIComponent(activeGroup.id)}/invite`,
@@ -395,9 +504,9 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
         },
       );
       setInviteUsername('');
-      setFeedback(`Added @${res.invitedUsername} to ${activeGroup.name}.`);
+      setInviteOpen(false);
+      setFeedback(`Invited @${res.invitedUsername} to ${activeGroup.name}.`);
       await loadActiveRoom(activeGroup.id);
-      await loadGroups();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not invite member.');
     }
@@ -405,7 +514,6 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
   async function handleRoleChange(userId: string, role: GroupRole) {
     if (!activeGroup) return;
-    setError(null);
     try {
       await apiRequest(`/api/groups/${encodeURIComponent(activeGroup.id)}/members/${encodeURIComponent(userId)}/role`, {
         method: 'PATCH',
@@ -417,539 +525,653 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     }
   }
 
-  async function handleToggleEventReminder(groupId: string, eventId: string) {
-    if (!currentUser) {
-      onRequireAuth();
-      return;
-    }
-    setError(null);
+  async function handleCreateEvent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeGroup || !currentUser) return;
     try {
-      await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/events/${encodeURIComponent(eventId)}/remind`, {
+      await apiRequest(`/api/groups/${activeGroup.id}/events`, {
         method: 'POST',
+        body: JSON.stringify({ title: newEventTitle, description: newEventDesc }),
       });
-      await loadActiveRoom(groupId);
+      setNewEventTitle('');
+      setNewEventDesc('');
+      setEventOpen(false);
+      await loadActiveRoom(activeGroup.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update reminder.');
+      setError(err instanceof Error ? err.message : 'Unable to create event.');
     }
   }
 
-  async function handleUpdateEventStatus(groupId: string, eventId: string, eventStatus: 'scheduled' | 'live' | 'ended') {
-    setError(null);
+  async function handleRedeemPromo() {
+    if (!activeGroup || !currentUser || !promoInput.trim()) return;
     try {
-      await apiRequest(`/api/groups/${encodeURIComponent(groupId)}/events/${encodeURIComponent(eventId)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ eventStatus }),
+      await apiRequest(`/api/groups/${activeGroup.id}/hype-redeem`, {
+        method: 'POST',
+        body: JSON.stringify({ code: promoInput }),
       });
-      await loadActiveRoom(groupId);
+      setPromoInput('');
+      setFeedback('Hype promo redeemed! Server level boosted.');
+      await loadGroups();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update live status.');
+      setError(err instanceof Error ? err.message : 'Invalid promo code.');
     }
   }
+
+  const communityCategories = Array.from(
+    new Set(['All', 'Joined', ...groups.map((g) => g.category).filter(Boolean)]),
+  );
+  const filteredGroups = [...groups]
+    .filter((g) => {
+      if (communityCategory === 'Joined' && !g.viewerJoined) return false;
+      if (communityCategory !== 'All' && communityCategory !== 'Joined' && g.category !== communityCategory) {
+        return false;
+      }
+      const q = communitySearch.trim().toLowerCase();
+      if (q) return `${g.name} ${g.category} ${g.description}`.toLowerCase().includes(q);
+      return true;
+    })
+    .sort((a, b) => {
+      if (filter === 'popular') return b.memberCount - a.memberCount;
+      if (filter === 'new') return String(b.id || '').localeCompare(String(a.id || ''));
+      return b.hypePoints - a.hypePoints;
+    });
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
-      <div className="flex flex-col gap-4 border-b border-[var(--hp-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Friends &amp; Communities</h1>
-          <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            {sectionTab === 'mutual'
-              ? 'Mutual friends appear when you and another creator follow each other.'
-              : 'Create or join communities · Age eligibility checked privately on the server'}
-          </p>
+    <div className="flex h-[calc(100dvh-64px)] lg:h-dvh flex-col bg-[var(--hp-bg)] text-[var(--hp-text)] overflow-hidden">
+      {/* Compact Top Switcher Bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 sm:px-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSectionTab('communities')}
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+              sectionTab === 'communities'
+                ? 'bg-[#5865F2] text-white'
+                : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
+            }`}
+          >
+            <Hash className="h-3.5 w-3.5" />
+            <span>Servers ({groups.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab('mutual')}
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+              sectionTab === 'mutual'
+                ? 'bg-[#5865F2] text-white'
+                : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}</span>
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1">
-            <button
-              type="button"
-              onClick={() => setSectionTab('mutual')}
-              className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                sectionTab === 'mutual'
-                  ? 'bg-[var(--hp-accent)] text-white'
-                  : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSectionTab('communities')}
-              className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
-                sectionTab === 'communities'
-                  ? 'bg-[var(--hp-accent)] text-white'
-                  : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              Communities ({groups.length})
-            </button>
+        {feedback && (
+          <div className="rounded-md bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
+            {feedback}
           </div>
-
-          {sectionTab === 'communities' && (
-            <>
-              <div className="flex items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1">
-                {(['recommended', 'popular', 'new'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setFilter(tab)}
-                    className={`min-h-[36px] rounded-md px-3 text-xs font-semibold capitalize transition-colors ${
-                      filter === tab
-                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
-                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (!currentUser) {
-                    onRequireAuth();
-                    return;
-                  }
-                  setCreateOpen((v) => !v);
-                }}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
-              >
-                <Plus className="h-4 w-4" />
-                <span>New Community</span>
-              </button>
-            </>
-          )}
-        </div>
+        )}
+        {error && (
+          <div className="flex items-center gap-1 rounded-md bg-red-500/20 px-2.5 py-1 text-[11px] font-semibold text-red-200">
+            <ShieldAlert className="h-3 w-3" />
+            <span className="truncate max-w-[260px]">{error}</span>
+          </div>
+        )}
       </div>
 
+      {/* === MUTUAL FRIENDS TAB === */}
       {sectionTab === 'mutual' ? (
-        <div className="mt-6 space-y-5">
-          {!currentUser ? (
-            <div className="hp-glass rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center">
-              <UserCheck className="mx-auto h-10 w-10 text-[var(--hp-cyan)]" />
-              <h2 className="mt-3 text-lg font-bold">See Your Mutual Friends</h2>
-              <p className="mt-1 text-sm text-[var(--hp-muted)]">
-                Sign in to see creators you mutually follow and jump directly into a conversation.
-              </p>
-              <button
-                type="button"
-                onClick={onRequireAuth}
-                className="mt-5 min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-6 text-sm font-semibold text-white"
-              >
-                Sign In
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-1 items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3.5">
-                  <Search className="h-4 w-4 text-[var(--hp-muted)]" />
-                  <input
-                    type="search"
-                    aria-label="Search mutual friends"
-                    value={mutualSearch}
-                    onChange={(e) => setMutualSearch(e.target.value)}
-                    placeholder="Search mutual friends by name or @username..."
-                    className="min-h-[42px] w-full bg-transparent text-sm text-[var(--hp-text)] focus:outline-none"
-                  />
-                </div>
+        <div className="flex-1 overflow-y-auto px-4 py-6 pb-24 lg:px-8">
+          <div className="mx-auto max-w-5xl space-y-5">
+            {!currentUser ? (
+              <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center">
+                <UserCheck className="mx-auto h-10 w-10 text-[var(--hp-cyan)]" />
+                <h2 className="mt-3 text-lg font-bold">See Your Mutual Friends</h2>
+                <p className="mt-1 text-sm text-[var(--hp-muted)]">
+                  Sign in to see creators you mutually follow and jump straight into DMs.
+                </p>
                 <button
                   type="button"
-                  onClick={() => void loadMutualFriends({ q: mutualSearch, append: false, offset: 0 })}
-                  className="min-h-[42px] shrink-0 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  onClick={onRequireAuth}
+                  className="mt-5 min-h-[42px] rounded-xl bg-[#5865F2] px-6 text-sm font-semibold text-white"
                 >
-                  Refresh List
+                  Sign In
                 </button>
               </div>
-
-              {mutualError && (
-                <div
-                  style={{
-                    backgroundColor: 'var(--hp-danger-bg)',
-                    borderColor: 'var(--hp-danger-border)',
-                    color: 'var(--hp-danger-text)',
-                  }}
-                  className="rounded-xl border px-4 py-3 text-xs"
-                >
-                  {mutualError}
-                </div>
-              )}
-
-              {loadingMutual ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {[1, 2, 3].map((k) => (
-                    <div
-                      key={k}
-                      className="h-32 animate-pulse rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4"
+            ) : (
+              <>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+                    <input
+                      type="search"
+                      value={mutualSearch}
+                      onChange={(e) => setMutualSearch(e.target.value)}
+                      placeholder="Search mutual friends..."
+                      className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-4 text-sm"
                     />
-                  ))}
+                  </div>
                 </div>
-              ) : mutualFriends.length === 0 ? (
-                <div className="hp-glass rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center">
-                  <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
-                  <h2 className="mt-3 text-base font-bold">
-                    {mutualSearch.trim() ? 'No matching mutual friends' : 'No mutual friends yet'}
-                  </h2>
-                  <p className="mt-1 text-sm text-[var(--hp-muted)]">
-                    {mutualSearch.trim()
-                      ? `No mutual friend matched "${mutualSearch.trim()}".`
-                      : 'Mutual friends appear automatically when two HopPic accounts follow each other.'}
-                  </p>
-                </div>
-              ) : (
-                <>
+                {mutualError && (
+                  <p className="rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-xs text-red-200">{mutualError}</p>
+                )}
+                {loadingMutual ? (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {mutualFriends.map((friend) => {
-                      const initials = (friend.displayName || friend.username).slice(0, 2).toUpperCase();
-                      return (
-                        <div
-                          key={friend.id}
-                          className="hp-glass flex flex-col justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 transition-colors hover:border-[var(--hp-border-strong)]"
-                        >
-                          <div className="flex items-start gap-3">
-                            <button
-                              type="button"
-                              onClick={() => onOpenCreatorProfile?.(friend.id)}
-                              className="relative h-12 w-12 shrink-0 rounded-full"
-                              aria-label={`Open ${friend.displayName}'s profile`}
-                            >
-                              {friend.avatarUrl ? (
-                                <img
-                                  src={friend.avatarUrl}
-                                  alt={friend.displayName}
-                                  referrerPolicy="no-referrer"
-                                  className="h-12 w-12 rounded-full border border-[var(--hp-border-strong)] object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] text-sm font-bold">
-                                  {initials}
-                                </div>
-                              )}
-                              {friend.isOnline && (
-                                <span
-                                  aria-label="Online now"
-                                  className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[var(--hp-surface)] bg-emerald-500"
-                                />
-                              )}
-                            </button>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenCreatorProfile?.(friend.id)}
-                                  className="truncate text-sm font-bold text-[var(--hp-text)] hover:underline"
-                                >
-                                  {friend.displayName}
-                                </button>
-                                <span className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[var(--hp-cyan)]">
-                                  <Award className="h-3 w-3" />
-                                  Lv.{friend.level || 1}
-                                </span>
-                              </div>
-                              <div className="truncate text-xs text-[var(--hp-muted)]">
-                                @{friend.username} ·{' '}
-                                {friend.isOnline
-                                  ? 'Active now'
-                                  : friend.lastSeenAt
-                                  ? `Seen ${formatCommentDateTime(friend.lastSeenAt)}`
-                                  : 'Mutual'}
-                              </div>
-                              {friend.bio && (
-                                <p className="mt-1.5 line-clamp-2 text-xs text-[var(--hp-text)]/85">
-                                  {friend.bio}
-                                </p>
-                              )}
-                            </div>
+                    {[1, 2, 3].map((k) => (
+                      <div key={k} className="h-28 animate-pulse rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]" />
+                    ))}
+                  </div>
+                ) : mutualFriends.length === 0 ? (
+                  <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center">
+                    <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
+                    <p className="mt-2 text-sm text-[var(--hp-muted)]">No mutual friends yet.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {mutualFriends.map((friend) => (
+                      <div
+                        key={friend.id}
+                        className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 hover:border-[#5865F2]/60"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="relative">
+                            <AvatarWithDecor
+                              avatarUrl={friend.avatarUrl}
+                              displayName={friend.displayName}
+                              username={friend.username}
+                              size="sm"
+                            />
+                            {friend.isOnline && (
+                              <span className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[var(--hp-surface)] bg-emerald-500" />
+                            )}
                           </div>
-
-                          <div className="flex items-center gap-2 border-t border-[var(--hp-border)] pt-3">
-                            <button
-                              type="button"
-                              onClick={() => onOpenCreatorProfile?.(friend.id)}
-                              className="min-h-[38px] flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-                            >
-                              Profile
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenDirectChat?.({
-                                  userId: friend.id,
-                                  username: friend.username,
-                                  displayName: friend.displayName,
-                                })
-                              }
-                              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3 text-xs font-semibold text-white hover:opacity-95"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                              <span>Message</span>
-                            </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-bold">{friend.displayName}</span>
+                              <span className="font-mono-nums text-[10px] font-bold text-[var(--hp-cyan)]">
+                                Lv.{friend.level || 1}
+                              </span>
+                            </div>
+                            <div className="truncate text-xs text-[var(--hp-muted)]">@{friend.username}</div>
                           </div>
                         </div>
-                      );
-                    })}
+                        <div className="flex gap-2 border-t border-[var(--hp-border)] pt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenCreatorProfile?.(friend.id)}
+                            className="flex-1 min-h-[34px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] text-xs font-semibold"
+                          >
+                            Profile
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenDirectChat?.({
+                                userId: friend.id,
+                                username: friend.username,
+                                displayName: friend.displayName,
+                              })
+                            }
+                            className="flex-1 min-h-[34px] rounded-lg bg-[#5865F2] text-xs font-semibold text-white"
+                          >
+                            Message
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-
-                  {mutualHasMore && (
-                    <div className="flex justify-center pt-2">
-                      <button
-                        type="button"
-                        disabled={loadingMoreMutual}
-                        onClick={() =>
-                          void loadMutualFriends({
-                            q: mutualSearch,
-                            append: true,
-                            offset: mutualFriends.length,
-                          })
-                        }
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-5 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-                      >
-                        {loadingMoreMutual && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        <span>Load more friends</span>
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          )}
+                )}
+                {mutualHasMore && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      disabled={loadingMoreMutual}
+                      onClick={() =>
+                        void loadMutualFriends({ q: mutualSearch, append: true, offset: mutualFriends.length })
+                      }
+                      className="min-h-[38px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-5 text-xs font-semibold"
+                    >
+                      {loadingMoreMutual ? 'Loading...' : 'Load more'}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       ) : (
-        <>
-
-      {createOpen && (
-        <form
-          onSubmit={handleCreateGroup}
-          className="mt-5 space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5"
-        >
-          <h2 className="text-base font-semibold">Create Community</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <input
-              type="text"
-              required
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              placeholder="Community name"
-              className="min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-sm"
-            />
-            <input
-              type="text"
-              value={newGroupCategory}
-              onChange={(e) => setNewGroupCategory(e.target.value)}
-              placeholder="Category (e.g. Music, Film)"
-              className="min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-sm"
-            />
-            <CustomSelect
-              ariaLabel="Community age eligibility"
-              value={newGroupAge}
-              onChange={(val) => setNewGroupAge(val as AgeCategory)}
-              options={[
-                { value: 'teen', label: 'All Eligible (Teen & Adult)' },
-                { value: 'adult', label: 'Adult 18+ Only' },
-              ]}
-            />
-          </div>
-          <textarea
-            rows={2}
-            value={newGroupDesc}
-            onChange={(e) => setNewGroupDesc(e.target.value)}
-            placeholder="Describe what this group shares..."
-            className="w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3 text-sm"
-          />
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
-            >
-              Create
-            </button>
+        /* === DISCORD-STYLE WORKSPACE === */
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* 1. Far-Left Vertical Server Rail */}
+          <aside
+            aria-label="Community servers rail"
+            className="flex w-[64px] shrink-0 flex-col items-center gap-2.5 overflow-y-auto no-scrollbar border-r border-black/40 bg-[#1e1f22] py-3"
+          >
+            {/* Discover Servers Button */}
             <button
               type="button"
-              onClick={() => setCreateOpen(false)}
-              className="min-h-[40px] rounded-lg border border-[var(--hp-border)] px-4 text-xs text-[var(--hp-muted)]"
+              title="Discover Servers"
+              onClick={() => setServerView('discover')}
+              className={`group relative flex h-11 w-11 items-center justify-center transition-all ${
+                serverView === 'discover'
+                  ? 'rounded-2xl bg-[#23a559] text-white'
+                  : 'rounded-[22px] bg-[#313338] text-[#23a559] hover:rounded-2xl hover:bg-[#23a559] hover:text-white'
+              }`}
             >
-              Cancel
+              {serverView === 'discover' && (
+                <span className="absolute -left-2.5 h-8 w-1 rounded-r-full bg-white" />
+              )}
+              <Compass className="h-5 w-5" />
             </button>
-          </div>
-        </form>
-      )}
 
-      {error && (
-        <div
-          style={{
-            backgroundColor: 'var(--hp-danger-bg)',
-            borderColor: 'var(--hp-danger-border)',
-            color: 'var(--hp-danger-text)',
-          }}
-          className="mt-4 flex items-center gap-2 rounded-lg border px-4 py-3 text-sm"
-        >
-          <ShieldAlert className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-      {feedback && (
-        <div className="mt-4 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 py-3 text-sm text-[var(--hp-text)]">
-          {feedback}
-        </div>
-      )}
+            <div className="h-px w-8 bg-white/10" />
 
-      {/* Upgraded Search & Category Chips */}
-      <div className="mt-5 space-y-3">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
-            <input
-              type="search"
-              aria-label="Search communities"
-              value={communitySearch}
-              onChange={(e) => setCommunitySearch(e.target.value)}
-              placeholder="Search communities by name, topic, or vibe..."
-              className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-3.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70"
-            />
-          </div>
-          <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
-            <Flame className="h-3.5 w-3.5 text-amber-300" />
-            <span className="font-mono-nums">{filteredGroups.length} active</span>
-            <span>·</span>
-            <span className="font-mono-nums">{groups.filter((g) => g.viewerJoined).length} joined</span>
-          </div>
-        </div>
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-          {communityCategories.map((cat) => {
-            const active = communityCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCommunityCategory(cat)}
-                className={`shrink-0 min-h-[34px] rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[var(--hp-cyan)] bg-[var(--hp-brand-soft)] text-[var(--hp-text)]'
-                    : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                }`}
-              >
-                {cat}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {loading ? (
-        <p className="mt-8 text-sm text-[var(--hp-muted)]">Loading communities...</p>
-      ) : filteredGroups.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center">
-          <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
-          <h2 className="mt-3 text-base font-semibold">
-            {groups.length === 0 ? 'No communities created yet' : 'No matching communities'}
-          </h2>
-          <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            {groups.length === 0
-              ? 'Create the first community to get started.'
-              : 'Try clearing your search or choosing another category.'}
-          </p>
-        </div>
-      ) : (
-        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Upgraded Discovery Cards */}
-          <div className="space-y-3 lg:col-span-5">
-            {filteredGroups.map((g, idx) => {
-              const selected = activeGroup?.id === g.id;
-              const fillPct = Math.min(100, Math.round((g.memberCount / Math.max(1, g.maxMembers)) * 100));
-              const accents = [
-                'from-sky-500 via-blue-600 to-indigo-700',
-                'from-purple-500 via-fuchsia-600 to-rose-600',
-                'from-emerald-500 via-teal-600 to-cyan-700',
-                'from-amber-500 via-orange-600 to-red-600',
-              ];
+            {/* Server Icons */}
+            {groups.map((g) => {
+              const isSelected = serverView === 'server' && activeGroup?.id === g.id;
+              const abbr = g.name
+                .split(/\s+/)
+                .map((w) => w[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase();
               return (
                 <button
                   key={g.id}
                   type="button"
-                  onClick={() => setSelectedGroupId(g.id)}
-                  className={`w-full overflow-hidden rounded-2xl border text-left transition-all ${
-                    selected
-                      ? 'border-[var(--hp-cyan)] bg-[var(--hp-surface-2)] shadow-lg'
-                      : 'border-[var(--hp-border)] bg-[var(--hp-surface)] hover:border-[var(--hp-border-strong)] hover:bg-[var(--hp-surface-2)]/60'
+                  title={`${g.name} (${g.memberCount} members)`}
+                  onClick={() => {
+                    setSelectedGroupId(g.id);
+                    setServerView('server');
+                    setActiveChannelId('general');
+                    setMobileChannelsOpen(false);
+                  }}
+                  className={`group relative flex h-11 w-11 shrink-0 items-center justify-center overflow-visible font-bold text-xs text-white transition-all ${
+                    isSelected
+                      ? 'rounded-2xl'
+                      : 'rounded-[22px] hover:rounded-2xl'
                   }`}
                 >
-                  <div className={`h-2 w-full bg-gradient-to-r ${accents[idx % accents.length]}`} />
-                  <div className="p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded-md bg-[var(--hp-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--hp-cyan)]">
-                            {g.category || 'Community'}
-                          </span>
-                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-amber-200">
-                            Lv.{g.level}
-                          </span>
-                          {g.viewerJoined && (
-                            <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
-                              Joined
-                            </span>
-                          )}
-                        </div>
-                        <h2 className="mt-1.5 text-base font-bold truncate text-[var(--hp-text)]">{g.name}</h2>
-                      </div>
-                      {g.ageCategory === 'adult' && (
-                        <Lock className="mt-1 h-4 w-4 shrink-0 text-[var(--hp-warn-text)]" aria-label="18+ eligibility required" />
-                      )}
-                    </div>
-                    <p className="mt-1.5 text-xs text-[var(--hp-muted)] line-clamp-2">{g.description}</p>
-                    <div className="mt-3 flex items-center justify-between text-[11px] text-[var(--hp-muted)] font-mono-nums">
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="h-3.5 w-3.5" />
-                        {g.memberCount}/{g.maxMembers}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-amber-200">
-                        <Flame className="h-3.5 w-3.5" />
-                        {g.hypePoints} Hype
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-bg)]">
-                      <div
-                        className={`h-full rounded-full bg-gradient-to-r ${accents[idx % accents.length]}`}
-                        style={{ width: `${fillPct}%` }}
-                      />
-                    </div>
+                  {isSelected && (
+                    <span className="absolute -left-2.5 h-8 w-1 rounded-r-full bg-white" />
+                  )}
+                  <div
+                    className={`flex h-full w-full items-center justify-center overflow-hidden transition-all ${
+                      isSelected ? 'rounded-2xl ring-2 ring-[#5865F2]' : 'rounded-[22px] group-hover:rounded-2xl'
+                    } bg-gradient-to-br ${serverGradient(g.id)}`}
+                  >
+                    {g.coverUrl || g.bannerUrl ? (
+                      <img src={g.coverUrl || g.bannerUrl} alt={g.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <span>{abbr || 'HP'}</span>
+                    )}
                   </div>
+                  {g.viewerJoined && (
+                    <span className="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[#1e1f22] bg-[#23a559]" />
+                  )}
                 </button>
               );
             })}
-          </div>
 
-          {/* Active Community */}
-          {activeGroup && (
-            <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] overflow-hidden lg:col-span-7">
-              <div className="border-b border-[var(--hp-border)] bg-[var(--hp-surface-2)] px-5 py-5">
-                {(activeGroup.coverUrl || activeGroup.bannerUrl) && (
-                  <img
-                    src={activeGroup.coverUrl || activeGroup.bannerUrl}
-                    alt={`${activeGroup.name} banner`}
-                    className="mb-3 h-28 w-full rounded-lg object-cover border border-[var(--hp-border)]"
-                  />
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-[var(--hp-muted)]">{activeGroup.category}</p>
-                    <h2 className="text-xl font-bold">{activeGroup.name}</h2>
-                  </div>
-                  <div className="flex items-center gap-2">
+            {/* Add Server Button */}
+            <button
+              type="button"
+              title="Create a Server"
+              onClick={() => {
+                if (!currentUser) {
+                  onRequireAuth();
+                  return;
+                }
+                setCreateOpen(true);
+              }}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[22px] bg-[#313338] text-[#23a559] transition-all hover:rounded-2xl hover:bg-[#23a559] hover:text-white"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          </aside>
+
+          {/* 2. Server Discovery View OR Active Discord Server Workspace */}
+          {serverView === 'discover' || (!loading && !activeGroup) ? (
+            <div className="flex-1 overflow-y-auto bg-[#313338] p-4 sm:p-6 pb-24">
+              <div className="mx-auto max-w-5xl space-y-5">
+                <div className="rounded-2xl bg-gradient-to-r from-[#5865F2] via-[#4752c4] to-[#7c3aed] p-6 text-white shadow-xl">
+                  <h1 className="text-2xl font-black tracking-tight">Find Your Community on HopPic</h1>
+                  <p className="mt-1 text-sm text-white/85">
+                    Join Discord-style creator servers with categorized channels, pinned clips, emoji reactions &amp; voice hangouts.
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <div className="relative flex-1 min-w-[220px] max-w-md">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70" />
+                      <input
+                        type="search"
+                        value={communitySearch}
+                        onChange={(e) => setCommunitySearch(e.target.value)}
+                        placeholder="Explore servers..."
+                        className="min-h-[40px] w-full rounded-xl bg-black/30 pl-9 pr-3 text-sm text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-white/40"
+                      />
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleJoinToggle(activeGroup.id)}
-                      className={`min-h-[40px] rounded-lg px-4 text-sm font-semibold transition-colors ${
+                      onClick={() => {
+                        if (!currentUser) {
+                          onRequireAuth();
+                          return;
+                        }
+                        setCreateOpen(true);
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-bold text-[#313338] hover:bg-white/90"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Create Server</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {communityCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setCommunityCategory(cat)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                          communityCategory === cat
+                            ? 'bg-[#5865F2] text-white'
+                            : 'bg-[#2b2d31] text-[#b5bac1] hover:bg-[#3f4147] hover:text-white'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-1 rounded-lg bg-[#2b2d31] p-1">
+                    {(['recommended', 'popular', 'new'] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setFilter(t)}
+                        className={`rounded px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                          filter === t ? 'bg-[#404249] text-white' : 'text-[#949ba4]'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredGroups.map((g) => (
+                    <div
+                      key={g.id}
+                      onClick={() => {
+                        setSelectedGroupId(g.id);
+                        setServerView('server');
+                      }}
+                      className="group cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[#232428] transition-all hover:-translate-y-0.5 hover:border-[#5865F2]/70 hover:shadow-xl"
+                    >
+                      <div className={`relative h-24 bg-gradient-to-br ${serverGradient(g.id)}`}>
+                        {(g.coverUrl || g.bannerUrl) && (
+                          <img src={g.coverUrl || g.bannerUrl} alt={g.name} className="h-full w-full object-cover" />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#232428] via-transparent to-transparent" />
+                        <span className="absolute left-3 top-2.5 rounded-md bg-black/55 px-2 py-0.5 text-[10px] font-bold uppercase text-white backdrop-blur-sm">
+                          {g.category}
+                        </span>
+                        {g.ageCategory === 'adult' && (
+                          <span className="absolute right-3 top-2.5 inline-flex items-center gap-1 rounded-md bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-bold text-black">
+                            <Lock className="h-2.5 w-2.5" /> 18+
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-2 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="truncate text-base font-bold text-white">{g.name}</h2>
+                          <span className="rounded bg-[#5865F2]/20 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-[#a5b4fc]">
+                            Lv.{g.level}
+                          </span>
+                        </div>
+                        <p className="line-clamp-2 text-xs text-[#b5bac1]">{g.description || 'Active creator community server.'}</p>
+                        <div className="flex items-center justify-between pt-1 text-[11px] text-[#949ba4]">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-2 w-2 rounded-full bg-[#23a559]" />
+                            {g.memberCount} Members
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-amber-300">
+                            <Flame className="h-3 w-3" />
+                            {g.hypePoints} Hype
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : activeGroup && (
+            <>
+              {/* 2. Channel Sidebar (Desktop permanent, mobile toggle drawer) */}
+              <aside
+                className={`${
+                  mobileChannelsOpen ? 'fixed inset-y-0 left-[64px] z-40 flex' : 'hidden md:flex'
+                } w-60 shrink-0 flex-col border-r border-black/30 bg-[#2b2d31]`}
+              >
+                {/* Server Header */}
+                <div className="relative border-b border-black/30 bg-[#232428] px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="truncate text-sm font-bold text-white">{activeGroup.name}</h2>
+                        {activeGroup.ageCategory === 'adult' && <Lock className="h-3 w-3 shrink-0 text-amber-300" />}
+                      </div>
+                      <p className="text-[10px] text-[#949ba4]">
+                        {activeGroup.memberCount} members · Lv.{activeGroup.level} · {activeGroup.hypePoints} Hype
+                      </p>
+                    </div>
+                    {mobileChannelsOpen && (
+                      <button type="button" onClick={() => setMobileChannelsOpen(false)} className="text-[#949ba4] md:hidden">
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-2.5 flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleJoinToggle(activeGroup.id)}
+                      className={`flex-1 rounded-md py-1.5 text-[11px] font-bold transition-colors ${
                         activeGroup.viewerJoined
-                          ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
-                          : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                          ? 'bg-[#3f4147] text-[#dbdee1] hover:bg-[#4e5058]'
+                          : 'bg-[#5865F2] text-white hover:bg-[#4752c4]'
                       }`}
                     >
-                      {activeGroup.viewerJoined ? `Joined (${activeGroup.viewerRole || 'Member'})` : 'Join'}
+                      {activeGroup.viewerJoined ? `Joined · ${activeGroup.viewerRole || 'Member'}` : 'Join Server'}
                     </button>
                     <button
                       type="button"
+                      onClick={() => setInviteOpen((v) => !v)}
+                      title="Invite Member"
+                      className="rounded-md bg-[#3f4147] px-2 text-[#dbdee1] hover:bg-[#4e5058]"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Categorized Channels */}
+                <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
+                  {groupedChannels.map(([categoryName, chans]) => (
+                    <div key={categoryName} className="space-y-0.5">
+                      <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#949ba4]">
+                        <span>{categoryName}</span>
+                        {canManageServer && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewChannelCategory(categoryName);
+                              setCreateChannelOpen(true);
+                            }}
+                            title={`Create channel in ${categoryName}`}
+                            className="hover:text-white"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {chans.map((ch) => {
+                        const active = activeChannel?.id === ch.id;
+                        const Icon =
+                          ch.kind === 'announcement'
+                            ? Megaphone
+                            : ch.kind === 'voice'
+                            ? Volume2
+                            : ch.kind === 'showcase'
+                            ? Sparkles
+                            : Hash;
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveChannelId(ch.id);
+                              setMobileChannelsOpen(false);
+                              setReplyingTo(null);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium transition-colors ${
+                              active
+                                ? 'bg-[#404249] text-white'
+                                : 'text-[#949ba4] hover:bg-[#35373c] hover:text-[#dbdee1]'
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0 opacity-80" />
+                            <span className="truncate">{ch.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+
+                  {/* Events Shortcut */}
+                  <div className="border-t border-white/10 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowEventsDrawer((v) => !v)}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-semibold text-[#b5bac1] hover:bg-[#35373c] hover:text-white"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-emerald-400" />
+                        Server Events
+                      </span>
+                      <span className="rounded bg-[#5865F2] px-1.5 text-[10px] font-bold text-white">
+                        {activeEvents.length}
+                      </span>
+                    </button>
+                    {activeGroup.viewerJoined && (
+                      <div className="mt-2 px-1 space-y-1.5">
+                        <div className="flex gap-1">
+                          <input
+                            type="text"
+                            value={promoInput}
+                            onChange={(e) => setPromoInput(e.target.value)}
+                            placeholder="Hype code..."
+                            className="min-w-0 flex-1 rounded bg-[#1e1f22] px-2 py-1 text-[11px] text-white placeholder:text-[#949ba4]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleRedeemPromo()}
+                            className="rounded bg-amber-500 px-2 py-1 text-[10px] font-bold text-black"
+                          >
+                            Boost
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bottom User Panel (Discord style) */}
+                <div className="flex items-center gap-2 border-t border-black/40 bg-[#232428] px-2.5 py-2">
+                  <AvatarWithDecor
+                    avatarUrl={currentUser?.avatarUrl}
+                    displayName={currentUser?.displayName || 'Guest'}
+                    username={currentUser?.username || 'guest'}
+                    decorId={currentUser?.equippedAvatarDecorId}
+                    size="xs"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-bold text-white">
+                      {currentUser?.displayName || 'Guest Viewer'}
+                    </div>
+                    <div className="truncate text-[10px] text-[#23a559]">
+                      {currentUser ? '● Online' : 'Sign in to chat'}
+                    </div>
+                  </div>
+                </div>
+              </aside>
+
+              {/* 3. Main Message Stage */}
+              <section className="flex min-w-0 flex-1 flex-col bg-[#313338]">
+                {/* Channel Top Bar */}
+                <header className="flex shrink-0 items-center justify-between gap-2 border-b border-black/30 bg-[#313338] px-3 py-2.5 sm:px-4">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMobileChannelsOpen(true)}
+                      className="rounded bg-[#2b2d31] p-1.5 text-[#dbdee1] md:hidden"
+                      aria-label="Open channels"
+                    >
+                      <Hash className="h-4 w-4" />
+                    </button>
+                    {activeChannel?.kind === 'announcement' ? (
+                      <Megaphone className="h-5 w-5 shrink-0 text-[#949ba4]" />
+                    ) : activeChannel?.kind === 'voice' ? (
+                      <Volume2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                    ) : (
+                      <Hash className="h-5 w-5 shrink-0 text-[#949ba4]" />
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-bold text-white">{activeChannel?.name || 'general'}</h3>
+                      {activeChannel?.description && (
+                        <p className="hidden truncate text-[11px] text-[#949ba4] sm:block">{activeChannel.description}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      title="Pinned Messages"
+                      onClick={() => setShowPinnedDrawer((v) => !v)}
+                      className={`inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold ${
+                        showPinnedDrawer ? 'bg-[#404249] text-white' : 'text-[#b5bac1] hover:bg-[#3f4147]'
+                      }`}
+                    >
+                      <Pin className="h-4 w-4" />
+                      {pinnedMessages.length > 0 && <span className="text-[10px]">{pinnedMessages.length}</span>}
+                    </button>
+                    <button
+                      type="button"
+                      title="Events"
+                      onClick={() => setShowEventsDrawer((v) => !v)}
+                      className={`flex h-8 w-8 items-center justify-center rounded ${
+                        showEventsDrawer ? 'bg-[#404249] text-white' : 'text-[#b5bac1] hover:bg-[#3f4147]'
+                      }`}
+                    >
+                      <Calendar className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Toggle Member List"
+                      onClick={() => setShowMembersRail((v) => !v)}
+                      className={`hidden h-8 w-8 items-center justify-center rounded lg:flex ${
+                        showMembersRail ? 'bg-[#404249] text-white' : 'text-[#b5bac1] hover:bg-[#3f4147]'
+                      }`}
+                    >
+                      <Users className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Report Server"
                       onClick={() =>
                         onOpenReportModal({
                           targetType: 'group',
@@ -957,347 +1179,531 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           targetLabel: activeGroup.name,
                         })
                       }
-                      className="min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                      className="flex h-8 w-8 items-center justify-center rounded text-[#b5bac1] hover:bg-[#3f4147] hover:text-red-300"
                     >
-                      Report
+                      <ShieldAlert className="h-4 w-4" />
                     </button>
                   </div>
-                </div>
-              </div>
+                </header>
 
-              <div className="p-5 space-y-6">
-                <div className="grid grid-cols-3 gap-3 border-b border-[var(--hp-border)] pb-5 text-center">
-                  <div>
-                    <div className="font-mono-nums text-lg font-bold">{activeGroup.memberCount}</div>
-                    <div className="text-xs text-[var(--hp-muted)]">Members</div>
-                  </div>
-                  <div>
-                    <div className="font-mono-nums text-lg font-bold">L{activeGroup.level}</div>
-                    <div className="text-xs text-[var(--hp-muted)]">Group Level</div>
-                  </div>
-                  <div>
-                    <div className="font-mono-nums text-lg font-bold">{activeGroup.hypePoints}</div>
-                    <div className="text-xs text-[var(--hp-muted)]">Hype Points</div>
-                  </div>
-                </div>
+                {/* Inline Invite Bar */}
+                {inviteOpen && (
+                  <form
+                    onSubmit={(e) => void handleInviteToRoom(e)}
+                    className="flex items-center gap-2 border-b border-white/10 bg-[#2b2d31] px-4 py-2"
+                  >
+                    <input
+                      type="text"
+                      value={inviteUsername}
+                      onChange={(e) => setInviteUsername(e.target.value)}
+                      placeholder="Invite creator by @username..."
+                      className="min-h-[34px] flex-1 rounded-md bg-[#1e1f22] px-3 text-xs text-white"
+                    />
+                    <button type="submit" className="min-h-[34px] rounded-md bg-[#5865F2] px-3 text-xs font-bold text-white">
+                      Send Invite
+                    </button>
+                    <button type="button" onClick={() => setInviteOpen(false)} className="text-[#949ba4]">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </form>
+                )}
 
-                {/* Member-Only Room Chat */}
-                <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold">
-                      <MessageCircle className="h-4 w-4 text-[var(--hp-cyan)]" />
-                      <span>Community Room Chat</span>
-                    </h3>
-                    <span className="text-[11px] text-[var(--hp-muted)]">
-                      {activeGroup.viewerJoined ? 'Live members chat' : 'Members only'}
-                    </span>
-                  </div>
-
-                  {!activeGroup.viewerJoined ? (
-                    <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 text-center text-xs text-[var(--hp-muted)]">
-                      Join this community to access member-only room chat and event reminders.
+                {/* Pinned Messages Panel */}
+                {showPinnedDrawer && (
+                  <div className="border-b border-white/10 bg-[#2b2d31] px-4 py-3 space-y-2 max-h-44 overflow-y-auto">
+                    <div className="flex items-center justify-between text-xs font-bold text-white">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Pin className="h-3.5 w-3.5 text-amber-300" />
+                        Pinned in #{activeChannel?.name}
+                      </span>
+                      <button type="button" onClick={() => setShowPinnedDrawer(false)} className="text-[#949ba4]">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  ) : (
-                    <>
-                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                        {loadingRoom && roomMessages.length === 0 ? (
-                          <p className="text-xs text-[var(--hp-muted)]">Loading room messages...</p>
-                        ) : roomMessages.length === 0 ? (
-                          <p className="text-xs text-[var(--hp-muted)]">No messages yet. Say hello to the room!</p>
-                        ) : (
-                          roomMessages.map((m) => (
-                            <div
-                              key={m.id}
-                              className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-[var(--hp-text)]">
-                                  @{m.senderUsername}{' '}
-                                  <span className="text-[10px] font-normal text-[var(--hp-cyan)]">
-                                    · {m.senderRole}
-                                  </span>
-                                </span>
-                                <span className="text-[10px] text-[var(--hp-muted)]">
-                                  {formatCommentDateTime(m.createdAt)}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-[var(--hp-text)]/90">{m.body}</p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                      <form onSubmit={(e) => void handleSendRoomMessage(e)} className="flex gap-2">
-                        <input
-                          type="text"
-                          value={roomMessageInput}
-                          onChange={(e) => setRoomMessageInput(e.target.value)}
-                          placeholder={`Message ${activeGroup.name}...`}
-                          aria-label="Community room message"
-                          className="min-h-[40px] flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
-                        />
-                        <button
-                          type="submit"
-                          disabled={sendingRoomMsg || !roomMessageInput.trim()}
-                          aria-label="Send room message"
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-white disabled:opacity-50"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          <span>Send</span>
-                        </button>
-                      </form>
-                    </>
-                  )}
-                </div>
-
-                {/* Members & Invite Panel */}
-                {activeGroup.viewerJoined && (
-                  <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="flex items-center gap-2 text-sm font-semibold">
-                        <UserPlus className="h-4 w-4 text-[var(--hp-cyan)]" />
-                        <span>Room Members ({roomMembers.length})</span>
-                      </h3>
-                      <form onSubmit={(e) => void handleInviteToRoom(e)} className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={inviteUsername}
-                          onChange={(e) => setInviteUsername(e.target.value)}
-                          placeholder="Invite @username"
-                          aria-label="Invite user by username"
-                          className="min-h-[34px] w-36 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-xs"
-                        />
-                        <button
-                          type="submit"
-                          className="min-h-[34px] rounded-lg bg-[var(--hp-surface-2)] px-3 text-xs font-semibold text-[var(--hp-text)]"
-                        >
-                          Invite
-                        </button>
-                      </form>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {roomMembers.slice(0, 10).map((mem) => {
-                        const canManageRoles =
-                          ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole || '') &&
-                          mem.role !== 'Owner' &&
-                          mem.userId !== currentUser?.id;
-                        return (
-                          <div
-                            key={mem.userId}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => onOpenCreatorProfile?.(mem.userId)}
-                              className="min-w-0 truncate text-left font-medium hover:underline"
-                            >
-                              @{mem.username}
-                            </button>
-                            {canManageRoles ? (
-                              <select
-                                aria-label={`Role for @${mem.username}`}
-                                value={mem.role}
-                                onChange={(e) => void handleRoleChange(mem.userId, e.target.value as GroupRole)}
-                                className="rounded border border-[var(--hp-border)] bg-[var(--hp-bg)] px-1.5 py-0.5 text-[11px]"
-                              >
-                                <option value="Member">Member</option>
-                                <option value="Helper">Helper</option>
-                                <option value="VIP">VIP</option>
-                                <option value="Moderator">Moderator</option>
-                                <option value="Admin">Admin</option>
-                              </select>
-                            ) : (
-                              <span className="shrink-0 text-[11px] font-semibold text-[var(--hp-cyan)]">{mem.role}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                    {pinnedMessages.length === 0 ? (
+                      <p className="text-xs text-[#949ba4]">No pinned messages yet. Mods can pin important messages.</p>
+                    ) : (
+                      pinnedMessages.map((pm) => (
+                        <div key={`pin-${pm.id}`} className="rounded-lg bg-[#1e1f22] px-3 py-2 text-xs">
+                          <span className={`font-bold ${ROLE_COLOR[pm.senderRole]}`}>@{pm.senderUsername}</span>
+                          <p className="mt-0.5 text-[#dbdee1]">{pm.body}</p>
+                        </div>
+                      ))
+                    )}
                   </div>
                 )}
 
-                <div>
-                  <h3 className="flex items-center gap-2 text-sm font-semibold">
-                    <Users className="h-4 w-4" />
-                    Rules &amp; Eligibility
-                  </h3>
-                  <ul className="mt-2 space-y-1 text-sm text-[var(--hp-muted)]">
-                    {activeGroup.rules.map((r, idx) => (
-                      <li key={idx}>• {r}</li>
+                {/* Events Drawer */}
+                {showEventsDrawer && (
+                  <div className="border-b border-white/10 bg-[#2b2d31] px-4 py-3 space-y-2 max-h-56 overflow-y-auto">
+                    <div className="flex items-center justify-between text-xs font-bold text-white">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                        Server Events ({activeEvents.length})
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {canManageServer && (
+                          <button
+                            type="button"
+                            onClick={() => setEventOpen((v) => !v)}
+                            className="rounded bg-[#5865F2] px-2 py-0.5 text-[10px] font-bold text-white"
+                          >
+                            + Event
+                          </button>
+                        )}
+                        <button type="button" onClick={() => setShowEventsDrawer(false)} className="text-[#949ba4]">
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {eventOpen && (
+                      <form onSubmit={(e) => void handleCreateEvent(e)} className="flex flex-col gap-1.5 sm:flex-row">
+                        <input
+                          required
+                          value={newEventTitle}
+                          onChange={(e) => setNewEventTitle(e.target.value)}
+                          placeholder="Event title..."
+                          className="min-h-[32px] flex-1 rounded bg-[#1e1f22] px-2.5 text-xs text-white"
+                        />
+                        <input
+                          value={newEventDesc}
+                          onChange={(e) => setNewEventDesc(e.target.value)}
+                          placeholder="Details..."
+                          className="min-h-[32px] flex-1 rounded bg-[#1e1f22] px-2.5 text-xs text-white"
+                        />
+                        <button type="submit" className="min-h-[32px] rounded bg-emerald-600 px-3 text-xs font-bold text-white">
+                          Save
+                        </button>
+                      </form>
+                    )}
+                    {activeEvents.map((ev) => (
+                      <div key={ev.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#1e1f22] px-3 py-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{ev.title}</div>
+                          <div className="text-[11px] text-[#949ba4] truncate">{ev.description}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenLiveStream?.()}
+                          className="shrink-0 inline-flex items-center gap-1 rounded bg-[#5865F2] px-2.5 py-1 text-[10px] font-bold text-white"
+                        >
+                          <Radio className="h-3 w-3" />
+                          Join
+                        </button>
+                      </div>
                     ))}
-                  </ul>
-                </div>
-
-                <div className="border-t border-[var(--hp-border)] pt-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold">
-                      <Calendar className="h-4 w-4" />
-                      Community Events
-                    </h3>
-                    {activeGroup.viewerJoined && ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole || '') && (
-                      <button
-                        type="button"
-                        onClick={() => setEventOpen((v) => !v)}
-                        className="text-xs font-semibold text-[var(--hp-text)] underline"
-                      >
-                        + Add Event
-                      </button>
+                    {activeEvents.length === 0 && (
+                      <p className="text-xs text-[#949ba4]">No scheduled server events yet.</p>
                     )}
                   </div>
+                )}
 
-                  {eventOpen && (
-                    <form onSubmit={(e) => handleCreateEvent(e, activeGroup.id)} className="mt-3 space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3">
-                      <input
-                        type="text"
-                        required
-                        value={newEventTitle}
-                        onChange={(e) => setNewEventTitle(e.target.value)}
-                        placeholder="Event title"
-                        className="w-full min-h-[38px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={newEventDesc}
-                        onChange={(e) => setNewEventDesc(e.target.value)}
-                        placeholder="Details"
-                        className="w-full min-h-[38px] rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-sm"
-                      />
-                      <button
-                        type="submit"
-                        className="min-h-[36px] rounded-md bg-[var(--hp-accent)] px-3 text-xs font-semibold text-[var(--hp-accent-text)]"
-                      >
-                        Schedule Event
-                      </button>
-                    </form>
-                  )}
-
-                  {activeEvents.length === 0 ? (
-                    <p className="mt-2 text-sm text-[var(--hp-muted)]">No scheduled events yet.</p>
-                  ) : (
-                    <div className="mt-3 space-y-3">
-                      {activeEvents.map((ev) => {
-                        const isHostOrMod =
-                          Boolean(currentUser && ev.hostUserId === currentUser.id) ||
-                          ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole || '');
-                        return (
-                          <div key={ev.id} className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-sm">{ev.title}</span>
-                                <span
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                                    ev.eventStatus === 'live'
-                                      ? 'bg-emerald-500/20 text-emerald-300'
-                                      : ev.eventStatus === 'ended'
-                                      ? 'bg-white/10 text-[var(--hp-muted)]'
-                                      : 'bg-[var(--hp-accent)]/20 text-[var(--hp-cyan)]'
-                                  }`}
-                                >
-                                  {ev.eventStatus || 'scheduled'}
-                                </span>
-                              </div>
-                              <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
-                                {ev.goingCount} going · {ev.interestedCount} interested
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                              {ev.category} · {ev.durationMinutes} min
-                            </p>
-                            <p className="mt-2 text-sm text-[var(--hp-text)]/90">{ev.description}</p>
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              {(['going', 'interested', 'cant_attend'] as const).map((status) => (
-                                <button
-                                  key={status}
-                                  type="button"
-                                  onClick={() => handleRsvp(activeGroup.id, ev.id, status)}
-                                  className={`min-h-[36px] rounded-md px-3 text-xs font-medium ${
-                                    ev.viewerRsvp === status
-                                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                                      : 'border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                                  }`}
-                                >
-                                  {status === 'going'
-                                    ? 'Going'
-                                    : status === 'interested'
-                                    ? 'Interested'
-                                    : "Can't Attend"}
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleEventReminder(activeGroup.id, ev.id)}
-                                className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-3 text-xs font-medium ${
-                                  ev.viewerReminded
-                                    ? 'border border-[var(--hp-cyan)] text-[var(--hp-cyan)]'
-                                    : 'border border-[var(--hp-border)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                                }`}
-                              >
-                                <Bell className="h-3.5 w-3.5" />
-                                <span>{ev.viewerReminded ? 'Reminder On' : 'Remind Me'}</span>
-                              </button>
-                              {onOpenLiveStream && ev.eventStatus === 'live' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenLiveStream(ev.liveStreamId || undefined)}
-                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-emerald-600 px-3 text-xs font-semibold text-white"
-                                >
-                                  <Radio className="h-3.5 w-3.5" />
-                                  <span>Open HopPic LIVE</span>
-                                </button>
-                              )}
-                              {isHostOrMod && ev.eventStatus !== 'live' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleUpdateEventStatus(activeGroup.id, ev.id, 'live')}
-                                  className="min-h-[36px] rounded-md border border-[var(--hp-border)] px-3 text-xs font-medium text-[var(--hp-cyan)]"
-                                >
-                                  Go Live
-                                </button>
-                              )}
-                              {isHostOrMod && ev.eventStatus === 'live' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleUpdateEventStatus(activeGroup.id, ev.id, 'ended')}
-                                  className="min-h-[36px] rounded-md border border-[var(--hp-border)] px-3 text-xs font-medium text-[var(--hp-muted)]"
-                                >
-                                  End Live
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                {/* Voice Channel Banner */}
+                {activeChannel?.kind === 'voice' ? (
+                  <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 ring-4 ring-emerald-500/15">
+                      <Volume2 className="h-10 w-10" />
                     </div>
-                  )}
-                </div>
-
-                <div className="border-t border-[var(--hp-border)] pt-5">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold">
-                    <Flame className="h-4 w-4" />
-                    Redeem Hype Promo Code
-                  </h3>
-                  <div className="mt-2.5 flex gap-2">
-                    <input
-                      type="text"
-                      value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                      placeholder="Enter Hype promo code"
-                      className="flex-1 min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 font-mono-nums text-sm uppercase"
-                    />
+                    <h3 className="mt-4 text-xl font-bold text-white">{activeChannel.name}</h3>
+                    <p className="mt-1 max-w-sm text-sm text-[#b5bac1]">
+                      Jump into the live audio/video watch party with members of {activeGroup.name}.
+                    </p>
                     <button
                       type="button"
-                      onClick={() => handleRedeemPromo(activeGroup.id)}
-                      className="min-h-[42px] rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+                      onClick={() => onOpenLiveStream?.()}
+                      className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#23a559] px-6 text-sm font-bold text-white hover:bg-[#1e914d]"
                     >
-                      Redeem
+                      <Radio className="h-4 w-4" />
+                      Connect to Voice Stage
                     </button>
                   </div>
-                </div>
-              </div>
-            </div>
+                ) : (
+                  <>
+                    {/* Messages Stream */}
+                    <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
+                      <div className="mb-5 border-b border-white/10 pb-4">
+                        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#404249] text-white">
+                          <Hash className="h-7 w-7" />
+                        </div>
+                        <h3 className="mt-3 text-xl font-black text-white">Welcome to #{activeChannel?.name}!</h3>
+                        <p className="mt-1 text-xs text-[#949ba4]">
+                          {activeChannel?.description || `This is the start of #${activeChannel?.name} in ${activeGroup.name}.`}
+                        </p>
+                      </div>
+
+                      {!activeGroup.viewerJoined ? (
+                        <div className="rounded-xl border border-[#5865F2]/40 bg-[#5865F2]/15 p-5 text-center space-y-3">
+                          <Bell className="mx-auto h-7 w-7 text-[#a5b4fc]" />
+                          <p className="text-sm font-semibold text-white">Join {activeGroup.name} to view &amp; send messages</p>
+                          <button
+                            type="button"
+                            onClick={() => void handleJoinToggle(activeGroup.id)}
+                            className="min-h-[40px] rounded-xl bg-[#5865F2] px-6 text-xs font-bold text-white hover:bg-[#4752c4]"
+                          >
+                            Join Server Now
+                          </button>
+                        </div>
+                      ) : loadingRoom && channelMessages.length === 0 ? (
+                        <div className="flex items-center gap-2 text-xs text-[#949ba4]">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Loading messages...
+                        </div>
+                      ) : channelMessages.length === 0 ? (
+                        <p className="text-xs text-[#949ba4]">Quiet in here… send the first message in #{activeChannel?.name}!</p>
+                      ) : (
+                        channelMessages.map((m) => (
+                          <div
+                            key={m.id}
+                            className="group relative flex gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-[#2e3035]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenCreatorProfile?.(m.senderId)}
+                              className="mt-0.5 shrink-0"
+                            >
+                              <AvatarWithDecor
+                                avatarUrl={m.senderAvatarUrl}
+                                displayName={m.senderDisplayName}
+                                username={m.senderUsername}
+                                size="xs"
+                              />
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              {m.replyPreview && (
+                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[#949ba4]">
+                                  <Reply className="h-3 w-3 rotate-180" />
+                                  <span className="font-semibold text-[#dbdee1]">@{m.replyPreview.senderUsername}</span>
+                                  <span className="truncate max-w-xs opacity-80">{m.replyPreview.body}</span>
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-baseline gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenCreatorProfile?.(m.senderId)}
+                                  className={`text-sm font-bold hover:underline ${ROLE_COLOR[m.senderRole] || 'text-white'}`}
+                                >
+                                  {m.senderDisplayName || m.senderUsername}
+                                </button>
+                                <span className="rounded bg-white/10 px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#dbdee1]">
+                                  {m.senderRole}
+                                </span>
+                                {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
+                                <span className="text-[10px] text-[#949ba4]">{formatCommentDateTime(m.createdAt)}</span>
+                              </div>
+                              <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{m.body}</p>
+
+                              {/* Reactions row */}
+                              {m.reactions && Object.keys(m.reactions).length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  {Object.entries(m.reactions).map(([emoji, userIds]) => {
+                                    const reacted = Boolean(currentUser && userIds.includes(currentUser.id));
+                                    return (
+                                      <button
+                                        key={emoji}
+                                        type="button"
+                                        onClick={() => void handleToggleReaction(m.id, emoji)}
+                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
+                                          reacted
+                                            ? 'border-[#5865F2] bg-[#5865F2]/25 text-white'
+                                            : 'border-white/10 bg-[#2b2d31] text-[#dbdee1] hover:border-white/30'
+                                        }`}
+                                      >
+                                        <span>{emoji}</span>
+                                        <span className="font-mono-nums text-[10px] font-bold">{userIds.length}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Discord Hover Action Bar */}
+                            <div className="absolute right-2 -top-3 hidden items-center gap-0.5 rounded-lg border border-white/10 bg-[#2b2d31] p-0.5 shadow-lg group-hover:flex">
+                              <button
+                                type="button"
+                                title="React"
+                                onClick={() => setReactPickerMsgId(reactPickerMsgId === m.id ? null : m.id)}
+                                className="flex h-7 w-7 items-center justify-center rounded text-[#b5bac1] hover:bg-[#404249] hover:text-white"
+                              >
+                                <SmilePlus className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Reply"
+                                onClick={() => setReplyingTo(m)}
+                                className="flex h-7 w-7 items-center justify-center rounded text-[#b5bac1] hover:bg-[#404249] hover:text-white"
+                              >
+                                <Reply className="h-3.5 w-3.5" />
+                              </button>
+                              {canManageServer && (
+                                <button
+                                  type="button"
+                                  title={m.pinned ? 'Unpin' : 'Pin'}
+                                  onClick={() => void handleTogglePin(m.id)}
+                                  className="flex h-7 w-7 items-center justify-center rounded text-[#b5bac1] hover:bg-[#404249] hover:text-amber-300"
+                                >
+                                  <Pin className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {reactPickerMsgId === m.id && (
+                              <div className="absolute right-2 top-5 z-20 flex items-center gap-1 rounded-xl border border-white/15 bg-[#1e1f22] px-2 py-1.5 shadow-2xl">
+                                {QUICK_EMOJIS.map((em) => (
+                                  <button
+                                    key={em}
+                                    type="button"
+                                    onClick={() => void handleToggleReaction(m.id, em)}
+                                    className="rounded p-1 text-base hover:bg-white/10"
+                                  >
+                                    {em}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Composer */}
+                    <div className="shrink-0 px-3 pb-3 pt-1 sm:px-4">
+                      {replyingTo && (
+                        <div className="flex items-center justify-between rounded-t-lg border-x border-t border-white/10 bg-[#2b2d31] px-3 py-1.5 text-xs text-[#b5bac1]">
+                          <span className="truncate">
+                            Replying to <strong className="text-white">@{replyingTo.senderUsername}</strong>
+                          </span>
+                          <button type="button" onClick={() => setReplyingTo(null)} className="text-[#949ba4] hover:text-white">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      <form
+                        onSubmit={(e) => void handleSendRoomMessage(e)}
+                        className={`flex items-center gap-2 bg-[#383a40] px-3 py-2 ${
+                          replyingTo ? 'rounded-b-xl' : 'rounded-xl'
+                        }`}
+                      >
+                        <input
+                          type="text"
+                          disabled={!activeGroup.viewerJoined}
+                          value={roomMessageInput}
+                          onChange={(e) => setRoomMessageInput(e.target.value)}
+                          placeholder={
+                            activeGroup.viewerJoined
+                              ? `Message #${activeChannel?.name || 'general'}`
+                              : `Join ${activeGroup.name} to chat`
+                          }
+                          aria-label="Channel message"
+                          className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-[#949ba4] focus:outline-none disabled:opacity-50"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!activeGroup.viewerJoined || sendingRoomMsg || !roomMessageInput.trim()}
+                          aria-label="Send message"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#5865F2] text-white disabled:opacity-40"
+                        >
+                          <Send className="h-4 w-4" />
+                        </button>
+                      </form>
+                    </div>
+                  </>
+                )}
+              </section>
+
+              {/* 4. Right Role-Grouped Member Sidebar */}
+              {showMembersRail && (
+                <aside className="hidden w-56 shrink-0 overflow-y-auto border-l border-black/30 bg-[#2b2d31] p-3 lg:block">
+                  <div className="space-y-4">
+                    {membersByRole.map(({ role, members }) => (
+                      <div key={role} className="space-y-1">
+                        <div className="flex items-center gap-1 px-1 text-[10px] font-bold uppercase tracking-wider text-[#949ba4]">
+                          {role === 'Owner' && <Crown className="h-3 w-3 text-amber-300" />}
+                          {role === 'Admin' && <Shield className="h-3 w-3 text-rose-300" />}
+                          {role === 'Moderator' && <Award className="h-3 w-3 text-sky-300" />}
+                          <span>
+                            {role} — {members.length}
+                          </span>
+                        </div>
+                        {members.map((m) => (
+                          <div
+                            key={m.userId}
+                            className="group flex items-center justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-[#35373c]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onOpenCreatorProfile?.(m.userId)}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            >
+                              <div className="relative">
+                                <AvatarWithDecor
+                                  avatarUrl={m.avatarUrl}
+                                  displayName={m.displayName}
+                                  username={m.username}
+                                  size="xs"
+                                />
+                                <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#2b2d31] bg-[#23a559]" />
+                              </div>
+                              <span className={`truncate text-xs font-semibold ${ROLE_COLOR[m.role]}`}>
+                                {m.displayName || m.username}
+                              </span>
+                            </button>
+                            {canManageServer && m.role !== 'Owner' && (
+                              <select
+                                aria-label={`Set role for ${m.username}`}
+                                value={m.role}
+                                onChange={(e) => void handleRoleChange(m.userId, e.target.value as GroupRole)}
+                                className="hidden rounded bg-[#1e1f22] text-[10px] text-white group-hover:block"
+                              >
+                                {(['Admin', 'Moderator', 'Helper', 'VIP', 'Member'] as GroupRole[]).map((r) => (
+                                  <option key={r} value={r}>
+                                    {r}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    {membersByRole.length === 0 && (
+                      <p className="px-1 text-xs text-[#949ba4]">No members loaded yet.</p>
+                    )}
+                  </div>
+                </aside>
+              )}
+            </>
           )}
         </div>
       )}
-        </>
+
+      {/* CREATE SERVER MODAL */}
+      {createOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setCreateOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreateGroup}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#313338] p-6 text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-black">Create a Community Server</h2>
+              <button type="button" onClick={() => setCreateOpen(false)} className="text-[#949ba4] hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <input
+              required
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="Server name (e.g. Midnight Editors)"
+              className="min-h-[42px] w-full rounded-xl bg-[#1e1f22] px-3.5 text-sm text-white"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={newGroupCategory}
+                onChange={(e) => setNewGroupCategory(e.target.value)}
+                placeholder="Category"
+                className="min-h-[42px] rounded-xl bg-[#1e1f22] px-3 text-sm text-white"
+              />
+              <CustomSelect
+                ariaLabel="Community age eligibility"
+                value={newGroupAge}
+                onChange={(val) => setNewGroupAge(val as AgeCategory)}
+                options={[
+                  { value: 'teen', label: 'All Eligible' },
+                  { value: 'adult', label: 'Adult 18+' },
+                ]}
+              />
+            </div>
+            <textarea
+              rows={3}
+              value={newGroupDesc}
+              onChange={(e) => setNewGroupDesc(e.target.value)}
+              placeholder="What is this server about?"
+              className="w-full rounded-xl bg-[#1e1f22] p-3 text-sm text-white"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCreateOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[#b5bac1]">
+                Cancel
+              </button>
+              <button type="submit" className="min-h-[40px] rounded-xl bg-[#5865F2] px-5 text-xs font-bold text-white">
+                Create Server
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* CREATE CHANNEL MODAL */}
+      {createChannelOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setCreateChannelOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreateChannel}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#313338] p-6 text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-black">Create Channel</h2>
+              <button type="button" onClick={() => setCreateChannelOpen(false)} className="text-[#949ba4]">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(['text', 'announcement', 'showcase', 'voice'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setNewChannelKind(k)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold capitalize ${
+                    newChannelKind === k
+                      ? 'border-[#5865F2] bg-[#5865F2]/25 text-white'
+                      : 'border-white/10 bg-[#2b2d31] text-[#b5bac1]'
+                  }`}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+            <input
+              required
+              value={newChannelName}
+              onChange={(e) => setNewChannelName(e.target.value)}
+              placeholder="channel-name"
+              className="min-h-[42px] w-full rounded-xl bg-[#1e1f22] px-3.5 text-sm text-white"
+            />
+            <input
+              value={newChannelCategory}
+              onChange={(e) => setNewChannelCategory(e.target.value)}
+              placeholder="Category (e.g. Text Channels)"
+              className="min-h-[42px] w-full rounded-xl bg-[#1e1f22] px-3.5 text-sm text-white"
+            />
+            <input
+              value={newChannelDesc}
+              onChange={(e) => setNewChannelDesc(e.target.value)}
+              placeholder="Short channel topic..."
+              className="min-h-[42px] w-full rounded-xl bg-[#1e1f22] px-3.5 text-sm text-white"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCreateChannelOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[#b5bac1]">
+                Cancel
+              </button>
+              <button type="submit" className="min-h-[40px] rounded-xl bg-[#5865F2] px-5 text-xs font-bold text-white">
+                Create Channel
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

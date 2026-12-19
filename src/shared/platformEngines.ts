@@ -302,12 +302,130 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
     ],
   },
   {
+    id: 'security',
+    title: 'Security & Trust Center',
+    subtitle: 'Enterprise-grade engineering safeguards protecting HopPic accounts, media, direct messages, HopCoins, and platform infrastructure.',
+    lastUpdated: '2026-12-19',
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Cryptographic Authentication & Session Hardening',
+        summary: 'Every credential and active session is protected with modern cryptographic standards and strict revocation controls.',
+        points: [
+          'Passwords are never stored in plain text or reversible encryption; accounts use salted cryptographic password hashing with brute-force backoff and rate limiting.',
+          'Optional RFC-6238 TOTP Two-Factor Authentication (2FA) protects high-value creator and staff accounts with rotating 6-digit verification codes and recovery controls.',
+          'Session tokens are cryptographically random 256-bit identifiers validated server-side against expiry, revocation lists, and active account standing on every privileged request.',
+          'Automatic session refresh and silent heartbeat synchronization prevent unintended sign-outs while immediately invalidating revoked or compromised devices.',
+          'Email verification codes are single-use, time-bounded, and purged upon confirmation or expiration.',
+        ],
+      },
+      {
+        heading: '2. Role-Based Access Control (RBAC) & Zero-Trust API Enforcement',
+        summary: 'Every sensitive endpoint enforces least-privilege server-side authorization regardless of client UI state.',
+        points: [
+          'Founder, Executive, Administrator, Moderator, Triage, and Team permissions are computed and verified exclusively on the server using immutable role definitions.',
+          'Privileged controls—including live Christmas seasonal updates, site-wide announcement broadcasts, channel pinning, moderation actions, and backup exports—return strict HTTP 403 rejections for unauthorized callers.',
+          'All staff console actions generate immutable Audit Log entries recording actor ID, username, action code, target identifier, summary, and ISO-8601 UTC timestamp.',
+          'Self-escalation, arbitrary role mutation, and client-forged moderation flags are structurally impossible at the API validation layer.',
+        ],
+      },
+      {
+        heading: '3. Economy, HopCoins, XP & Engagement Anti-Exploit Controls',
+        summary: 'Fair play is enforced mathematically on the server so no user can spoof views, XP, streaks, or store currency.',
+        points: [
+          'HopCoins, HopXP, level progression, daily streaks, and account-age badges are computed strictly server-side from verified ledger events and account creation timestamps.',
+          'Watch-view counters use server-side deduplication and cooldown windows to prevent page-reload inflation, loop bots, or artificial leaderboard manipulation.',
+          'Store purchases verify live balance atomically before deducting HopCoins and granting owned avatar decor items; duplicate or negative-price payloads are rejected.',
+          'Account age badges derive solely from immutable server-assigned `createdAt` metadata and cannot be altered by profile updates or client state edits.',
+          'XP farm scripts, automated clicking, multi-account vote brigading, and fake Kudos rings trigger automatic anomaly scoring and Trust & Safety review.',
+        ],
+      },
+      {
+        heading: '4. Transport, Browser & Injection Defense',
+        summary: 'Defense-in-depth protections guard against XSS, CSRF, SSRF, clickjacking, and untrusted media risks.',
+        points: [
+          'All production traffic transits over HTTPS/TLS 1.2+ with modern cipher suites and strict same-origin API boundaries.',
+          'React declarative rendering and strict input validation prevent stored and reflected Cross-Site Scripting (XSS) across captions, bios, comments, community channels, and staff notices.',
+          'Uploaded images, profile banners, and video files undergo MIME-type validation, size quota enforcement, and safe container serving—never executed as active HTML or script.',
+          'Server-side queries and Supabase/database adapters use strict parameterization and structured JSON schemas to eliminate SQL/NoSQL injection vectors.',
+          'External embed URLs are validated against explicit allow-listed domains and protocols (`https:` only) to prevent javascript: URI and SSRF abuse.',
+        ],
+      },
+      {
+        heading: '5. Incident Response, Vulnerability Disclosure & Backups',
+        summary: 'Transparent escalation workflows keep user data resilient and recoverable during security events.',
+        points: [
+          'Suspected vulnerabilities, unauthorized access attempts, or privacy regressions can be reported directly through the HopPic Report Centre under Security & Abuse.',
+          'Confirmed high-severity security incidents follow a structured containment flow: triage within 24 hours, token/key rotation where applicable, immutable audit preservation, and affected-user notification via live announcement and email.',
+          'Sanitized Founder backup exports exclude raw password hashes, session secrets, and SMTP credentials to ensure disaster-recovery snapshots never expose private secrets.',
+          'HopPic Shield maintenance mode enables instant protective traffic notices if emergency hardening is required without destroying user saves or media libraries.',
+        ],
+      },
+      {
+        heading: '6. Data Minimization, Regional Compliance & Auditability',
+        summary: 'We collect only what operates the community safely and never sell personal identity or message data.',
+        points: [
+          'Raw IP addresses are never permanently archived in public profile logs or regional compliance policy tables; coarse country codes drive legal feature gates when mandated.',
+          'Direct messages, HopTogether collaboration drafts, and community private channels enforce strict participant/member membership checks on every read and write.',
+          'Users can request data access, portability exports, correction, or full account deletion under applicable GDPR, UK GDPR, CCPA/CPRA, and POPIA rights.',
+          'Policy updates carry version numbers and explicit acknowledgement tracking so consent history remains verifiable and fair.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'acceptable_use',
+    title: 'Acceptable Use & Anti-Abuse',
+    subtitle: 'Explicit technical and behavioral prohibitions covering automation, spam, impersonation, community safety, and economy integrity.',
+    lastUpdated: '2026-12-19',
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Prohibited Automation & Platform Manipulation',
+        summary: 'HopPic rewards real human creativity—automated farming and technical abuse result in enforcement.',
+        points: [
+          'Do not run headless bots, auto-refreshers, scrapers, or scripted API clients to inflate views, likes, comments, HopXP, HopCoins, or leaderboard positions.',
+          'Do not attempt to bypass rate limits, authentication gates, age filters, region compliance checks, or search-safety filters.',
+          'Reverse-engineering private moderation tools, probing endpoints for unauthorized access, or conducting denial-of-service attacks against HopPic servers is strictly prohibited.',
+        ],
+      },
+      {
+        heading: '2. Communities, Channels & Voice Lounge Etiquette',
+        summary: 'Discord-style communities must stay welcoming, moderated, and safe for their designated audience.',
+        points: [
+          'Community owners and moderators must enforce clear channel rules, promptly remove harmful raids/spam, and respect HopPic-wide safety baselines.',
+          'Mass-pinging, channel flooding, malicious invite links, phishing scams, and coordinated brigading across servers can lead to channel locks or server removal.',
+          'Pinned messages and announcements may not be used to impersonate official HopPic staff or distribute deceptive giveaways.',
+        ],
+      },
+      {
+        heading: '3. Enforcement Ladder & Proportionality',
+        summary: 'Clear, predictable consequences ensure fair treatment for first-time mistakes and firm action against repeat offenders.',
+        points: [
+          'Minor or unintentional violations typically begin with content removal or an educational warning explaining the exact policy section affected.',
+          'Repeated or moderate violations trigger temporary feature cooldowns (e.g. posting, messaging, or community-chat limits) with visible expiration times.',
+          'Severe threats—including child exploitation, credible violence, doxxing, malware, or deliberate credential theft—result in immediate permanent suspension and legal escalation where required.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'changelog',
     title: 'Policy & Platform Changelog',
     subtitle: 'Chronological record of major HopPic feature launches, legal expansions, and rule revisions.',
-    lastUpdated: POLICY_LAST_UPDATED,
+    lastUpdated: '2026-12-19',
     version: CURRENT_POLICY_VERSION,
     sections: [
+      {
+        heading: 'Version 2026.12.19 — Security & Trust Center, Acceptable Use & Live Events',
+        summary: 'Major professional expansion of security architecture documentation, anti-exploit transparency, and community governance.',
+        points: [
+          'Published the dedicated Security & Trust Center detailing cryptography, RBAC zero-trust enforcement, HopCoins/XP anti-exploit controls, transport defense, and incident response.',
+          'Added the Acceptable Use & Anti-Abuse Policy covering automation prohibitions, Discord-style community governance, and proportional enforcement ladders.',
+          'Upgraded the Legal & Policy Centre with interactive Table of Contents, reading-time indicators, section anchor links, and printable PDF export support.',
+          'Introduced server-guarded live seasonal event controls (Christmas Update toggle) and immediate Staff Announcement popup broadcasting with full audit logging.',
+        ],
+      },
       {
         heading: 'Version 2026.12.18 — Yearly Wrapped, Expanded Legal Suite & Consent Gate',
         summary: 'Major expansion of community protections, copyright/retention transparency, and annual recaps.',

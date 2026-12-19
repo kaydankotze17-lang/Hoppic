@@ -331,6 +331,286 @@ export const AvatarDecorSvg: React.FC<AvatarDecorSvgProps> = ({ item, className 
           ))}
         </g>
       )}
+
+      {item.styleKey === 'cyber_wings' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <path d="M22 66 L4 44 L18 50 L10 34 L28 48 L30 62 Z" fill={`url(#${gradId})`} stroke={a} strokeWidth="1.2" />
+          <path d="M118 66 L136 44 L122 50 L130 34 L112 48 L110 62 Z" fill={`url(#${gradId})`} stroke={a} strokeWidth="1.2" />
+          <path d="M22 76 L6 82 L20 88 L12 98 L30 88 Z" fill={s} stroke={p} strokeWidth="1" />
+          <path d="M118 76 L134 82 L120 88 L128 98 L110 88 Z" fill={s} stroke={p} strokeWidth="1" />
+          <circle cx="70" cy="70" r="50" stroke={`url(#${gradId})`} strokeWidth="2.8" strokeDasharray="18 6" />
+        </g>
+      )}
+
+      {item.styleKey === 'samurai_crest' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <path d="M36 28 Q70 2 104 28 Q70 16 36 28 Z" fill={`url(#${gradId})`} stroke={a} strokeWidth="1.4" />
+          <path d="M70 6 L75 20 L70 25 L65 20 Z" fill={a} />
+          <path d="M24 38 L10 100 L18 102 L29 44 Z" fill={s} stroke={p} strokeWidth="1.1" />
+          <path d="M116 38 L130 100 L122 102 L111 44 Z" fill={s} stroke={p} strokeWidth="1.1" />
+          <circle cx="70" cy="70" r="50" stroke={p} strokeWidth="2.8" />
+        </g>
+      )}
+
+      {item.styleKey === 'neko_ears' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <path d="M28 42 L24 10 L52 28 Z" fill={`url(#${gradId})`} stroke={a} strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M32 36 L30 19 L45 29 Z" fill="#FF7EB6" opacity="0.85" />
+          <path d="M112 42 L116 10 L88 28 Z" fill={`url(#${gradId})`} stroke={a} strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M108 36 L110 19 L95 29 Z" fill="#FF7EB6" opacity="0.85" />
+          <path d="M14 78 L26 82 M14 88 L26 86 M126 78 L114 82 M126 88 L114 86" stroke={a} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="70" cy="70" r="50" stroke={p} strokeWidth="3" />
+        </g>
+      )}
+
+      {item.styleKey === 'vinyl_disc' && (
+        <g className="hp-decor-spin" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="56" stroke="#0f172a" strokeWidth="10" />
+          <circle cx="70" cy="70" r="59" stroke={p} strokeWidth="1.6" />
+          <circle cx="70" cy="70" r="53" stroke={a} strokeWidth="0.9" strokeDasharray="16 12" opacity="0.7" />
+          <circle cx="70" cy="70" r="56" stroke={s} strokeWidth="1.2" strokeDasharray="28 18" opacity="0.6" />
+          <rect x="114" y="18" width="4" height="44" rx="2" fill={a} transform="rotate(24 116 40)" />
+        </g>
+      )}
+
+      {/* === SUPER SCARY HORROR ARCHETYPES === */}
+      {item.styleKey === 'skull_crown' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="51" stroke={p} strokeWidth="3.5" strokeDasharray="8 3" />
+          {/* Three grinning skulls on bone spikes */}
+          {[42, 70, 98].map((cx, i) => {
+            const cy = i === 1 ? 18 : 26;
+            const sc = i === 1 ? 1.15 : 0.85;
+            return (
+              <g key={cx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+                <path d="M-9 -2 C-9 -12, 9 -12, 9 -2 C9 4, 6 6, 5 10 H-5 C-6 6, -9 4, -9 -2 Z" fill="#E5E7EB" stroke={p} strokeWidth="1.4" />
+                <circle cx="-3.5" cy="-1" r="2.2" fill="#09090b" />
+                <circle cx="3.5" cy="-1" r="2.2" fill="#09090b" />
+                <circle cx="-3.5" cy="-1" r="0.9" fill={p} />
+                <circle cx="3.5" cy="-1" r="0.9" fill={p} />
+                <path d="M-1.2 4 L0 2 L1.2 4 Z" fill="#09090b" />
+                <path d="M-3 7 V10 M0 7 V10 M3 7 V10" stroke="#09090b" strokeWidth="1" />
+              </g>
+            );
+          })}
+          <path d="M18 82 L8 78 L16 90 M122 82 L132 78 L124 90" stroke="#E5E7EB" strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      )}
+
+      {item.styleKey === 'blood_moon' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="52" stroke="#991B1B" strokeWidth="5" />
+          <circle cx="70" cy="70" r="55" stroke={p} strokeWidth="1.5" opacity="0.85" />
+          <path d="M26 24 C16 42, 16 98, 28 112" stroke="#DC2626" strokeWidth="4" strokeLinecap="round" opacity="0.8" />
+          {/* Dripping blood streaks */}
+          {[32, 46, 62, 78, 94, 108].map((x, idx) => (
+            <g key={x}>
+              <path
+                d={`M${x} ${idx % 2 === 0 ? 116 : 112} V${126 + (idx % 3) * 5}`}
+                stroke={idx % 2 === 0 ? '#DC2626' : '#7F1D1D'}
+                strokeWidth="3.6"
+                strokeLinecap="round"
+              />
+              <circle cx={x} cy={127 + (idx % 3) * 5} r="2.2" fill="#EF4444" />
+            </g>
+          ))}
+          <circle cx="70" cy="18" r="8" fill="#7F1D1D" stroke="#FCA5A5" strokeWidth="1.2" />
+          <circle cx="67" cy="16" r="4" fill="#DC2626" opacity="0.8" />
+        </g>
+      )}
+
+      {item.styleKey === 'reaper_scythe' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <path d="M20 124 L38 14" stroke="#CBD5E1" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M36 14 C64 4, 96 10, 118 28 C94 22, 66 22, 38 30 Z" fill="#94A3B8" stroke={p} strokeWidth="1.6" />
+          <path d="M120 124 L102 14" stroke="#CBD5E1" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M104 14 C76 4, 44 10, 22 28 C46 22, 74 22, 102 30 Z" fill="#64748B" stroke={p} strokeWidth="1.6" />
+          <circle cx="70" cy="70" r="50" stroke={p} strokeWidth="2.8" strokeDasharray="10 5" />
+        </g>
+      )}
+
+      {item.styleKey === 'spider_web' && (
+        <g filter={`url(#${glowId})`}>
+          <g opacity="0.92">
+            {[0, 45, 90, 135].map((deg) => (
+              <line key={deg} x1="12" y1="70" x2="128" y2="70" stroke={a} strokeWidth="1.1" transform={`rotate(${deg} 70 70)`} />
+            ))}
+            <circle cx="70" cy="70" r="52" stroke={a} strokeWidth="1.3" strokeDasharray="7 4" />
+            <circle cx="70" cy="70" r="59" stroke={p} strokeWidth="1.1" strokeDasharray="10 7" />
+          </g>
+          {/* Creeping spider */}
+          <g className="hp-decor-float" transform="translate(106 30)">
+            <line x1="0" y1="-26" x2="0" y2="0" stroke={a} strokeWidth="1" />
+            <ellipse cx="0" cy="4" rx="5.5" ry="7" fill="#09090b" stroke={p} strokeWidth="1.2" />
+            <circle cx="-2" cy="1" r="1.2" fill="#EF4444" />
+            <circle cx="2" cy="1" r="1.2" fill="#EF4444" />
+            <path d="M-5 2 L-11 -2 M-5 5 L-12 6 M-4 8 L-10 13 M5 2 L11 -2 M5 5 L12 6 M4 8 L10 13" stroke={p} strokeWidth="1.4" strokeLinecap="round" />
+          </g>
+        </g>
+      )}
+
+      {item.styleKey === 'demon_eyes' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="52" stroke="#09090b" strokeWidth="6" />
+          <circle cx="70" cy="70" r="52" stroke={p} strokeWidth="1.8" strokeDasharray="6 6" />
+          {[
+            { x: 40, y: 18, r: -14 },
+            { x: 100, y: 18, r: 14 },
+            { x: 18, y: 58, r: -8 },
+            { x: 122, y: 58, r: 8 },
+            { x: 46, y: 122, r: 12 },
+            { x: 94, y: 122, r: -12 },
+          ].map((e, i) => (
+            <g key={i} transform={`translate(${e.x} ${e.y}) rotate(${e.r})`}>
+              <path d="M-11 0 Q0 -8 11 0 Q0 8 -11 0 Z" fill="#09090b" stroke={p} strokeWidth="1.3" />
+              <ellipse cx="0" cy="0" rx="2.2" ry="4.4" fill={p === '#09090b' ? '#EF4444' : p} />
+              <circle cx="0" cy="0" r="1.2" fill="#FFFFFF" />
+            </g>
+          ))}
+        </g>
+      )}
+
+      {item.styleKey === 'ghost_wisp' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="50" stroke={a} strokeWidth="2" strokeDasharray="12 8" opacity="0.65" />
+          {[
+            { x: 24, y: 40, s: 1 },
+            { x: 116, y: 48, s: 0.9 },
+            { x: 70, y: 122, s: 0.85 },
+          ].map((g, i) => (
+            <g key={i} transform={`translate(${g.x} ${g.y}) scale(${g.s})`}>
+              <path d="M-9 2 C-9 -12, 9 -12, 9 2 V12 L5 8 L0 13 L-5 8 L-9 12 Z" fill={a} opacity="0.92" stroke={p} strokeWidth="1.1" />
+              <ellipse cx="-3" cy="-2" rx="1.8" ry="2.8" fill="#09090b" />
+              <ellipse cx="3" cy="-2" rx="1.8" ry="2.8" fill="#09090b" />
+              <ellipse cx="0" cy="4" rx="2.6" ry="3.2" fill="#09090b" />
+            </g>
+          ))}
+        </g>
+      )}
+
+      {item.styleKey === 'stitch_mask' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="51" stroke={s} strokeWidth="5" />
+          <circle cx="70" cy="70" r="51" stroke={p} strokeWidth="2" strokeDasharray="4 6" />
+          {/* Stitched X eyes */}
+          <path d="M22 24 L34 36 M34 24 L22 36" stroke={p} strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M106 24 L118 36 M118 24 L106 36" stroke={p} strokeWidth="3.5" strokeLinecap="round" />
+          {/* Jagged stitched grin across bottom */}
+          <path d="M36 116 Q70 132 104 116" stroke={a} strokeWidth="3.2" strokeLinecap="round" />
+          {[46, 58, 70, 82, 94].map((x) => (
+            <line key={x} x1={x} y1="115" x2={x} y2="128" stroke={p} strokeWidth="2.4" strokeLinecap="round" />
+          ))}
+        </g>
+      )}
+
+      {item.styleKey === 'glitch_corrupt' && (
+        <g className="hp-decor-pulse" filter={`url(#${glowId})`}>
+          <circle cx="67" cy="70" r="50" stroke="#EF4444" strokeWidth="3" strokeDasharray="24 8 6 4" opacity="0.9" />
+          <circle cx="73" cy="70" r="50" stroke="#06B6D4" strokeWidth="3" strokeDasharray="16 12 8 6" opacity="0.9" />
+          <rect x="6" y="42" width="26" height="5" fill="#EF4444" opacity="0.85" />
+          <rect x="108" y="88" width="28" height="6" fill="#06B6D4" opacity="0.85" />
+          <rect x="18" y="106" width="38" height="4" fill="#A855F7" opacity="0.8" />
+          <rect x="86" y="20" width="32" height="5" fill="#EF4444" opacity="0.85" />
+          <rect x="26" y="16" width="18" height="3" fill="#FFFFFF" opacity="0.9" />
+        </g>
+      )}
+
+      {item.styleKey === 'abyss_tentacles' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          <path d="M26 112 C4 92, 6 56, 22 44 C18 68, 22 86, 36 98" fill="#09090b" stroke={p} strokeWidth="2.2" />
+          <path d="M114 112 C136 92, 134 56, 118 44 C122 68, 118 86, 104 98" fill="#09090b" stroke={p} strokeWidth="2.2" />
+          <path d="M40 122 C28 134, 16 122, 12 108" stroke={p} strokeWidth="5" strokeLinecap="round" fill="none" />
+          <path d="M100 122 C112 134, 124 122, 128 108" stroke={p} strokeWidth="5" strokeLinecap="round" fill="none" />
+          {[14, 18, 24, 116, 122, 126].map((x, i) => (
+            <circle key={i} cx={x} cy={58 + (i % 3) * 14} r="2" fill={a} />
+          ))}
+        </g>
+      )}
+
+      {item.styleKey === 'razor_halo' && (
+        <g className="hp-decor-spin" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="50" stroke="#94A3B8" strokeWidth="4" />
+          {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
+            <g key={deg} transform={`rotate(${deg} 70 70)`}>
+              <polygon points="70,4 78,20 66,20" fill="#CBD5E1" stroke={p} strokeWidth="1.2" />
+            </g>
+          ))}
+        </g>
+      )}
+
+      {item.styleKey === 'bone_cage' && (
+        <g className={animClass} filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="51" stroke={s} strokeWidth="2.5" />
+          {[42, 62, 82, 102].map((y) => (
+            <g key={y}>
+              <path d={`M18 ${y} C26 ${y - 6}, 32 ${y + 4}, 24 ${y + 10}`} stroke="#E5E7EB" strokeWidth="4.2" strokeLinecap="round" fill="none" />
+              <path d={`M122 ${y} C114 ${y - 6}, 108 ${y + 4}, 116 ${y + 10}`} stroke="#E5E7EB" strokeWidth="4.2" strokeLinecap="round" fill="none" />
+            </g>
+          ))}
+          <path d="M52 122 L70 132 L88 122" stroke="#E5E7EB" strokeWidth="3.8" strokeLinecap="round" />
+        </g>
+      )}
+
+      {item.styleKey === 'crypt_hands' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          {/* Left clawing hand */}
+          <path d="M10 100 L14 78 M16 96 L20 66 M23 94 L29 68 M30 98 L36 78" stroke="#CBD5E1" strokeWidth="4" strokeLinecap="round" />
+          <path d="M10 102 Q22 114 34 102" fill="#94A3B8" stroke={p} strokeWidth="1.4" />
+          {/* Right clawing hand */}
+          <path d="M130 100 L126 78 M124 96 L120 66 M117 94 L111 68 M110 98 L104 78" stroke="#CBD5E1" strokeWidth="4" strokeLinecap="round" />
+          <path d="M130 102 Q118 114 106 102" fill="#94A3B8" stroke={p} strokeWidth="1.4" />
+          <circle cx="70" cy="70" r="50" stroke={p} strokeWidth="2.8" strokeDasharray="10 4" />
+        </g>
+      )}
+
+      {/* === SEASONAL CHRISTMAS ARCHETYPES === */}
+      {item.styleKey === 'santa_hat' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="50" stroke="#15803D" strokeWidth="4" />
+          <path d="M36 32 C46 4, 88 2, 108 26 C116 34, 118 46, 114 52 C106 42, 98 30, 88 26 Z" fill="#DC2626" stroke="#7F1D1D" strokeWidth="1.5" />
+          <rect x="34" y="25" width="72" height="13" rx="6.5" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
+          <circle cx="116" cy="54" r="8.5" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
+          <circle cx="70" cy="122" r="4" fill="#FACC15" />
+        </g>
+      )}
+
+      {item.styleKey === 'candy_cane' && (
+        <g className="hp-decor-spin" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="52" stroke="#FFFFFF" strokeWidth="7" />
+          <circle cx="70" cy="70" r="52" stroke="#EF4444" strokeWidth="7" strokeDasharray="11 11" />
+          <circle cx="70" cy="70" r="56" stroke="#FDE047" strokeWidth="1.3" strokeDasharray="3 12" />
+        </g>
+      )}
+
+      {item.styleKey === 'elf_bells' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="50" stroke="#16A34A" strokeWidth="3.5" />
+          <path d="M46 22 Q58 6 70 20 Q82 6 94 22" fill="#DC2626" stroke="#FDE047" strokeWidth="1.5" />
+          <circle cx="56" cy="28" r="10" fill="#FACC15" stroke="#B45309" strokeWidth="1.4" />
+          <circle cx="84" cy="28" r="10" fill="#FACC15" stroke="#B45309" strokeWidth="1.4" />
+          <circle cx="56" cy="30" r="2.2" fill="#78350F" />
+          <circle cx="84" cy="30" r="2.2" fill="#78350F" />
+          <circle cx="70" cy="20" r="4.5" fill="#DC2626" />
+        </g>
+      )}
+
+      {item.styleKey === 'winter_garland' && (
+        <g className="hp-decor-pulse" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="51" stroke="#15803D" strokeWidth="7" strokeDasharray="12 4" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg, idx) => (
+            <g key={deg} transform={`rotate(${deg} 70 70)`}>
+              <circle
+                cx="70"
+                cy="18"
+                r="4.2"
+                fill={['#EF4444', '#FACC15', '#38BDF8', '#FFFFFF'][idx % 4]}
+                stroke="#09090b"
+                strokeWidth="0.9"
+              />
+            </g>
+          ))}
+        </g>
+      )}
     </svg>
   );
 };

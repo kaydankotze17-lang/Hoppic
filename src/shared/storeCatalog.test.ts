@@ -75,3 +75,18 @@ test('isFounderPrivilegeUser strictly validates role or configured founder email
   assert.equal(isFounderPrivilegeUser({ role: 'administrator', email: 'admin@example.com' }, 'founder@example.com'), false);
   assert.equal(isFounderPrivilegeUser(null, 'founder@example.com'), false);
 });
+
+test('store catalog diversifies archetypes on page 1 and supports horror & christmas themes', () => {
+  const decorPage1 = queryStoreCatalog({ category: 'avatar_decor', page: 1, pageSize: 20 });
+  const uniqueStyles = new Set(decorPage1.items.map((i) => i.styleKey));
+  assert.ok(uniqueStyles.size >= 10, `Expected high visual diversity on page 1, got ${uniqueStyles.size} distinct styles`);
+
+  const horrorRes = queryStoreCatalog({ theme: 'horror', page: 1, pageSize: 24 });
+  assert.ok(horrorRes.total > 0, 'Expected horror items in store');
+  assert.ok(horrorRes.items.every((i) => i.themeTag === 'horror'));
+
+  const christmasRes = queryStoreCatalog({ theme: 'christmas', page: 1, pageSize: 24 });
+  assert.ok(christmasRes.total > 0, 'Expected christmas items in store');
+  assert.ok(christmasRes.items.every((i) => i.themeTag === 'christmas'));
+});
+
