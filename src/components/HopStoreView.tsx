@@ -512,6 +512,22 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                 </div>
                 <div className="text-sm font-bold text-[var(--hp-text)]">{previewItem.name}</div>
                 <p className="text-[11px] leading-snug text-[var(--hp-muted)]">{previewItem.description}</p>
+                {!ownedSet.has(previewItem.id) && (
+                  <div className="rounded-lg border border-[#123B68] bg-[#050f1e]/80 p-2 text-[10px]">
+                    <div className="flex items-center justify-between text-[#B8E7FF]/85">
+                      <span>{coins >= previewItem.price ? 'Ready to unlock!' : `~${Math.max(1, Math.ceil((previewItem.price - coins) / COINS_PER_WATCH_REWARD))} watch cycles left`}</span>
+                      <span className="font-mono-nums font-bold text-[#00CFFF]">
+                        {Math.min(100, Math.round((coins / Math.max(1, previewItem.price)) * 100))}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#1677FF] to-[#00CFFF] transition-all duration-300"
+                        style={{ width: `${Math.min(100, Math.round((coins / Math.max(1, previewItem.price)) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {ownedSet.has(previewItem.id) ? (
                   <button
@@ -903,6 +919,14 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                           Festive
                         </span>
                       )}
+                      {item.themeTag === 'classic' &&
+                        ['cat_ears_neon', 'angel_wings', 'void_vortex', 'sakura_branch', 'plasma_orbit', 'glitch_cyber'].includes(
+                          item.styleKey,
+                        ) && (
+                          <span className="absolute right-2 top-2 z-10 rounded bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#071426] shadow">
+                            Animated
+                          </span>
+                        )}
                       <span
                         className={`absolute left-2 top-2 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase ${meta.bgClass} ${meta.borderClass}`}
                       >

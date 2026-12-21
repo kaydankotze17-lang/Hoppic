@@ -737,6 +737,8 @@ export interface PlatformConfigState {
   };
   environment: string;
   publicAppUrl?: string | null;
+  googleSiteVerification?: string | null;
+  bingSiteVerification?: string | null;
   lastBackupExportAt: string | null;
   deploymentHistory: DeploymentHistoryRecord[];
   christmasModeEnabled?: boolean;

@@ -74,6 +74,7 @@ import type {
 } from '../shared/types';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
+import { StaffSeoStudioCard } from './StaffSeoStudioCard';
 
 interface StaffOverviewResponse {
   role: string;
@@ -159,6 +160,7 @@ export type StaffSectionId =
   | 'analytics'
   | 'systemHealth'
   | 'staffActivity'
+  | 'seo'
   | 'settings';
 
 const STAFF_SECTION_STORAGE_KEY = 'hoppic_staff_section';
@@ -175,6 +177,7 @@ const VALID_SECTIONS: StaffSectionId[] = [
   'analytics',
   'systemHealth',
   'staffActivity',
+  'seo',
   'settings',
 ];
 
@@ -463,6 +466,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       { id: 'analytics' as StaffSectionId, label: 'Platform Analytics', icon: BarChart3, visible: canAnalytics, badge: 0 },
       { id: 'systemHealth' as StaffSectionId, label: 'System Health', icon: HeartPulse, visible: canHealth, badge: stats.pendingProcessingJobsCount || 0 },
       { id: 'staffActivity' as StaffSectionId, label: 'Staff Activity', icon: History, visible: canActivity, badge: 0 },
+      { id: 'seo' as StaffSectionId, label: 'Search & SEO', icon: Globe2, visible: canSettings, badge: 0 },
       { id: 'settings' as StaffSectionId, label: 'Settings', icon: Settings, visible: canSettings, badge: 0 },
     ].filter((item) => item.visible);
   }, [data]);
@@ -2639,6 +2643,18 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                     ))}
                 </div>
               </div>
+            )}
+
+            {/* SECTION 10.5: SEARCH INDEXING & SEO STUDIO */}
+            {section === 'seo' && (
+              <StaffSeoStudioCard
+                config={data.config}
+                isFounder={Boolean(data.permissions.isFounder)}
+                onConfigUpdated={(cfg) => {
+                  setData((prev) => (prev ? { ...prev, config: cfg } : prev));
+                  onConfigUpdatedRef.current(cfg);
+                }}
+              />
             )}
 
             {/* SECTION 11: SETTINGS (Search Safety, Regional Compliance, Shield & Backup) */}

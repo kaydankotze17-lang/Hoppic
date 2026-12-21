@@ -736,6 +736,37 @@ export default function App() {
     void refreshUpdates();
   }, [refreshRegionStatus, refreshUpdates, currentUser?.id, currentUser?.countryOverride]);
 
+  // Sync Google / Bing Search Console verification meta tags dynamically into <head>
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<{
+      publicAppUrl: string | null;
+      googleSiteVerification: string | null;
+      bingSiteVerification: string | null;
+    }>('/api/seo/meta')
+      .then((seo) => {
+        if (cancelled) return;
+        const upsertMeta = (name: string, content: string | null) => {
+          const existing = document.head.querySelector(`meta[name="${name}"]`);
+          if (!content) return;
+          if (existing) {
+            existing.setAttribute('content', content);
+          } else {
+            const el = document.createElement('meta');
+            el.setAttribute('name', name);
+            el.setAttribute('content', content);
+            document.head.appendChild(el);
+          }
+        };
+        upsertMeta('google-site-verification', seo.googleSiteVerification);
+        upsertMeta('msvalidate.01', seo.bingSiteVerification);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     void refreshFeed(feedTab, searchQuery, feedTopic);
   }, [feedTab, searchQuery, feedTopic, currentUser?.id]);
@@ -1232,14 +1263,17 @@ export default function App() {
                         if (item.id === 'profile') setViewingProfileId(null);
                         setActiveTab(item.id);
                       }}
-                      className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
+                      className={`group relative flex min-h-[32px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-[13px] font-medium transition-all whitespace-nowrap ${
                         active
-                          ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                          ? 'bg-gradient-to-r from-[#1677FF]/28 to-[#00CFFF]/10 text-white font-semibold shadow-[inset_0_0_0_1px_rgba(0,207,255,0.28)]'
+                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/65 hover:text-white'
                       }`}
                     >
+                      {active && (
+                        <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#00CFFF]" />
+                      )}
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon className="h-4 w-4 shrink-0" />
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#00CFFF]' : ''}`} />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge && (
@@ -1254,8 +1288,8 @@ export default function App() {
             </div>
           ))}
 
-          <div className="border-t border-[var(--hp-border)] pt-2.5">
-            <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]/85">
+          <div className="border-t border-[var(--hp-border)] pt-2">
+            <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]/85">
               Platform
             </p>
             <nav aria-label="Platform tools navigation" className="space-y-0.5">
@@ -1270,13 +1304,13 @@ export default function App() {
                       setSoundLibraryOpen(false);
                       setActiveTab(item.id);
                     }}
-                    className={`flex min-h-[34px] w-full items-center gap-2.5 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`flex min-h-[30px] w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                        ? 'bg-[var(--hp-surface-2)] text-white font-semibold'
+                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{item.label}</span>
                   </button>
                 );
@@ -1285,7 +1319,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="mt-3 shrink-0 space-y-1.5 border-t border-[var(--hp-border)] pt-3">
+        <div className="mt-2 shrink-0 space-y-1 border-t border-[var(--hp-border)] pt-2.5">
           <button
             type="button"
             onClick={toggleThemeQuick}
@@ -1460,31 +1494,44 @@ export default function App() {
         )}
 
         {updatesState &&
-          activeTab !== 'home' &&
           (currentUser
-            ? updatesState.hasUnacknowledged
-            : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) && (
+            ? updatesState.hasUnacknowledged || updatesState.needsPolicyReview
+            : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) &&
+          (activeTab !== 'home' ? (
             <div className="mx-auto max-w-5xl px-4 pt-3 sm:px-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00CFFF]/40 bg-[#123B68]/50 px-4 py-2.5 text-xs text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00CFFF]/45 bg-gradient-to-r from-[#0d2749] via-[#123B68]/75 to-[#0d2749] px-4 py-2.5 text-xs text-white shadow-lg">
                 <div className="flex items-center gap-2">
-                  <BellRing className="h-4 w-4 shrink-0 text-[#00CFFF]" />
+                  <BellRing className="h-4 w-4 shrink-0 animate-pulse text-[#00CFFF]" />
                   <span>
                     <strong>{updatesState.updates[0]?.title || 'Platform & Policy Update'}:</strong>{' '}
                     {updatesState.needsPolicyReview
-                      ? 'Expanded Privacy Policy, Community Guidelines & DMCA terms updated.'
+                      ? 'Our Privacy, Security & Acceptable Use policies have been updated — please review and accept.'
                       : updatesState.updates[0]?.summary}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setUpdatesOpen(true)}
-                  className="shrink-0 rounded-lg bg-[#00CFFF] px-3 py-1.5 text-xs font-bold text-[#071426] hover:bg-[#75AFFF]"
+                  className="shrink-0 rounded-lg bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-3.5 py-1.5 text-xs font-extrabold text-[#071426] hover:opacity-95"
                 >
                   Review Update
                 </button>
               </div>
             </div>
-          )}
+          ) : (
+            <div className="pointer-events-none fixed left-1/2 top-3 z-40 -translate-x-1/2 px-3">
+              <button
+                type="button"
+                onClick={() => setUpdatesOpen(true)}
+                className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#00CFFF]/55 bg-[#071426]/92 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md transition hover:border-[#00CFFF] hover:bg-[#0d2749]"
+              >
+                <BellRing className="h-3.5 w-3.5 animate-pulse text-[#00CFFF]" />
+                <span>
+                  {updatesState.needsPolicyReview ? 'Policy Update — Review & Accept' : 'New HopPic Update'}
+                </span>
+              </button>
+            </div>
+          ))}
 
         {soundLibraryOpen ? (
           <Suspense

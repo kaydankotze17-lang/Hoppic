@@ -31,9 +31,9 @@ import type {
   VideoStorageClass,
 } from './types';
 
-export const POLICY_LAST_UPDATED = '2026-12-18';
-export const CURRENT_POLICY_VERSION = '2026.12.18';
-export const CURRENT_PLATFORM_UPDATE_VERSION = '2026.12.18-1';
+export const POLICY_LAST_UPDATED = '2026-12-19';
+export const CURRENT_POLICY_VERSION = '2026.12.19';
+export const CURRENT_PLATFORM_UPDATE_VERSION = '2026.12.19-1';
 
 export interface PolicyDocumentSection {
   heading: string;
@@ -449,8 +449,25 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
 
 export const DEFAULT_PLATFORM_UPDATES: PlatformUpdateAnnouncement[] = [
   {
-    id: 'upd_2026_12_18_wrapped_legal',
+    id: 'upd_2026_12_19_security_sapphire',
     version: CURRENT_PLATFORM_UPDATE_VERSION,
+    title: 'Security & Trust Center, Sapphire Communities, Real Calling & Updated Policies',
+    summary:
+      'We expanded our Security & Trust Center, published our Acceptable Use & Anti-Abuse Policy, added real 1:1 & group voice calls, rebalanced HopStore prices with Discord-style animated avatar decor, and added Google Search indexing tools.',
+    category: 'policy',
+    highlights: [
+      'Updated Privacy, Security & Acceptable Use Policies: full documentation of encryption, zero-trust RBAC, anti-exploit protections, and community server rules.',
+      'Real 1:1 & Group Voice Calls: call friends directly in Inbox or join community voice lobbies in Sapphire Blue Discord-style servers.',
+      'Rebalanced HopStore + New Discord-Style Decor: fairer pricing across all rarities plus 6 new animated frames (Neon Kitty Headset, Seraphim Wings, Black Hole Vortex, Sakura Canopy, Quantum Orbits & RGB Glitch).',
+    ],
+    policyChanged: true,
+    affectedDocIds: ['security', 'acceptable_use', 'privacy', 'guidelines', 'changelog'],
+    publishedAt: '2026-12-19T00:00:00.000Z',
+    publishedByUsername: 'hoppic_staff',
+  },
+  {
+    id: 'upd_2026_12_18_wrapped_legal',
+    version: '2026.12.18-1',
     title: 'HopPic Yearly Wrapped, Daily Quests, Creator Kudos & Updated Legal Policies',
     summary:
       'Discover your 2026 HopPic Yearly Wrapped story, complete free Daily HopQuests, award Creator Kudos, climb Community Leaderboards, and review our expanded Privacy Policy & Community Guidelines.',
@@ -476,7 +493,7 @@ export function getPendingPlatformUpdates(
   const ack = (lastAcknowledgedVersion || '').trim();
   return updates.filter((u) => {
     if (dismissedSet.has(u.id)) return false;
-    if (ack && u.version === ack) return false;
+    if (ack && u.version <= ack) return false;
     return true;
   });
 }

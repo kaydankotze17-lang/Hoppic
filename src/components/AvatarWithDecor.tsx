@@ -611,6 +611,135 @@ export const AvatarDecorSvg: React.FC<AvatarDecorSvgProps> = ({ item, className 
           ))}
         </g>
       )}
+
+      {/* Discord-Shop-Style Flagship Animated Frames */}
+      {item.styleKey === 'cat_ears_neon' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          {/* Outer glowing band */}
+          <path d="M22 66 Q22 18 70 18 Q118 18 118 66" stroke={`url(#${gradId})`} strokeWidth="5.5" strokeLinecap="round" />
+          {/* Left neon cat ear */}
+          <path d="M28 42 L21 10 L51 28 Z" fill="#0B162C" stroke={p} strokeWidth="3.2" strokeLinejoin="round" />
+          <path d="M32 37 L27 17 L45 28 Z" fill={a} opacity="0.88" />
+          {/* Right neon cat ear */}
+          <path d="M112 42 L119 10 L89 28 Z" fill="#0B162C" stroke={s} strokeWidth="3.2" strokeLinejoin="round" />
+          <path d="M108 37 L113 17 L95 28 Z" fill={a} opacity="0.88" />
+          {/* RGB Earcups */}
+          <rect x="9" y="55" width="14" height="30" rx="7" fill="#071426" stroke={p} strokeWidth="2.8" />
+          <rect x="117" y="55" width="14" height="30" rx="7" fill="#071426" stroke={s} strokeWidth="2.8" />
+          <path d="M16 62 V78 M124 62 V78" stroke={a} strokeWidth="2.4" strokeLinecap="round" className="hp-decor-pulse" />
+          {/* Glowing bottom arc */}
+          <circle cx="70" cy="70" r="50" stroke={`url(#${gradId})`} strokeWidth="3" strokeDasharray="18 6" />
+          {/* Floating neon sparkles */}
+          <path d="M70 4 L72 9 L77 11 L72 13 L70 18 L68 13 L63 11 L68 9 Z" fill={a} />
+          <circle cx="15" cy="96" r="2.6" fill={p} />
+          <circle cx="125" cy="96" r="2.6" fill={s} />
+        </g>
+      )}
+
+      {item.styleKey === 'angel_wings' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          {/* Floating halo */}
+          <ellipse cx="70" cy="14" rx="28" ry="6.5" stroke={a} strokeWidth="3.2" />
+          <ellipse cx="70" cy="14" rx="22" ry="3.8" stroke={p} strokeWidth="1.2" opacity="0.85" />
+          {/* Left layered seraphim wing */}
+          <path d="M22 66 C4 54, 4 32, 20 26 C18 38, 22 44, 30 48 Z" fill={`url(#${gradId})`} opacity="0.92" />
+          <path d="M21 76 C6 70, 3 52, 16 44 C18 54, 22 62, 28 66 Z" fill={a} opacity="0.85" />
+          <path d="M24 88 C12 84, 8 72, 18 64 C21 72, 25 78, 30 82 Z" fill={p} opacity="0.78" />
+          {/* Right layered seraphim wing */}
+          <path d="M118 66 C136 54, 136 32, 120 26 C122 38, 118 44, 110 48 Z" fill={`url(#${gradId})`} opacity="0.92" />
+          <path d="M119 76 C134 70, 137 52, 124 44 C122 54, 118 62, 112 66 Z" fill={a} opacity="0.85" />
+          <path d="M116 88 C128 84, 132 72, 122 64 C119 72, 115 78, 110 82 Z" fill={p} opacity="0.78" />
+          {/* Radiant inner ring */}
+          <circle cx="70" cy="70" r="49" stroke={`url(#${gradId})`} strokeWidth="3.2" />
+          <path d="M70 118 L73 125 L80 126 L73 128 L70 135 L67 128 L60 126 L67 125 Z" fill={a} />
+        </g>
+      )}
+
+      {item.styleKey === 'void_vortex' && (
+        <g filter={`url(#${glowId})`}>
+          <g className="hp-decor-spin">
+            <circle cx="70" cy="70" r="54" stroke={`url(#${gradId})`} strokeWidth="6" strokeDasharray="36 12" opacity="0.85" />
+            <circle cx="70" cy="70" r="49" stroke="#09090B" strokeWidth="5" />
+            <circle cx="70" cy="70" r="47" stroke={a} strokeWidth="2.2" strokeDasharray="16 24" />
+            <path d="M16 48 Q70 10 124 48" stroke={p} strokeWidth="2.5" opacity="0.8" />
+            <path d="M124 92 Q70 130 16 92" stroke={s} strokeWidth="2.5" opacity="0.8" />
+          </g>
+          <g className="hp-decor-spin-reverse">
+            <ellipse cx="70" cy="70" rx="64" ry="18" transform="rotate(-18 70 70)" stroke={`url(#${gradId})`} strokeWidth="2.4" opacity="0.9" />
+            <circle cx="14" cy="84" r="3.4" fill={a} />
+            <circle cx="126" cy="56" r="3.4" fill={p} />
+            <circle cx="38" cy="18" r="2.2" fill="#FFFFFF" />
+            <circle cx="102" cy="122" r="2.2" fill={a} />
+          </g>
+        </g>
+      )}
+
+      {item.styleKey === 'sakura_branch' && (
+        <g className="hp-decor-float" filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="50" stroke={`url(#${gradId})`} strokeWidth="2.8" opacity="0.78" />
+          {/* Draped dark cherry blossom branch */}
+          <path d="M12 42 Q40 18 76 22 Q106 24 128 38" stroke="#451A2B" strokeWidth="5.2" strokeLinecap="round" fill="none" />
+          <path d="M40 28 Q52 14 66 12" stroke="#451A2B" strokeWidth="3" strokeLinecap="round" fill="none" />
+          {/* Blossom clusters */}
+          {[
+            { x: 26, y: 31, r: 7.5 },
+            { x: 46, y: 19, r: 8.5 },
+            { x: 74, y: 20, r: 9 },
+            { x: 102, y: 26, r: 7.5 },
+            { x: 118, y: 36, r: 6.5 },
+          ].map((b, i) => (
+            <g key={i} transform={`translate(${b.x} ${b.y})`}>
+              {[0, 72, 144, 216, 288].map((deg) => (
+                <ellipse key={deg} cx="0" cy={-b.r * 0.58} rx={b.r * 0.42} ry={b.r * 0.62} transform={`rotate(${deg})`} fill={i % 2 === 0 ? p : s} stroke={a} strokeWidth="0.6" />
+              ))}
+              <circle cx="0" cy="0" r="2.2" fill="#FEF08A" />
+            </g>
+          ))}
+          {/* Drifting loose petals */}
+          <g className="hp-decor-spin">
+            <ellipse cx="18" cy="86" rx="5.5" ry="2.8" transform="rotate(-32 18 86)" fill={p} />
+            <ellipse cx="122" cy="88" rx="5" ry="2.5" transform="rotate(42 122 88)" fill={s} />
+            <ellipse cx="72" cy="126" rx="5.2" ry="2.5" transform="rotate(15 72 126)" fill={a} />
+          </g>
+        </g>
+      )}
+
+      {item.styleKey === 'plasma_orbit' && (
+        <g filter={`url(#${glowId})`}>
+          <circle cx="70" cy="70" r="48" stroke={`url(#${gradId})`} strokeWidth="2.4" opacity="0.65" />
+          <g className="hp-decor-spin">
+            <ellipse cx="70" cy="70" rx="60" ry="22" stroke={p} strokeWidth="2.6" />
+            <circle cx="130" cy="70" r="4.5" fill={a} />
+            <circle cx="10" cy="70" r="3.5" fill={p} />
+          </g>
+          <g className="hp-decor-spin-reverse">
+            <ellipse cx="70" cy="70" rx="60" ry="22" transform="rotate(60 70 70)" stroke={s} strokeWidth="2.4" />
+            <circle cx="100" cy="18" r="4.2" fill={s} />
+            <circle cx="40" cy="122" r="3.6" fill={a} />
+          </g>
+          <g className="hp-decor-spin">
+            <ellipse cx="70" cy="70" rx="60" ry="22" transform="rotate(120 70 70)" stroke={a} strokeWidth="2" opacity="0.9" />
+            <circle cx="40" cy="18" r="3.8" fill={p} />
+            <circle cx="100" cy="122" r="3.4" fill="#FFFFFF" />
+          </g>
+        </g>
+      )}
+
+      {item.styleKey === 'glitch_cyber' && (
+        <g className="hp-decor-glitch" filter={`url(#${glowId})`}>
+          {/* Split RGB rings */}
+          <circle cx="67" cy="69" r="51" stroke="#00F0FF" strokeWidth="3" strokeDasharray="30 12 10 8" opacity="0.9" />
+          <circle cx="73" cy="71" r="51" stroke="#FF2A85" strokeWidth="3" strokeDasharray="24 14 14 10" opacity="0.9" />
+          <circle cx="70" cy="70" r="49" stroke={a} strokeWidth="1.6" />
+          {/* Cyber HUD corner brackets */}
+          <path d="M16 32 V16 H32 M108 16 H124 V32 M124 108 V124 H108 M32 124 H16 V108" stroke="#00F0FF" strokeWidth="3.2" strokeLinecap="square" />
+          {/* Glitch slice bars */}
+          <rect x="4" y="46" width="24" height="4" rx="1" fill="#FF2A85" opacity="0.9" />
+          <rect x="112" y="88" width="24" height="4" rx="1" fill="#00F0FF" opacity="0.9" />
+          <rect x="106" y="38" width="16" height="3" rx="1" fill={a} opacity="0.85" />
+          <rect x="18" y="96" width="18" height="3" rx="1" fill={p} opacity="0.85" />
+        </g>
+      )}
     </svg>
   );
 };

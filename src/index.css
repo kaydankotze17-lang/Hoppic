@@ -311,6 +311,30 @@ body,
   transform-origin: center;
 }
 
+@keyframes hp-decor-glitch {
+  0%, 90%, 100% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  92% {
+    transform: translate(-2px, 1px);
+    opacity: 0.92;
+  }
+  95% {
+    transform: translate(2px, -1px);
+    opacity: 0.96;
+  }
+  97% {
+    transform: translate(-1px, -1px);
+    opacity: 0.9;
+  }
+}
+
+.hp-decor-glitch {
+  animation: hp-decor-glitch 2.8s steps(1, end) infinite;
+  transform-origin: center;
+}
+
 /* ============================================================================
  * LIVE CHRISTMAS UPDATE THEME (Admin/Founder Toggleable)
  * ============================================================================ */

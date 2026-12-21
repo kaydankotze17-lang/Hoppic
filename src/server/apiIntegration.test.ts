@@ -692,7 +692,7 @@ describe('HopPic Upgrade Integration (Profile Assets, Mutual Friends, Messaging,
       token: bob.token,
       body: {
         title: 'Winter Studio Drop',
-        version: '2026.12.19-1',
+        version: '2026.12.20-1',
         summary: 'New transitions, audio tools, and refreshed community safety rules.',
         highlights: ['Added smooth fade presets', 'Clarified DMCA notices'],
         policyChanged: true,
@@ -700,7 +700,7 @@ describe('HopPic Upgrade Integration (Profile Assets, Mutual Friends, Messaging,
       },
     });
     assert.equal(published.status, 201);
-    assert.equal(published.data.announcement.version, '2026.12.19-1');
+    assert.equal(published.data.announcement.version, '2026.12.20-1');
 
     const updatesForAlice = await api('GET', '/api/updates', { token: alice.token });
     assert.equal(updatesForAlice.data.hasUnacknowledged, true);
@@ -708,7 +708,7 @@ describe('HopPic Upgrade Integration (Profile Assets, Mutual Friends, Messaging,
     const ackRes = await api('POST', '/api/account/acknowledge-updates', {
       token: alice.token,
       body: {
-        version: '2026.12.19-1',
+        version: '2026.12.20-1',
         updateIds: published.data.updates.map((u: { id: string }) => u.id),
         agreeToPolicies: true,
       },

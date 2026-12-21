@@ -902,9 +902,11 @@ test('18. Expanded Legal Policy Centre has all 10 documents and filters acknowle
   const pendingAfterVer = getPendingPlatformUpdates(DEFAULT_PLATFORM_UPDATES, firstVer, []);
   assert.equal(pendingAfterVer.length, 0);
 
-  const pendingAfterDismiss = getPendingPlatformUpdates(DEFAULT_PLATFORM_UPDATES, null, [
-    DEFAULT_PLATFORM_UPDATES[0].id,
-  ]);
+  const pendingAfterDismiss = getPendingPlatformUpdates(
+    DEFAULT_PLATFORM_UPDATES,
+    null,
+    DEFAULT_PLATFORM_UPDATES.map((u) => u.id),
+  );
   assert.equal(pendingAfterDismiss.length, 0);
 });
 

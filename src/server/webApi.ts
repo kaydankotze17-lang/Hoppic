@@ -6972,6 +6972,26 @@ register('POST', '/api/admin/config', async (ctx) => {
       ctx.db.config.publicAppUrl = normalized;
     }
   }
+  if (reqBody['googleSiteVerification'] !== undefined) {
+    const raw = String(reqBody['googleSiteVerification'] ?? '').trim();
+    if (!raw) {
+      ctx.db.config.googleSiteVerification = null;
+    } else {
+      const metaMatch = raw.match(/content=["']([^"']+)["']/i);
+      const token = (metaMatch ? metaMatch[1] : raw).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 140);
+      ctx.db.config.googleSiteVerification = token || null;
+    }
+  }
+  if (reqBody['bingSiteVerification'] !== undefined) {
+    const raw = String(reqBody['bingSiteVerification'] ?? '').trim();
+    if (!raw) {
+      ctx.db.config.bingSiteVerification = null;
+    } else {
+      const metaMatch = raw.match(/content=["']([^"']+)["']/i);
+      const token = (metaMatch ? metaMatch[1] : raw).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 140);
+      ctx.db.config.bingSiteVerification = token || null;
+    }
+  }
   addAuditLog(
     ctx.db,
     ctx.currentUser!.id,
@@ -6979,10 +6999,18 @@ register('POST', '/api/admin/config', async (ctx) => {
     'CONFIG_UPDATED',
     'config',
     'platform',
-    `Updated platform rollout & public share domain (${ctx.db.config.publicAppUrl || 'auto'}).`,
+    `Updated platform rollout, SEO verification & public share domain (${ctx.db.config.publicAppUrl || 'auto'}).`,
   );
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ config: ctx.db.config });
+});
+
+register('GET', '/api/seo/meta', (ctx) => {
+  return jsonResponse({
+    publicAppUrl: ctx.db.config.publicAppUrl || null,
+    googleSiteVerification: ctx.db.config.googleSiteVerification || null,
+    bingSiteVerification: ctx.db.config.bingSiteVerification || null,
+  });
 });
 
 register('POST', '/api/founder/shield', async (ctx) => {
@@ -10208,10 +10236,13 @@ register('PATCH', '/api/notifications/preferences', async (ctx) => {
 // PLATFORM UPDATES, POLICY ACKNOWLEDGEMENT, WRAPPED, KUDOS, QUESTS & BOARD
 // ============================================================================
 register('GET', '/api/updates', (ctx) => {
-  const updates =
-    Array.isArray(ctx.db.platformUpdates) && ctx.db.platformUpdates.length > 0
-      ? ctx.db.platformUpdates
-      : DEFAULT_PLATFORM_UPDATES;
+  const stored = Array.isArray(ctx.db.platformUpdates) ? ctx.db.platformUpdates : [];
+  const mergedById = new Map<string, (typeof DEFAULT_PLATFORM_UPDATES)[number]>();
+  for (const d of DEFAULT_PLATFORM_UPDATES) mergedById.set(d.id, d);
+  for (const s of stored) mergedById.set(s.id, s);
+  const updates = Array.from(mergedById.values()).sort(
+    (a, b) => Date.parse(b.publishedAt || '') - Date.parse(a.publishedAt || ''),
+  );
   const latestVersion = updates[0]?.version || CURRENT_PLATFORM_UPDATE_VERSION;
   const user = ctx.currentUser;
   const pending = user

@@ -49,7 +49,14 @@ export type StoreDecorStyleKey =
   | 'santa_hat'
   | 'candy_cane'
   | 'elf_bells'
-  | 'winter_garland';
+  | 'winter_garland'
+  // Discord-Shop-Style Premium Animated Archetypes
+  | 'cat_ears_neon'
+  | 'angel_wings'
+  | 'void_vortex'
+  | 'sakura_branch'
+  | 'plasma_orbit'
+  | 'glitch_cyber';
 
 export type StoreAnimationKey = 'spin' | 'float' | 'pulse' | 'shimmer';
 
@@ -95,39 +102,39 @@ export const STORE_RARITY_META: Record<
   common: {
     label: 'Common',
     minPrice: 1200,
-    maxPrice: 2500,
+    maxPrice: 2000,
     colorHex: '#94A3B8',
     bgClass: 'bg-slate-500/15 text-slate-200',
     borderClass: 'border-slate-400/30',
   },
   rare: {
     label: 'Rare',
-    minPrice: 3200,
-    maxPrice: 6500,
+    minPrice: 2200,
+    maxPrice: 4000,
     colorHex: '#38BDF8',
     bgClass: 'bg-sky-500/15 text-sky-200',
     borderClass: 'border-sky-400/40',
   },
   epic: {
     label: 'Epic',
-    minPrice: 7500,
-    maxPrice: 15000,
+    minPrice: 4500,
+    maxPrice: 8000,
     colorHex: '#C084FC',
     bgClass: 'bg-purple-500/15 text-purple-200',
     borderClass: 'border-purple-400/45',
   },
   legendary: {
     label: 'Legendary',
-    minPrice: 18000,
-    maxPrice: 45000,
+    minPrice: 9000,
+    maxPrice: 16000,
     colorHex: '#FBBF24',
     bgClass: 'bg-amber-500/15 text-amber-200',
     borderClass: 'border-amber-400/50',
   },
   mythic: {
     label: 'Mythic',
-    minPrice: 60000,
-    maxPrice: 120000,
+    minPrice: 18000,
+    maxPrice: 32000,
     colorHex: '#FB7185',
     bgClass: 'bg-rose-500/15 text-rose-200',
     borderClass: 'border-rose-400/60',
@@ -230,6 +237,14 @@ const STYLE_KEYS: StyleDef[] = [
   { key: 'candy_cane', label: 'Candy', noun: 'Peppermint Swirl Ring', animation: 'spin', themeTag: 'christmas', desc: 'Classic red-and-white striped candy cane wreath dusted with frost.' },
   { key: 'elf_bells', label: 'Bells', noun: 'Golden Jingle Bells', animation: 'float', themeTag: 'christmas', desc: 'Ringing holiday brass bells tied with holly leaves & satin ribbon.' },
   { key: 'winter_garland', label: 'Garland', noun: 'Twinkling Fairy Garland', animation: 'pulse', themeTag: 'christmas', desc: 'Lush pine branches strung with glowing red, gold & green bulbs.' },
+
+  // Discord-Shop-Style Flagship Animated Frames (6 showcase designs!)
+  { key: 'cat_ears_neon', label: 'Kitty', noun: 'Cyber Kitty Headset', animation: 'float', themeTag: 'classic', desc: 'Discord-style glowing neon cat ears with RGB equalizer earcups & ambient ring.' },
+  { key: 'angel_wings', label: 'Seraph', noun: 'Seraphim Halo Wings', animation: 'float', themeTag: 'classic', desc: 'Sweeping luminous angel wings embracing your avatar under a radiant halo.' },
+  { key: 'void_vortex', label: 'Singularity', noun: 'Black Hole Vortex', animation: 'spin', themeTag: 'classic', desc: 'Swirling glowing accretion disk & starlight debris spinning around an event horizon.' },
+  { key: 'sakura_branch', label: 'Blossom', noun: 'Sakura Canopy Branch', animation: 'float', themeTag: 'classic', desc: 'Draped cherry blossom branch bursting with layered blooms & drifting petals.' },
+  { key: 'plasma_orbit', label: 'Quantum', noun: 'Quantum Atom Orbits', animation: 'spin', themeTag: 'classic', desc: 'Triple tilted glowing plasma orbitals with racing starlight electron nodes.' },
+  { key: 'glitch_cyber', label: 'Overclock', noun: 'RGB Cyber Glitch Frame', animation: 'shimmer', themeTag: 'classic', desc: 'Split cyan & magenta cyber scanlines with animated HUD corner brackets.' },
 ];
 
 const HORROR_TITLE_WORDS = [
@@ -523,10 +538,21 @@ function diversifyByArchetype(items: StoreItem[]): StoreItem[] {
     list.push(item);
     buckets.set(key, list);
   }
-  // Order buckets to surface avatar_decor & horror/christmas standouts early
+  const FLAGSHIP_DISCORD_KEYS = new Set<string>([
+    'cat_ears_neon',
+    'angel_wings',
+    'void_vortex',
+    'sakura_branch',
+    'plasma_orbit',
+    'glitch_cyber',
+  ]);
+  // Order buckets to surface Discord-style flagship decor first, then horror/christmas standouts
   const bucketKeys = Array.from(buckets.keys()).sort((a, b) => {
     const itemA = buckets.get(a)![0];
     const itemB = buckets.get(b)![0];
+    const flagA = itemA.category === 'avatar_decor' && FLAGSHIP_DISCORD_KEYS.has(itemA.styleKey) ? 3 : 0;
+    const flagB = itemB.category === 'avatar_decor' && FLAGSHIP_DISCORD_KEYS.has(itemB.styleKey) ? 3 : 0;
+    if (flagA !== flagB) return flagB - flagA;
     const catA = itemA.category === 'avatar_decor' ? 2 : 0;
     const catB = itemB.category === 'avatar_decor' ? 2 : 0;
     if (catA !== catB) return catB - catA;
