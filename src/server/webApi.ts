@@ -26,6 +26,7 @@ import {
   buildPetSummary,
   performDailyPetCare,
 } from './petService';
+import { extractVerificationToken } from './seoHelpers';
 import {
   calculateGroupLevel,
   canAccessGroupAgeCategory,
@@ -6973,24 +6974,10 @@ register('POST', '/api/admin/config', async (ctx) => {
     }
   }
   if (reqBody['googleSiteVerification'] !== undefined) {
-    const raw = String(reqBody['googleSiteVerification'] ?? '').trim();
-    if (!raw) {
-      ctx.db.config.googleSiteVerification = null;
-    } else {
-      const metaMatch = raw.match(/content=["']([^"']+)["']/i);
-      const token = (metaMatch ? metaMatch[1] : raw).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 140);
-      ctx.db.config.googleSiteVerification = token || null;
-    }
+    ctx.db.config.googleSiteVerification = extractVerificationToken(reqBody['googleSiteVerification']);
   }
   if (reqBody['bingSiteVerification'] !== undefined) {
-    const raw = String(reqBody['bingSiteVerification'] ?? '').trim();
-    if (!raw) {
-      ctx.db.config.bingSiteVerification = null;
-    } else {
-      const metaMatch = raw.match(/content=["']([^"']+)["']/i);
-      const token = (metaMatch ? metaMatch[1] : raw).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 140);
-      ctx.db.config.bingSiteVerification = token || null;
-    }
+    ctx.db.config.bingSiteVerification = extractVerificationToken(reqBody['bingSiteVerification']);
   }
   addAuditLog(
     ctx.db,
@@ -7008,8 +6995,12 @@ register('POST', '/api/admin/config', async (ctx) => {
 register('GET', '/api/seo/meta', (ctx) => {
   return jsonResponse({
     publicAppUrl: ctx.db.config.publicAppUrl || null,
-    googleSiteVerification: ctx.db.config.googleSiteVerification || null,
-    bingSiteVerification: ctx.db.config.bingSiteVerification || null,
+    googleSiteVerification:
+      extractVerificationToken(ctx.db.config.googleSiteVerification) ||
+      extractVerificationToken(getEnvVar('GOOGLE_SITE_VERIFICATION', ctx.adapter.env)),
+    bingSiteVerification:
+      extractVerificationToken(ctx.db.config.bingSiteVerification) ||
+      extractVerificationToken(getEnvVar('BING_SITE_VERIFICATION', ctx.adapter.env)),
   });
 });
 

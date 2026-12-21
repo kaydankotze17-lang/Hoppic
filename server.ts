@@ -10,36 +10,28 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { externalScraper } from './src/server/externalScraper';
 import { createApiRouter, handleGoogleOAuthCallback } from './src/server/routes';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  extractVerificationToken,
+  injectSeoIntoHtml,
+  resolveSeoBaseUrl,
+} from './src/server/seoHelpers';
 import { hydrateDatabaseFromSupabase, loadDb } from './src/server/store';
 import type { RuntimeEnv } from './src/server/runtimeEnv';
 
 const PORT = Number(process.env['PORT']) || 3000;
 
 function resolvePublicBaseUrl(req: express.Request): string {
-  try {
-    const db = loadDb();
-    if (db.config.publicAppUrl && /^https?:\/\//i.test(db.config.publicAppUrl)) {
-      return db.config.publicAppUrl.replace(/\/+$/, '');
-    }
-  } catch {
-    // fallback to request host
-  }
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
-  return `${proto}://${host}`;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-function escapeHtmlAttr(value: string): string {
-  return value.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 140);
+  const fallback = `${proto}://${host}`;
+  try {
+    const db = loadDb();
+    return resolveSeoBaseUrl(fallback, db.config.publicAppUrl);
+  } catch {
+    return fallback;
+  }
 }
 
 async function startServer(): Promise<void> {
@@ -59,69 +51,22 @@ async function startServer(): Promise<void> {
   app.get('/robots.txt', (req, res) => {
     const base = resolvePublicBaseUrl(req);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.send(
-      [
-        'User-agent: *',
-        'Allow: /',
-        'Disallow: /api/',
-        'Disallow: /auth/callback',
-        '',
-        `Sitemap: ${base}/sitemap.xml`,
-        '',
-      ].join('\n'),
-    );
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buildRobotsTxt(base));
   });
 
   // Dynamic XML sitemap listing public pages, communities, and top creators/videos
   app.get('/sitemap.xml', (req, res) => {
     const base = resolvePublicBaseUrl(req);
-    const today = new Date().toISOString().slice(0, 10);
-    const urls: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [
-      { loc: `${base}/`, lastmod: today, changefreq: 'hourly', priority: '1.0' },
-      { loc: `${base}/?tab=discover`, lastmod: today, changefreq: 'hourly', priority: '0.9' },
-      { loc: `${base}/?tab=friends`, lastmod: today, changefreq: 'daily', priority: '0.8' },
-      { loc: `${base}/?tab=store`, lastmod: today, changefreq: 'daily', priority: '0.8' },
-      { loc: `${base}/?tab=live`, lastmod: today, changefreq: 'hourly', priority: '0.8' },
-      { loc: `${base}/?tab=legal&doc=privacy`, lastmod: today, changefreq: 'monthly', priority: '0.5' },
-      { loc: `${base}/?tab=legal&doc=terms`, lastmod: today, changefreq: 'monthly', priority: '0.5' },
-      { loc: `${base}/?tab=legal&doc=guidelines`, lastmod: today, changefreq: 'monthly', priority: '0.5' },
-      { loc: `${base}/?tab=legal&doc=security`, lastmod: today, changefreq: 'monthly', priority: '0.5' },
-    ];
+    let db = null;
     try {
-      const db = loadDb();
-      for (const vid of db.videos.filter((v) => v.visibility === 'public' && !v.archivedAt).slice(0, 40)) {
-        const mod = (vid.createdAt || today).slice(0, 10);
-        urls.push({
-          loc: `${base}/?v=${encodeURIComponent(vid.id)}`,
-          lastmod: mod,
-          changefreq: 'weekly',
-          priority: '0.6',
-        });
-      }
-      for (const u of db.users.filter((usr) => !usr.restrictionReason && usr.username).slice(0, 25)) {
-        urls.push({
-          loc: `${base}/?u=${encodeURIComponent(u.username)}`,
-          lastmod: today,
-          changefreq: 'weekly',
-          priority: '0.5',
-        });
-      }
+      db = loadDb();
     } catch {
       // keep core routes
     }
-    const xml = [
-      '<?xml version="1.0" encoding="UTF-8"?>',
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-      ...urls.map(
-        (u) =>
-          `  <url><loc>${escapeXml(u.loc)}</loc><lastmod>${u.lastmod}</lastmod><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`,
-      ),
-      '</urlset>',
-    ].join('\n');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.send(xml);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buildSitemapXml(base, db));
   });
 
   // Google OAuth 2.0 callback routes (with and without trailing slash)
@@ -147,14 +92,15 @@ async function startServer(): Promise<void> {
     try {
       const db = loadDb();
       const base = resolvePublicBaseUrl(req);
-      const extras: string[] = [`<link rel="canonical" href="${escapeXml(base)}/" />`, `<meta property="og:url" content="${escapeXml(base)}/" />`];
-      if (db.config.googleSiteVerification) {
-        extras.push(`<meta name="google-site-verification" content="${escapeHtmlAttr(db.config.googleSiteVerification)}" />`);
-      }
-      if (db.config.bingSiteVerification) {
-        extras.push(`<meta name="msvalidate.01" content="${escapeHtmlAttr(db.config.bingSiteVerification)}" />`);
-      }
-      return html.replace('</head>', `    ${extras.join('\n    ')}\n  </head>`);
+      return injectSeoIntoHtml(html, {
+        baseUrl: base,
+        googleSiteVerification:
+          extractVerificationToken(db.config.googleSiteVerification) ||
+          extractVerificationToken(process.env['GOOGLE_SITE_VERIFICATION']),
+        bingSiteVerification:
+          extractVerificationToken(db.config.bingSiteVerification) ||
+          extractVerificationToken(process.env['BING_SITE_VERIFICATION']),
+      });
     } catch {
       return html;
     }

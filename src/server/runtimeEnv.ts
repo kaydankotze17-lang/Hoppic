@@ -32,6 +32,8 @@ export interface RuntimeEnv {
   OAUTH_GOOGLE_CLIENT_ID?: string;
   OAUTH_GOOGLE_CLIENT_SECRET?: string;
   VITE_GOOGLE_CLIENT_ID?: string;
+  GOOGLE_SITE_VERIFICATION?: string;
+  BING_SITE_VERIFICATION?: string;
   GMAIL_USER?: string;
   GMAIL_EMAIL?: string;
   GMAIL_APP_PASSWORD?: string;

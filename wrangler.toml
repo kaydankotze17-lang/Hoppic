@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/auth/*", "/uploads/*", "/sw.js", "/manifest.webmanifest", "/index.html"]
+run_worker_first = ["/", "/index.html", "/robots.txt", "/sitemap.xml", "/api/*", "/auth/*", "/uploads/*", "/sw.js", "/manifest.webmanifest"]
 
 [vars]
 GMAIL_USER = "kaydankotze17@gmail.com"

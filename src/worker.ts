@@ -25,6 +25,13 @@ import {
   loadPlatformStateFromSupabase,
   savePlatformStateToSupabase,
 } from './server/supabaseClient';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  extractVerificationToken,
+  injectSeoIntoHtml,
+  resolveSeoBaseUrl,
+} from './server/seoHelpers';
 import { handleWebApiRequest, type WebApiPlatformAdapter } from './server/webApi';
 
 interface WorkerAssetsBinding {
@@ -113,6 +120,18 @@ async function loadWorkerDatabase(env: WorkerEnv, forceFresh = false): Promise<S
   return db;
 }
 
+async function loadWorkerDatabaseSafe(
+  env: WorkerEnv,
+  forceFresh = false,
+): Promise<StoredDatabase | null> {
+  try {
+    return await loadWorkerDatabase(env, forceFresh);
+  } catch (err) {
+    console.warn('[HopPic Worker] SEO DB lookup fallback:', err);
+    return cachedDb;
+  }
+}
+
 async function saveWorkerDatabase(db: StoredDatabase, env: WorkerEnv): Promise<void> {
   cachedDb = db;
   cachedAtMs = Date.now();
@@ -179,7 +198,36 @@ export default {
       });
     }
 
-    // 2. Reject unhosted legacy /uploads/ calls cleanly if static assets do not provide them
+    // 2. Dynamic robots.txt and sitemap.xml for Google / Bing crawlers on workers.dev or custom domains
+    if (pathname === '/robots.txt') {
+      const db = await loadWorkerDatabaseSafe(env, false);
+      const base = resolveSeoBaseUrl(url.origin, db?.config.publicAppUrl);
+      return withSecurityHeaders(
+        new Response(buildRobotsTxt(base), {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        }),
+      );
+    }
+
+    if (pathname === '/sitemap.xml') {
+      const db = await loadWorkerDatabaseSafe(env, false);
+      const base = resolveSeoBaseUrl(url.origin, db?.config.publicAppUrl);
+      return withSecurityHeaders(
+        new Response(buildSitemapXml(base, db), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        }),
+      );
+    }
+
+    // 3. Reject unhosted legacy /uploads/ calls cleanly if static assets do not provide them
     if (pathname.startsWith('/uploads/')) {
       return withSecurityHeaders(
         new Response(
@@ -198,7 +246,7 @@ export default {
       );
     }
 
-    // 3. Serve built Vite SPA & static files from Workers Assets binding
+    // 4. Serve built Vite SPA & static files from Workers Assets binding
     if (!env.ASSETS || typeof env.ASSETS.fetch !== 'function') {
       return withSecurityHeaders(
         new Response(
@@ -213,6 +261,44 @@ export default {
 
     const assetResp = await env.ASSETS.fetch(request);
     const contentType = assetResp.headers.get('content-type') || '';
+
+    // Inject canonical, og:url & Google/Bing verification meta tags directly into raw HTML
+    // so Search Console verifies ownership without needing JavaScript execution.
+    if (contentType.includes('text/html') && assetResp.status === 200) {
+      const isEntryHtml = pathname === '/' || pathname === '/index.html';
+      const db = await loadWorkerDatabaseSafe(env, isEntryHtml);
+      const base = resolveSeoBaseUrl(url.origin, db?.config.publicAppUrl);
+      const googleSiteVerification =
+        extractVerificationToken(db?.config.googleSiteVerification) ||
+        extractVerificationToken(getEnvVar('GOOGLE_SITE_VERIFICATION', env));
+      const bingSiteVerification =
+        extractVerificationToken(db?.config.bingSiteVerification) ||
+        extractVerificationToken(getEnvVar('BING_SITE_VERIFICATION', env));
+
+      const headers = new Headers(assetResp.headers);
+      headers.delete('content-length');
+      headers.delete('content-encoding');
+      headers.delete('etag');
+      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+      if (request.method.toUpperCase() === 'HEAD') {
+        return withSecurityHeaders(new Response(null, { status: 200, headers }));
+      }
+
+      const rawHtml = await assetResp.text();
+      const injectedHtml = injectSeoIntoHtml(rawHtml, {
+        baseUrl: base,
+        googleSiteVerification,
+        bingSiteVerification,
+      });
+      return withSecurityHeaders(
+        new Response(injectedHtml, {
+          status: assetResp.status,
+          statusText: assetResp.statusText,
+          headers,
+        }),
+      );
+    }
 
     if (isNoStoreStaticPath(pathname, contentType)) {
       return withSecurityHeaders(assetResp, {
