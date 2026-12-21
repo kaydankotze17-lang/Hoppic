@@ -671,39 +671,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   onSelectStreaks={() => setFeedTab('streaks')}
                 />
 
-                {/* Upgraded Glass Stats Grid */}
-                <div className="mt-5 grid w-full max-w-md grid-cols-4 gap-2 tabular-nums">
+                {/* Clean TikTok-style inline stats row */}
+                <div className="mt-4 flex items-center justify-center gap-6 sm:gap-8 tabular-nums">
                   {[
                     { label: 'Following', value: profile.followingCount },
                     { label: 'Followers', value: profile.followersCount },
                     { label: 'Likes', value: profile.totalLikesReceived },
-                    { label: 'Videos', value: videos.length },
                   ].map((st) => (
-                    <div
-                      key={st.label}
-                      className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]/80 px-2 py-2.5 text-center transition-colors hover:border-[var(--hp-cyan)]/50"
-                    >
-                      <div className="font-mono-nums text-base sm:text-lg font-extrabold text-[var(--hp-text)]">
-                        {st.value}
-                      </div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--hp-muted)]">
+                    <div key={st.label} className="flex flex-col items-center">
+                      <span className="font-mono-nums text-lg font-bold leading-tight text-[var(--hp-text)]">
+                        {st.value.toLocaleString()}
+                      </span>
+                      <span className="mt-0.5 text-[11px] font-medium text-[var(--hp-muted)]">
                         {st.label}
-                      </div>
+                      </span>
                     </div>
                   ))}
                 </div>
 
-                {/* Crisp, Uncluttered Action Row */}
+                {/* Compact TikTok-style action row */}
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                   {!isOwnProfile ? (
                     <>
                       <button
                         type="button"
                         onClick={() => void handleFollowToggle()}
-                        className={`min-h-[40px] min-w-[120px] rounded-xl px-5 text-sm font-semibold transition-colors ${
+                        className={`min-h-[40px] min-w-[128px] rounded-xl px-6 text-sm font-semibold transition-colors ${
                           viewerFollows
-                            ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
-                            : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                            ? 'bg-white/10 text-[var(--hp-text)] hover:bg-white/15'
+                            : 'bg-[#fe2c55] text-white hover:bg-[#e82349]'
                         }`}
                       >
                         {viewerFollows ? 'Following' : 'Follow'}
@@ -718,9 +714,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             }
                             onMessageCreator(profile);
                           }}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 text-sm font-semibold text-[var(--hp-text)] hover:opacity-95"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/10 px-5 text-sm font-semibold text-[var(--hp-text)] transition hover:bg-white/15"
                         >
-                          <MessageCircle className="h-4 w-4 text-[var(--hp-cyan)]" />
+                          <MessageCircle className="h-4 w-4" />
                           <span>Message</span>
                         </button>
                       )}
@@ -730,88 +726,86 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <button
                         type="button"
                         onClick={onOpenSettings}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-5 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/10 px-5 text-xs font-semibold text-[var(--hp-text)] transition hover:bg-white/15"
                       >
-                        <Settings className="h-3.5 w-3.5 text-[var(--hp-cyan)]" />
-                        <span>Edit Profile &amp; Settings</span>
+                        <span>Edit profile</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const base = publicShareOrigin || getSavedPublicShareOrigin() || window.location.origin;
+                          const url = `${base.replace(/\/+$/, '')}/?u=${encodeURIComponent(profile.username)}`;
+                          void copyTextToClipboard(url);
+                          setProfileActionMsg('Profile link copied!');
+                          window.setTimeout(() => setProfileActionMsg(null), 2200);
+                        }}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/10 px-5 text-xs font-semibold text-[var(--hp-text)] transition hover:bg-white/15"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Share</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setMomentsModalOpen(true)}
-                        className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                        title="24h Moments"
+                        aria-label="Open 24h Moments"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-[var(--hp-text)] transition hover:bg-white/15"
                       >
-                        Moments (24h)
+                        <Sparkles className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        title="Settings"
+                        aria-label="Open Settings"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-[var(--hp-text)] transition hover:bg-white/15"
+                      >
+                        <Settings className="h-4 w-4" />
                       </button>
                     </>
                   )}
                 </div>
 
                 {profile.bio && (
-                  <p className="mt-4 max-w-lg text-sm leading-relaxed text-[var(--hp-text)]">{profile.bio}</p>
+                  <p className="mt-3.5 max-w-md text-sm leading-relaxed text-[var(--hp-text)]/90">{profile.bio}</p>
                 )}
               </div>
             </div>
 
-            {/* Clean Horizontally Scrollable Tabs */}
-            <div className="flex items-center overflow-x-auto no-scrollbar border-t border-[var(--hp-border)]">
+            {/* Clean Centered TikTok-style Tabs */}
+            <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar border-t border-white/10">
               <button
                 type="button"
                 onClick={() => setFeedTab('videos')}
-                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-5 text-xs font-semibold transition-colors ${
                   feedTab === 'videos'
-                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                    ? 'border-white text-[var(--hp-text)]'
                     : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
                 <Film className="h-4 w-4 shrink-0" />
-                <span>Videos ({videos.length})</span>
+                <span>Videos</span>
               </button>
               {isOwnProfile && (
                 <button
                   type="button"
                   onClick={() => setFeedTab('saved')}
-                  className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-5 text-xs font-semibold transition-colors ${
                     feedTab === 'saved'
-                      ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                      ? 'border-white text-[var(--hp-text)]'
                       : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
                   <Bookmark className="h-4 w-4 shrink-0" />
-                  <span>Saved ({savedVideos.length})</span>
+                  <span>Saved</span>
                 </button>
               )}
-              {isOwnProfile && (
-                <button
-                  type="button"
-                  onClick={() => setFeedTab('streaks')}
-                  className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
-                    feedTab === 'streaks'
-                      ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
-                      : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                  }`}
-                >
-                  <Flame className="h-4 w-4 shrink-0" />
-                  <span>Streaks</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setFeedTab('evolution')}
-                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
-                  feedTab === 'evolution'
-                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
-                    : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                }`}
-              >
-                <Sparkles className="h-4 w-4 shrink-0" />
-                <span>Evolution</span>
-              </button>
               <button
                 type="button"
                 onClick={() => setFeedTab('collections')}
-                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-5 text-xs font-semibold transition-colors ${
                   feedTab === 'collections'
-                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                    ? 'border-white text-[var(--hp-text)]'
                     : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
@@ -821,28 +815,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {isOwnProfile && (
                 <button
                   type="button"
-                  onClick={() => setFeedTab('collabs')}
-                  className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
-                    feedTab === 'collabs'
-                      ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                  onClick={() => setFeedTab('streaks')}
+                  className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-5 text-xs font-semibold transition-colors ${
+                    feedTab === 'streaks'
+                      ? 'border-white text-[var(--hp-text)]'
                       : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
-                  <Handshake className="h-4 w-4 shrink-0" />
-                  <span>Collabs</span>
+                  <Flame className="h-4 w-4 shrink-0" />
+                  <span>Streaks</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setFeedTab('hopxp')}
-                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-4 text-xs font-semibold transition-colors ${
+                className={`flex min-h-[44px] shrink-0 whitespace-nowrap items-center justify-center gap-1.5 border-b-2 px-5 text-xs font-semibold transition-colors ${
                   feedTab === 'hopxp'
-                    ? 'border-[var(--hp-cyan)] text-[var(--hp-text)]'
+                    ? 'border-white text-[var(--hp-text)]'
                     : 'border-transparent text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
                 <Award className="h-4 w-4 shrink-0" />
-                <span>HopXP</span>
+                <span>XP</span>
               </button>
             </div>
           </div>
@@ -873,13 +867,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           ) : feedTab === 'collabs' && currentUser ? (
             <HopCollaborationsPanel currentUserId={currentUser.id} />
           ) : (
-            <div className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-3 md:grid-cols-4">
+            <div className="mt-2 grid grid-cols-3 gap-1 sm:gap-1.5 md:grid-cols-4">
               {gridVideos.map((v) => (
                 <button
                   key={v.id}
                   type="button"
                   onClick={() => onSelectVideo(v.id)}
-                  className="group relative aspect-[9/16] overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[#060f1d] text-left"
+                  className="group relative aspect-[3/4] overflow-hidden rounded-md bg-[#0a1220] text-left"
                 >
                   {v.posterUrl ? (
                     <img
@@ -896,7 +890,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#123B68] via-[#0D223E] to-[#071426] p-2 text-center text-white/75">
+                    <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#10203a] to-[#071120] p-2 text-center text-white/75">
                       <Play className="h-6 w-6" />
                       <span className="mt-1.5 line-clamp-2 text-[10px] font-medium">
                         {v.title}
@@ -905,17 +899,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
 
                   {v.rightsBasis === 'authorised_embed' && (
-                    <div className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    <div className="absolute top-1.5 left-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
                       {v.externalPlatform || 'External'}
                     </div>
                   )}
 
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-2">
-                    <div className="truncate text-[11px] font-semibold text-white">{v.title}</div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-white/85 font-mono-nums">
-                      <Play className="h-3 w-3" />
-                      <span>{v.viewsCount}</span>
-                    </div>
+                  <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 text-[11px] font-semibold text-white font-mono-nums">
+                    <Play className="h-3 w-3 fill-white" />
+                    <span>{v.viewsCount}</span>
                   </div>
                 </button>
               ))}

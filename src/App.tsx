@@ -1263,17 +1263,17 @@ export default function App() {
                         if (item.id === 'profile') setViewingProfileId(null);
                         setActiveTab(item.id);
                       }}
-                      className={`group relative flex min-h-[32px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-[13px] font-medium transition-all whitespace-nowrap ${
+                      className={`group relative flex min-h-[34px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[13px] font-medium transition-all whitespace-nowrap ${
                         active
-                          ? 'bg-gradient-to-r from-[#1677FF]/28 to-[#00CFFF]/10 text-white font-semibold shadow-[inset_0_0_0_1px_rgba(0,207,255,0.28)]'
-                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/65 hover:text-white'
+                          ? 'bg-white/10 text-white font-semibold'
+                          : 'text-[var(--hp-muted)] hover:bg-white/5 hover:text-white'
                       }`}
                     >
                       {active && (
-                        <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#00CFFF]" />
+                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#1677FF]" />
                       )}
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#00CFFF]' : ''}`} />
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#75AFFF]' : ''}`} />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge && (
@@ -1519,7 +1519,7 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className="pointer-events-none fixed left-1/2 top-3 z-40 -translate-x-1/2 px-3">
+            <div className="pointer-events-none fixed left-1/2 top-14 z-40 -translate-x-1/2 px-3 lg:left-auto lg:right-5 lg:top-4 lg:translate-x-0">
               <button
                 type="button"
                 onClick={() => setUpdatesOpen(true)}
@@ -1633,6 +1633,8 @@ export default function App() {
                     setActiveTab('upload');
                   }}
                   onOpenMoments={() => setMomentsOpen(true)}
+                  onOpenLive={() => setActiveTab('live')}
+                  onOpenCommunities={() => setActiveTab('friends')}
                   onOpenReportModal={(target) => {
                     openReportPage({
                       targetType: target.targetType,
@@ -2032,17 +2034,27 @@ export default function App() {
                 setActiveTab(item.id);
               }}
               className={`flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                overlayNav
+                item.id === 'upload'
+                  ? 'text-white'
+                  : overlayNav
                   ? active
                     ? 'text-white font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
-                    : 'text-white/75 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                    : 'text-white/70 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
                   : active
                   ? 'text-[var(--hp-text)] font-semibold'
                   : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
-              <Icon className="h-5 w-5" />
-              <span>{item.label}</span>
+              {item.id === 'upload' ? (
+                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-white text-[#071426] shadow-md">
+                  <Icon className="h-5 w-5" />
+                </span>
+              ) : (
+                <>
+                  <Icon className="h-5 w-5" />
+                  <span>{item.label}</span>
+                </>
+              )}
             </button>
           );
         })}

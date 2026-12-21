@@ -43,6 +43,7 @@ export const StaffSeoStudioCard: React.FC<StaffSeoStudioCardProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [checkingSitemap, setCheckingSitemap] = useState(false);
 
   const detectedOrigin = useMemo(() => {
     const cleanCustom = (config.publicAppUrl || '').trim().replace(/\/+$/, '');
@@ -139,6 +140,44 @@ export const StaffSeoStudioCard: React.FC<StaffSeoStudioCardProps> = ({
       });
     } finally {
       setCheckingRaw(false);
+    }
+  }
+
+  async function handleCheckSitemap() {
+    setCheckingSitemap(true);
+    setRawCheckResult(null);
+    try {
+      const res = await fetch(`${window.location.origin}/sitemap.xml?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { Accept: 'application/xml,text/xml' },
+      });
+      const contentType = res.headers.get('content-type') || '';
+      const text = await res.text();
+      const trimmed = text.trim();
+      const looksXml =
+        trimmed.startsWith('<?xml') &&
+        trimmed.includes('<urlset') &&
+        trimmed.includes('</urlset>') &&
+        !contentType.toLowerCase().includes('text/html');
+      if (res.ok && looksXml) {
+        const count = (trimmed.match(/<url>/g) || []).length;
+        setRawCheckResult({
+          ok: true,
+          message: `Sitemap XML is healthy! HTTP ${res.status} (${contentType || 'application/xml'}) with ${count} indexable URLs. Submit "sitemap.xml" inside Google Search Console → Sitemaps.`,
+        });
+      } else {
+        setRawCheckResult({
+          ok: false,
+          message: `Sitemap returned HTTP ${res.status} (${contentType || 'unknown'}) instead of valid XML. Redeploy the latest Cloudflare Worker (with /sitemap.xml in run_worker_first) so Google receives XML instead of the SPA HTML page.`,
+        });
+      }
+    } catch {
+      setRawCheckResult({
+        ok: false,
+        message: 'Could not fetch /sitemap.xml from this origin.',
+      });
+    } finally {
+      setCheckingSitemap(false);
     }
   }
 
@@ -376,6 +415,15 @@ export const StaffSeoStudioCard: React.FC<StaffSeoStudioCardProps> = ({
               : 'Only the Founder account can edit global SEO verification codes.'}
           </span>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCheckSitemap()}
+              disabled={checkingSitemap}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50"
+            >
+              <Globe2 className="h-3.5 w-3.5" />
+              <span>{checkingSitemap ? 'Checking XML...' : 'Test Sitemap XML'}</span>
+            </button>
             <button
               type="button"
               onClick={() => void handleCheckRawHtml()}

@@ -177,8 +177,8 @@ test('Founder-only Hype promo access blocks moderators and other staff', () => {
   assert.equal(canManageFounderPromos('approved_creator'), false);
 });
 
-test('Comments disallow GIF and video attachments while permitting JPEG/PNG', () => {
-  assert.equal(validateCommentAttachmentMime('image/gif'), false);
+test('Comments allow GIF, JPEG, and PNG attachments while disallowing video', () => {
+  assert.equal(validateCommentAttachmentMime('image/gif'), true);
   assert.equal(validateCommentAttachmentMime('video/mp4'), false);
   assert.equal(validateCommentAttachmentMime('image/png'), true);
   assert.equal(validateCommentAttachmentMime('image/jpeg'), true);

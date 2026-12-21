@@ -4783,26 +4783,30 @@ register('POST', '/api/videos/:id/comments', async (ctx) => {
   }
 
   const reqBody = await ctx.bodyJson();
-  const body = String(reqBody['body'] || '').trim();
+  const rawTextBody = String(reqBody['body'] || '').trim();
   const parentId = reqBody['parentId'] ? String(reqBody['parentId']) : null;
   const attachmentMime = reqBody['attachmentMime'] ? String(reqBody['attachmentMime']) : null;
   const rawImageUrl = reqBody['imageAttachmentUrl'] ? String(reqBody['imageAttachmentUrl']).trim() : null;
   const acknowledgeSecretWarning = reqBody['acknowledgeSecretWarning'] === true;
 
-  if (!body || body.length > 600) {
+  if (!rawTextBody && !rawImageUrl) {
+    return jsonResponse({ error: 'Enter a comment or attach an image/GIF.' }, 400);
+  }
+  if (rawTextBody.length > 600) {
     return jsonResponse({ error: 'Comment must be 1 to 600 characters.' }, 400);
   }
   if (!validateCommentAttachmentMime(attachmentMime)) {
-    return jsonResponse({ error: 'GIF and video comments are not permitted. Only JPEG/PNG images are allowed.' }, 400);
+    return jsonResponse({ error: 'Video attachments are not permitted in comments. Only images and GIFs are allowed.' }, 400);
   }
 
   let safeAttachmentUrl: string | null = null;
   if (rawImageUrl) {
     safeAttachmentUrl = sanitizeExternalHttpUrl(rawImageUrl);
     if (!safeAttachmentUrl) {
-      return jsonResponse({ error: 'Comment attachment must be a valid public HTTPS image URL.' }, 400);
+      return jsonResponse({ error: 'Comment attachment must be a valid public HTTPS image or GIF URL.' }, 400);
     }
   }
+  const body = rawTextBody || (attachmentMime === 'image/gif' ? '' : '');
 
   const scan = scanForSecrets(body);
   if (scan.hasPotentialSecret && !acknowledgeSecretWarning) {

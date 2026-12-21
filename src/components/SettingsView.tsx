@@ -17,6 +17,7 @@ import {
   Clock,
   Coins,
   Download,
+  GraduationCap,
   HelpCircle,
   Image as ImageIcon,
   KeyRound,
@@ -73,6 +74,7 @@ import { AccountAgeBadgePill } from './AccountAgeBadgePill';
 import { ImageCropModal } from './ImageCropModal';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
+import { ModerationHqView } from './ModerationHqView';
 
 export type SettingsCategoryId =
   | 'profile'
@@ -81,6 +83,7 @@ export type SettingsCategoryId =
   | 'privacy'
   | 'security'
   | 'activity'
+  | 'staff'
   | 'teams'
   | 'account';
 
@@ -136,7 +139,8 @@ const SETTINGS_GROUPS: Array<{
     heading: 'Creator, Teams & Platform',
     items: [
       { id: 'activity', label: 'Analytics & Activity Log', description: 'Views, likes & account history', icon: BarChart3 },
-      { id: 'teams', label: 'Staff & Teams', description: 'Applications, roles & staff tools', icon: Users },
+      { id: 'staff', label: 'Staff Dashboard', description: 'Moderation HQ, training, handbook & team ops', icon: Shield },
+      { id: 'teams', label: 'Staff Applications & Teams', description: 'Apply for roles & track team apps', icon: Users },
       { id: 'account', label: 'Help, Legal & Sign Out', description: 'Safety centre, policies & devices', icon: Sparkles },
     ],
   },
@@ -1620,6 +1624,81 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* 5.5. DEDICATED STAFF DASHBOARD & MODERATION HQ */}
+          {category === 'staff' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[var(--hp-text)]">
+                      <Shield className="h-4 w-4 text-[var(--hp-cyan)]" />
+                      <span>Staff Operations Console</span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[var(--hp-muted)]">
+                      {hasStaffConsoleAccess(currentUser.role, currentUser.teams)
+                        ? 'Your account has staff access. Open the full console for reports, users, videos, enforcement, and SEO.'
+                        : 'Restricted to approved HopPic staff. Complete Moderation HQ training below and apply to join.'}
+                    </p>
+                  </div>
+                  {hasStaffConsoleAccess(currentUser.role, currentUser.teams) ? (
+                    <button
+                      type="button"
+                      onClick={onOpenAdminConsole}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-95"
+                    >
+                      <Shield className="h-4 w-4" />
+                      <span>Launch Staff Dashboard</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenStaffApply}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-95"
+                    >
+                      <GraduationCap className="h-4 w-4" />
+                      <span>Apply for Staff (16+ Welcome)</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-[var(--hp-bg)] p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[var(--hp-text)]">
+                      <Users className="h-4 w-4 text-[var(--hp-cyan)]" />
+                      <span>Team Operations &amp; Careers</span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[var(--hp-muted)]">
+                      Coordinate handoffs across Moderation, Triage, Support, Trust &amp; Safety, Appeals, and Community Events — or manage your applications.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onOpenStaffApply}
+                      className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      <span>Applications</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCategory('teams')}
+                      className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      <span>Quick Team Form</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <ModerationHqView
+                defaultTab="training"
+                isStaffMember={hasStaffConsoleAccess(currentUser.role, currentUser.teams)}
+                onOpenApplications={onOpenStaffApply}
+                onJumpToSection={() => onOpenAdminConsole()}
+              />
             </div>
           )}
 

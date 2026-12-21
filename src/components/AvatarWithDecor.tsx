@@ -81,23 +81,23 @@ export const AvatarDecorSvg: React.FC<AvatarDecorSvgProps> = ({ item, className 
 
       {item.styleKey === 'crown' && (
         <g className={animClass} filter={`url(#${glowId})`}>
-          <circle cx="70" cy="70" r="51" stroke={`url(#${gradId})`} strokeWidth="3.5" strokeDasharray="10 4" />
+          <circle cx="70" cy="70" r="49.5" stroke={`url(#${gradId})`} strokeWidth="2.6" strokeDasharray="12 5" opacity="0.88" />
+          {/* Sleek low-profile royal crown hugging top arc */}
           <path
-            d="M42 29 L46 11 L58 21 L70 6 L82 21 L94 11 L98 29 Z"
+            d="M46 27 Q70 33 94 27 L91 14 L80 22 L70 8 L60 22 L49 14 Z"
             fill={`url(#${gradId})`}
             stroke={a}
-            strokeWidth="1.8"
+            strokeWidth="1.2"
             strokeLinejoin="round"
           />
-          <circle cx="70" cy="21" r="3.4" fill={a} />
-          <circle cx="54" cy="23" r="2.1" fill={s} />
-          <circle cx="86" cy="23" r="2.1" fill={s} />
-          <circle cx="46" cy="11" r="2.2" fill={a} />
-          <circle cx="70" cy="6" r="2.6" fill={a} />
-          <circle cx="94" cy="11" r="2.2" fill={a} />
-          <path d="M22 86 L15 95 L25 97 Z" fill={p} opacity="0.85" />
-          <path d="M118 86 L125 95 L115 97 Z" fill={p} opacity="0.85" />
-          <path d="M52 121 L70 129 L88 121 L70 124 Z" fill={`url(#${gradId})`} />
+          <path d="M47 26 Q70 31.5 93 26" stroke={a} strokeWidth="1.2" opacity="0.8" fill="none" />
+          <circle cx="70" cy="21.5" r="2.2" fill="#FFFFFF" opacity="0.95" />
+          <circle cx="57" cy="23.5" r="1.4" fill={a} />
+          <circle cx="83" cy="23.5" r="1.4" fill={a} />
+          <circle cx="70" cy="7.5" r="1.8" fill="#FFFFFF" />
+          <circle cx="49" cy="13.5" r="1.5" fill={a} />
+          <circle cx="91" cy="13.5" r="1.5" fill={a} />
+          <path d="M56 118.5 Q70 124 84 118.5" stroke={`url(#${gradId})`} strokeWidth="2.4" strokeLinecap="round" fill="none" />
         </g>
       )}
 
@@ -566,31 +566,61 @@ export const AvatarDecorSvg: React.FC<AvatarDecorSvgProps> = ({ item, className 
       {/* === SEASONAL CHRISTMAS ARCHETYPES === */}
       {item.styleKey === 'santa_hat' && (
         <g className="hp-decor-float" filter={`url(#${glowId})`}>
-          <circle cx="70" cy="70" r="50" stroke="#15803D" strokeWidth="4" />
-          <path d="M36 32 C46 4, 88 2, 108 26 C116 34, 118 46, 114 52 C106 42, 98 30, 88 26 Z" fill="#DC2626" stroke="#7F1D1D" strokeWidth="1.5" />
-          <rect x="34" y="25" width="72" height="13" rx="6.5" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
-          <circle cx="116" cy="54" r="8.5" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.2" />
-          <circle cx="70" cy="122" r="4" fill="#FACC15" />
+          <circle cx="70" cy="70" r="49.5" stroke="#15803D" strokeWidth="2.8" opacity="0.9" />
+          {/* Tilted velvet cap draping cleanly along upper-right curve */}
+          <path
+            d="M36 33 C44 10, 74 4, 96 18 C108 26, 114 38, 113 48 C104 40, 96 30, 86 27 C69 22, 50 25, 36 33 Z"
+            fill="#DC2626"
+            stroke="#991B1B"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          {/* Subtle velvet highlight fold */}
+          <path
+            d="M49 23 C62 12, 82 11, 95 21"
+            stroke="#FCA5A5"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            opacity="0.45"
+            fill="none"
+          />
+          {/* Curved fluffy brim following avatar curvature */}
+          <path
+            d="M33 34 C48 22, 80 20, 97 29 C100 31, 98 37, 94 37 C79 30, 52 31, 36 40 C32 42, 30 37, 33 34 Z"
+            fill="#F8FAFC"
+            stroke="#E2E8F0"
+            strokeWidth="1"
+          />
+          {/* Soft pom-pom resting naturally at tip */}
+          <circle cx="114" cy="49" r="6.5" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1" />
+          <circle cx="112" cy="47" r="2.2" fill="#FFFFFF" opacity="0.9" />
+          <circle cx="70" cy="119.5" r="2.8" fill="#FACC15" />
         </g>
       )}
 
       {item.styleKey === 'candy_cane' && (
         <g className="hp-decor-spin" filter={`url(#${glowId})`}>
-          <circle cx="70" cy="70" r="52" stroke="#FFFFFF" strokeWidth="7" />
-          <circle cx="70" cy="70" r="52" stroke="#EF4444" strokeWidth="7" strokeDasharray="11 11" />
-          <circle cx="70" cy="70" r="56" stroke="#FDE047" strokeWidth="1.3" strokeDasharray="3 12" />
+          <circle cx="70" cy="70" r="51" stroke="#FFFFFF" strokeWidth="5.2" />
+          <circle cx="70" cy="70" r="51" stroke="#EF4444" strokeWidth="5.2" strokeDasharray="10 10" />
+          <circle cx="70" cy="70" r="54.5" stroke="#FDE047" strokeWidth="1" strokeDasharray="3 12" opacity="0.85" />
         </g>
       )}
 
       {item.styleKey === 'elf_bells' && (
         <g className="hp-decor-float" filter={`url(#${glowId})`}>
-          <circle cx="70" cy="70" r="50" stroke="#16A34A" strokeWidth="3.5" />
-          <path d="M46 22 Q58 6 70 20 Q82 6 94 22" fill="#DC2626" stroke="#FDE047" strokeWidth="1.5" />
-          <circle cx="56" cy="28" r="10" fill="#FACC15" stroke="#B45309" strokeWidth="1.4" />
-          <circle cx="84" cy="28" r="10" fill="#FACC15" stroke="#B45309" strokeWidth="1.4" />
-          <circle cx="56" cy="30" r="2.2" fill="#78350F" />
-          <circle cx="84" cy="30" r="2.2" fill="#78350F" />
-          <circle cx="70" cy="20" r="4.5" fill="#DC2626" />
+          <circle cx="70" cy="70" r="49.5" stroke="#16A34A" strokeWidth="2.8" />
+          {/* Curved holly bow resting lightly on top */}
+          <path
+            d="M46 25 C54 12, 64 14, 70 22 C76 14, 86 12, 94 25 C84 26, 76 25, 70 23 C64 25, 56 26, 46 25 Z"
+            fill="#DC2626"
+            stroke="#FCA5A5"
+            strokeWidth="0.9"
+          />
+          <circle cx="57" cy="27" r="6.5" fill="#FACC15" stroke="#B45309" strokeWidth="1.1" />
+          <circle cx="83" cy="27" r="6.5" fill="#FACC15" stroke="#B45309" strokeWidth="1.1" />
+          <circle cx="57" cy="28.5" r="1.5" fill="#78350F" />
+          <circle cx="83" cy="28.5" r="1.5" fill="#78350F" />
+          <circle cx="70" cy="22" r="3.4" fill="#EF4444" stroke="#FEF08A" strokeWidth="0.9" />
         </g>
       )}
 

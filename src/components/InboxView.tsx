@@ -1004,17 +1004,21 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
                           <div className={`max-w-[82%] sm:max-w-[70%] ${mine ? 'items-end' : 'items-start'} flex flex-col`}>
                           <div
-                            className={`relative rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
-                              m.isSystemTrustSafety
-                                ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)]'
+                            className={`relative rounded-2xl text-sm ${
+                              (m.messageType === 'image' || m.messageType === 'gif' || m.messageType === 'video') &&
+                              !m.body?.trim() &&
+                              !m.replyPreview
+                                ? 'bg-transparent p-0 border-0 shadow-none'
+                                : m.isSystemTrustSafety
+                                ? 'border border-white/15 bg-[var(--hp-surface)] px-3.5 py-2.5 text-[var(--hp-text)] shadow-sm'
                                 : mine
-                                ? 'rounded-br-sm bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                                : 'rounded-bl-sm border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)]'
+                                ? 'rounded-br-sm bg-[var(--hp-accent)] px-3.5 py-2.5 text-[var(--hp-accent-text)] shadow-sm'
+                                : 'rounded-bl-sm border border-white/10 bg-[var(--hp-surface)] px-3.5 py-2.5 text-[var(--hp-text)] shadow-sm'
                             }`}
                           >
                             {/* Reply quote snippet */}
                             {m.replyPreview && (
-                              <div className="mb-2 rounded-lg border-l-2 border-[var(--hp-brand)] bg-black/15 px-2.5 py-1.5 text-[11px] opacity-90">
+                              <div className="mb-2 rounded-lg border-l-2 border-white/30 bg-black/15 px-2.5 py-1.5 text-[11px] opacity-90">
                                 <div className="font-semibold">{m.replyPreview.senderName}</div>
                                 <div className="truncate">{m.replyPreview.body}</div>
                               </div>
@@ -1022,14 +1026,15 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
                             {/* Media Payloads: GIF, Image, Video, Shared Feed Video */}
                             {m.messageType === 'gif' && m.mediaUrl && (
-                              <div className="mb-1.5 overflow-hidden rounded-xl bg-black">
+                              <div className={`${m.body?.trim() ? 'mb-1.5' : ''} overflow-hidden rounded-2xl bg-black/60 shadow-md`}>
                                 <img
                                   src={m.mediaUrl}
                                   alt={m.body || 'GIF'}
-                                  className="max-h-60 w-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                  className="block max-h-60 w-full object-cover"
                                 />
                                 {m.gifProvider && (
-                                  <div className="bg-black/75 px-2 py-0.5 text-[10px] text-white/75">
+                                  <div className="bg-black/75 px-2.5 py-1 text-[10px] text-white/75">
                                     via {m.gifProvider === 'klipy' ? 'Klipy' : 'GIPHY'}
                                   </div>
                                 )}
@@ -1037,11 +1042,12 @@ export const InboxView: React.FC<InboxViewProps> = ({
                             )}
 
                             {m.messageType === 'image' && m.mediaUrl && (
-                              <div className="mb-1.5 overflow-hidden rounded-xl bg-black">
+                              <div className={`${m.body?.trim() ? 'mb-1.5' : ''} overflow-hidden rounded-2xl bg-black/60 shadow-md`}>
                                 <img
                                   src={m.mediaUrl}
                                   alt={m.body || 'Shared photo'}
-                                  className="max-h-72 w-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                  className="block max-h-72 w-full object-cover"
                                 />
                               </div>
                             )}

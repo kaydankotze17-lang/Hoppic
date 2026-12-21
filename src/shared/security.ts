@@ -303,16 +303,21 @@ export function isStaffOrFounder(role: PlatformRole): boolean {
 }
 
 /**
- * Comment attachment policy (Spec Section 11):
- * Image attachments allowed. NO GIFs, NO video attachments.
+ * Comment attachment policy:
+ * Image and GIF attachments allowed. NO video attachments.
  */
 export function validateCommentAttachmentMime(mimeType: string | null | undefined): boolean {
   if (!mimeType) return true;
   const normalized = mimeType.toLowerCase().trim();
-  if (normalized === 'image/gif' || normalized.startsWith('video/')) {
+  if (normalized.startsWith('video/')) {
     return false;
   }
-  return normalized === 'image/jpeg' || normalized === 'image/png' || normalized === 'image/webp';
+  return (
+    normalized === 'image/jpeg' ||
+    normalized === 'image/png' ||
+    normalized === 'image/webp' ||
+    normalized === 'image/gif'
+  );
 }
 
 /**

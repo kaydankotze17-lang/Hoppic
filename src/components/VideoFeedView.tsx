@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
+  Compass,
   Download,
   Edit3,
   EyeOff,
@@ -25,6 +26,7 @@ import {
   Pin,
   Play,
   PlusSquare,
+  Radio,
   Repeat2,
   RotateCcw,
   Share2,
@@ -38,6 +40,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../lib/api';
 import { copyTextToClipboard, getSavedPublicShareOrigin, savePublicShareOrigin } from '../lib/share';
+import { burnHopPicWatermark } from '../lib/videoWatermark';
 import {
   canTeamPushViralVideo,
   scanForSecrets,
@@ -85,6 +88,7 @@ import type {
   VideoRecord,
   VideoVisibility,
 } from '../shared/types';
+import { GifPickerModal } from './GifPickerModal';
 import { HopPicLogo } from './HopPicLogo';
 import { SearchRestrictedCard } from './SearchRestrictedCard';
 import { SecretWarningDialog } from './SecretWarningDialog';
@@ -144,6 +148,8 @@ interface VideoFeedViewProps {
   onOpenCreatorProfile: (creatorId: string) => void;
   onReplyToVideo?: (video: VideoRecord) => void;
   onOpenMoments?: () => void;
+  onOpenLive?: () => void;
+  onOpenCommunities?: () => void;
   onOpenReportModal: (target: {
     targetType: 'video' | 'comment';
     targetId: string;
@@ -186,6 +192,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onOpenCreatorProfile,
   onReplyToVideo,
   onOpenMoments,
+  onOpenLive,
+  onOpenDiscover,
+  onOpenCommunities,
   onOpenReportModal,
   onUserUpdated,
 }) => {
@@ -212,6 +221,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentBody, setCommentBody] = useState('');
   const [commentImageUrl, setCommentImageUrl] = useState('');
+  const [commentAttachmentMime, setCommentAttachmentMime] = useState<'image/jpeg' | 'image/gif'>('image/jpeg');
+  const [commentGifOpen, setCommentGifOpen] = useState(false);
   const [showImageAttach, setShowImageAttach] = useState(false);
   const [replyTo, setReplyTo] = useState<CommentRecord | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -1155,10 +1166,38 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         blob = await response.blob();
       }
 
-      const blobUrl = URL.createObjectURL(blob);
+      let finalBlob = blob;
+      let finalExt = ext;
+      let wasWatermarked = false;
+      if (policy.watermarked) {
+        setDownloadProgress({
+          videoId: video.id,
+          percent: 5,
+          label: `Adding ${watermarkLabel} watermark...`,
+        });
+        const wmResult = await burnHopPicWatermark(blob, {
+          watermarkLabel,
+          includeCreatorHandle: video.watermarkIncludeCreator !== false,
+          creatorUsername: video.creatorUsername,
+          mimeType: video.mimeType,
+          onProgress: (pct) => {
+            setDownloadProgress({
+              videoId: video.id,
+              percent: pct,
+              label: `Applying watermark ${pct}% · ${watermarkLabel}`,
+            });
+          },
+        });
+        finalBlob = wmResult.blob;
+        finalExt = wmResult.ext;
+        wasWatermarked = wmResult.watermarked;
+      }
+
+      const finalFileName = fileName.replace(/\.(mp4|webm)$/i, '') + `.${finalExt}`;
+      const blobUrl = URL.createObjectURL(finalBlob);
       const anchor = document.createElement('a');
       anchor.href = blobUrl;
-      anchor.download = fileName;
+      anchor.download = finalFileName;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -1168,7 +1207,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       setDownloadProgress({
         videoId: video.id,
         percent: 100,
-        label: `Saved with watermark (${watermarkLabel})`,
+        label: wasWatermarked
+          ? `Saved with ${watermarkLabel} watermark`
+          : `Downloaded · ${watermarkLabel}`,
       });
       setTimeout(() => {
         setDownloadProgress((curr) => (curr?.videoId === video.id ? null : curr));
@@ -1319,17 +1360,23 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }
     setCommentError(null);
     const trimmed = commentBody.trim();
-    if (!trimmed) return;
+    const attachUrl = commentImageUrl.trim();
+    if (!trimmed && !attachUrl) return;
 
-    if (commentImageUrl.trim()) {
-      const lower = commentImageUrl.trim().toLowerCase();
-      if (lower.endsWith('.gif') || !validateCommentAttachmentMime('image/jpeg') || lower.includes('.mp4')) {
-        setCommentError('GIFs and video comments are not permitted. Use PNG or JPEG images only.');
+    const detectedMime: 'image/jpeg' | 'image/gif' =
+      commentAttachmentMime === 'image/gif' || /\.gif(\?|$)/i.test(attachUrl)
+        ? 'image/gif'
+        : 'image/jpeg';
+
+    if (attachUrl) {
+      const lower = attachUrl.toLowerCase();
+      if (!validateCommentAttachmentMime(detectedMime) || lower.includes('.mp4') || lower.includes('.webm')) {
+        setCommentError('Video comments are not permitted. Use images or GIFs only.');
         return;
       }
     }
 
-    if (!acknowledgeSecretWarning) {
+    if (!acknowledgeSecretWarning && trimmed) {
       const localScan = scanForSecrets(trimmed);
       if (localScan.hasPotentialSecret) {
         setSecretFindings(localScan.findings);
@@ -1346,8 +1393,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           body: JSON.stringify({
             body: trimmed,
             parentId: replyTo?.id || null,
-            imageAttachmentUrl: commentImageUrl.trim() || null,
-            attachmentMime: commentImageUrl.trim() ? 'image/jpeg' : null,
+            imageAttachmentUrl: attachUrl || null,
+            attachmentMime: attachUrl ? detectedMime : null,
             acknowledgeSecretWarning,
           }),
         },
@@ -1357,6 +1404,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       if (res.user && onUserUpdated) onUserUpdated(res.user);
       setCommentBody('');
       setCommentImageUrl('');
+      setCommentAttachmentMime('image/jpeg');
       setShowImageAttach(false);
       setReplyTo(null);
       setSecretWarningOpen(false);
@@ -1559,15 +1607,17 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                       <span className="ml-auto text-[11px] text-[var(--hp-muted)]">{relativeTime}</span>
                     )}
                   </div>
-                  <p className="mt-1 text-sm text-[var(--hp-text)] break-words leading-relaxed">
-                    {c.body}
-                  </p>
+                  {c.body && (
+                    <p className="mt-1 text-sm text-[var(--hp-text)] break-words leading-relaxed">
+                      {c.body}
+                    </p>
+                  )}
                   {c.imageAttachmentUrl && (
                     <img
                       src={c.imageAttachmentUrl}
-                      alt="Comment attachment"
+                      alt="Comment media"
                       referrerPolicy="no-referrer"
-                      className="mt-2 max-h-40 rounded-md border border-[var(--hp-border)] object-cover"
+                      className="mt-2 max-h-48 w-auto max-w-full rounded-xl object-cover shadow-sm"
                     />
                   )}
                 </div>
@@ -1637,17 +1687,57 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           <input
             type="url"
             value={commentImageUrl}
-            onChange={(e) => setCommentImageUrl(e.target.value)}
-            placeholder="Optional PNG/JPEG image URL (GIFs disabled)"
-            className="w-full min-h-[38px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs text-[var(--hp-text)]"
+            onChange={(e) => {
+              setCommentImageUrl(e.target.value);
+              setCommentAttachmentMime(/\.gif(\?|$)/i.test(e.target.value) ? 'image/gif' : 'image/jpeg');
+            }}
+            placeholder="Paste image or GIF URL..."
+            className="w-full min-h-[38px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3 text-xs text-[var(--hp-text)] focus:border-[var(--hp-brand)] focus:outline-none"
           />
         )}
-        <div className="flex items-center gap-2">
+        {commentImageUrl.trim() && (
+          <div className="relative inline-block overflow-hidden rounded-xl bg-black/40">
+            <img
+              src={commentImageUrl}
+              alt="Selected comment media"
+              referrerPolicy="no-referrer"
+              className="max-h-24 rounded-xl object-cover"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setCommentImageUrl('');
+                setCommentAttachmentMime('image/jpeg');
+              }}
+              aria-label="Remove attachment"
+              className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (!currentUser) {
+                onRequireAuth();
+                return;
+              }
+              setCommentGifOpen(true);
+            }}
+            aria-label="Attach GIF to comment"
+            title="Add GIF"
+            className="flex h-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[var(--hp-bg)] px-2 text-[10px] font-bold tracking-tight text-[var(--hp-text)] transition hover:bg-white/10"
+          >
+            GIF
+          </button>
           <button
             type="button"
             onClick={() => setShowImageAttach((v) => !v)}
             aria-label="Attach image to comment"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+            title="Paste image URL"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[var(--hp-bg)] text-[var(--hp-muted)] transition hover:text-[var(--hp-text)]"
           >
             <ImageIcon className="h-4 w-4" />
           </button>
@@ -1663,12 +1753,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               }
             }}
             placeholder={currentUser ? 'Add a comment...' : 'Sign in to comment...'}
-            className="flex-1 min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/60"
+            className="min-w-0 flex-1 min-h-[36px] rounded-xl border border-white/10 bg-[var(--hp-bg)] px-3 text-xs sm:text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/60 focus:border-white/25 focus:outline-none"
           />
           <button
             type="button"
             onClick={() => submitComment(false)}
-            className="min-h-[40px] shrink-0 rounded-lg bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)]"
+            className="min-h-[36px] shrink-0 rounded-xl bg-[var(--hp-accent)] px-3 text-xs font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
           >
             Post
           </button>
@@ -1694,8 +1784,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 : 'border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 pb-3 backdrop-blur-md'
             }`}
           >
-            <div className="pointer-events-auto flex items-center justify-between gap-2">
-              <div className="shrink-0">
+            <div className="pointer-events-auto flex items-center justify-between gap-1.5">
+              <div className="shrink-0 lg:hidden">
                 <HopPicLogo
                   size="xs"
                   showWordmark={false}
@@ -1704,19 +1794,19 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 />
               </div>
               <div
-                className={`flex shrink-0 items-center gap-0.5 rounded-xl p-1 ${
+                className={`no-scrollbar flex min-w-0 flex-1 max-w-full items-center gap-0.5 overflow-x-auto rounded-xl p-1 lg:flex-initial ${
                   videos.length > 0
                     ? 'border border-white/15 bg-black/50 backdrop-blur-md shadow-lg'
-                    : 'border border-[var(--hp-border)] bg-[var(--hp-bg)]'
+                    : 'border border-white/10 bg-[var(--hp-bg)]'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => onTabChange('for_you')}
-                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[28px] shrink-0 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'for_you'
-                        ? 'bg-white text-[#202124] shadow-sm'
+                        ? 'bg-white text-[#12161f] shadow-sm'
                         : 'text-white/80 hover:text-white'
                       : activeTab === 'for_you'
                       ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
@@ -1728,10 +1818,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('following')}
-                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  className={`min-h-[28px] shrink-0 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'following'
-                        ? 'bg-white text-[#202124] shadow-sm'
+                        ? 'bg-white text-[#12161f] shadow-sm'
                         : 'text-white/80 hover:text-white'
                       : activeTab === 'following'
                       ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
@@ -1743,19 +1833,58 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onTabChange('trending')}
-                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                     videos.length > 0
                       ? activeTab === 'trending'
-                        ? 'bg-white text-[#202124] shadow-sm'
+                        ? 'bg-white text-[#12161f] shadow-sm'
                         : 'text-white/80 hover:text-white'
                       : activeTab === 'trending'
                       ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                       : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
-                  <Flame className="h-3 w-3 shrink-0" />
                   <span>Trending</span>
                 </button>
+                {onOpenLive && (
+                  <button
+                    type="button"
+                    onClick={onOpenLive}
+                    className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      videos.length > 0
+                        ? 'text-rose-200 hover:bg-rose-500/20 hover:text-white'
+                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    <Radio className="h-3 w-3 shrink-0 text-rose-400" />
+                    <span>LIVE</span>
+                  </button>
+                )}
+                {onOpenDiscover && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDiscover()}
+                    className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      videos.length > 0
+                        ? 'text-white/80 hover:bg-white/10 hover:text-white'
+                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    <span>Explore</span>
+                  </button>
+                )}
+                {onOpenCommunities && (
+                  <button
+                    type="button"
+                    onClick={onOpenCommunities}
+                    className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      videos.length > 0
+                        ? 'text-white/80 hover:bg-white/10 hover:text-white'
+                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    <span>Groups</span>
+                  </button>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {onOpenMoments && (
@@ -3644,6 +3773,17 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           </div>
         </div>
       )}
+
+      <GifPickerModal
+        isOpen={commentGifOpen}
+        onClose={() => setCommentGifOpen(false)}
+        onSelectGif={(gif) => {
+          setCommentImageUrl(gif.gifUrl);
+          setCommentAttachmentMime('image/gif');
+          setCommentGifOpen(false);
+          setShowImageAttach(false);
+        }}
+      />
 
       <SecretWarningDialog
         isOpen={secretWarningOpen}

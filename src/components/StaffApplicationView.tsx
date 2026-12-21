@@ -221,27 +221,27 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 pb-24 sm:px-6 lg:py-8 space-y-6">
       {/* CAREERS HERO BANNER */}
-      <section className="relative overflow-hidden rounded-3xl border border-[#00CFFF]/35 bg-gradient-to-br from-[#071426] via-[#0F2A4D] to-[#123B68] p-6 sm:p-8 shadow-xl">
+      <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#081528] via-[#0e223d] to-[#0a1b31] p-6 sm:p-8 shadow-xl">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#00CFFF]/15 blur-3xl"
+          className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#1677FF]/12 blur-3xl"
         />
         <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-2xl space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="hp-badge-shimmer inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25">
                 <Sparkles className="h-3.5 w-3.5" />
                 We&apos;re Hiring · 16+ Welcome
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-[#B8E7FF]">
-                <Clock className="h-3.5 w-3.5 text-[#00CFFF]" />
-                ~5 min review form
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1 text-xs font-medium text-white/75 ring-1 ring-inset ring-white/10">
+                <Clock className="h-3.5 w-3.5 text-[#75AFFF]" />
+                ~5 min application
               </span>
             </div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
               HopPic Staff Applications
             </h1>
-            <p className="text-sm leading-relaxed text-[#B8E7FF]/90">
+            <p className="text-sm leading-relaxed text-white/75">
               Help keep HopPic welcoming, safe, and creator-first. Responsible members aged{' '}
               <strong className="text-white">16 or older</strong> are encouraged to apply (16–17 requires simple parent/guardian awareness).
             </p>
@@ -249,9 +249,9 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
           <button
             type="button"
             onClick={onOpenPolicies}
-            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white backdrop-blur hover:bg-white/15 whitespace-nowrap"
+            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 px-4 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/12 whitespace-nowrap"
           >
-            <BookOpen className="h-4 w-4 text-[#00CFFF]" />
+            <BookOpen className="h-4 w-4 text-[#75AFFF]" />
             <span>Staff Handbook &amp; Policies</span>
           </button>
         </div>
@@ -272,16 +272,16 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
                 }}
                 className={`group rounded-2xl border p-4 text-left transition-all ${
                   selected
-                    ? 'border-[#00CFFF] bg-[#1677FF]/25 shadow-lg shadow-[#00CFFF]/10'
-                    : 'border-white/15 bg-[#071426]/60 hover:border-[#00CFFF]/50 hover:bg-[#0D223E]/80'
+                    ? 'border-[#1677FF] bg-[#1677FF]/18 shadow-md'
+                    : 'border-white/10 bg-[#071426]/55 hover:border-white/25 hover:bg-white/6'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#00CFFF]/35 bg-[#00CFFF]/10 text-[#00CFFF]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/8 text-[#75AFFF]">
                     <RoleIcon className="h-4 w-4" />
                   </div>
                   {selected && (
-                    <span className="rounded-md bg-[#00CFFF] px-2 py-0.5 text-[10px] font-bold text-[#071426]">
+                    <span className="rounded-md bg-[#1677FF] px-2 py-0.5 text-[10px] font-bold text-white">
                       Selected
                     </span>
                   )}
@@ -437,10 +437,10 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
                         <div
                           className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all ${
                             active
-                              ? 'border-[#00CFFF] bg-[#1677FF] text-white shadow-lg shadow-[#1677FF]/30'
+                              ? 'border-[#1677FF] bg-[#1677FF] text-white shadow-md shadow-[#1677FF]/25'
                               : done
-                              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
-                              : 'border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)]'
+                              ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                              : 'border-white/10 bg-[var(--hp-bg)] text-[var(--hp-muted)]'
                           }`}
                         >
                           {done ? <CheckCircle2 className="h-4 w-4" /> : <StepIcon className="h-4 w-4" />}
@@ -456,9 +456,9 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
                     );
                   })}
                 </div>
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-bg)]">
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/8">
                   <div
-                    className="hp-badge-shimmer h-full rounded-full bg-gradient-to-r from-[#1677FF] to-[#00CFFF] transition-all duration-300"
+                    className="h-full rounded-full bg-[#1677FF] transition-all duration-300"
                     style={{ width: `${((step + 1) / STEP_SECTIONS.length) * 100}%` }}
                   />
                 </div>
@@ -516,8 +516,8 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
                                 onClick={() => setAgeGroup(grp)}
                                 className={`min-h-[48px] rounded-xl border px-4 py-2 text-left text-sm font-semibold transition-all ${
                                   ageGroup === grp
-                                    ? 'border-[#00CFFF] bg-[#1677FF]/25 text-white'
-                                    : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:border-[var(--hp-border-strong)]'
+                                    ? 'border-[#1677FF] bg-[#1677FF]/18 text-white'
+                                    : 'border-white/10 bg-[var(--hp-surface)] text-[var(--hp-text)] hover:border-white/25'
                                 }`}
                               >
                                 {grp === '16-17' ? '16–17 years old' : '18 or older'}
@@ -532,7 +532,7 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
                         )}
 
                         {q.kind === 'parent_awareness' && (
-                          <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5">
+                          <div className="rounded-xl border border-white/10 bg-[var(--hp-surface)] p-3.5">
                             {ageGroup === '16-17' ? (
                               <ToggleSwitch
                                 checked={parentAware}
@@ -556,13 +556,13 @@ export const StaffApplicationView: React.FC<StaffApplicationViewProps> = ({
                                 onClick={() => setPreferredPosition(pos)}
                                 className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
                                   preferredPosition === pos
-                                    ? 'border-[#00CFFF] bg-[#1677FF]/25 text-white'
-                                    : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)]'
+                                    ? 'border-[#1677FF] bg-[#1677FF]/18 text-white'
+                                    : 'border-white/10 bg-[var(--hp-surface)] text-[var(--hp-text)] hover:border-white/20'
                                 }`}
                               >
                                 <span>{pos}</span>
                                 {preferredPosition === pos && (
-                                  <CheckCircle2 className="h-4 w-4 text-[#00CFFF]" />
+                                  <CheckCircle2 className="h-4 w-4 text-[#75AFFF]" />
                                 )}
                               </button>
                             ))}
