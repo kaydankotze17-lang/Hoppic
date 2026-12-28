@@ -129,6 +129,9 @@ const HopPicWrappedView = lazy(() =>
 const HopStoreView = lazy(() =>
   import('./components/HopStoreView').then((m) => ({ default: m.HopStoreView })),
 );
+const SupportAiPanel = lazy(() =>
+  import('./components/SupportAiPanel').then((m) => ({ default: m.SupportAiPanel })),
+);
 import {
   VoiceCallOverlay,
   type ActiveCallSession,
@@ -180,6 +183,7 @@ type PrimaryTab =
   | 'legal'
   | 'standing'
   | 'support'
+  | 'ai'
   | 'report'
   | 'staff-apply'
   | 'appearance'
@@ -1126,7 +1130,7 @@ export default function App() {
 
   const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'discover', label: 'Search', icon: Search },
+    { id: 'communities', label: 'Servers', icon: Hash },
     { id: 'pulse', label: 'Pulse', icon: Sparkles },
     { id: 'upload', label: 'Create', icon: PlusSquare },
     { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge },
@@ -1162,6 +1166,7 @@ export default function App() {
         { id: 'quests', label: 'Daily Quests', icon: ListChecks },
         { id: 'leaderboard', label: 'Leaderboards', icon: Award },
         { id: 'pets', label: 'HopPets', icon: PawPrint },
+        { id: 'ai', label: 'HopPic AI', icon: Sparkles },
       ],
     },
     {
@@ -1963,7 +1968,17 @@ export default function App() {
                     setLegalDocId('terms');
                     setActiveTab('legal');
                   }}
+                  onOpenAi={() => setActiveTab('ai')}
                   onBack={() => setActiveTab('home')}
+                />
+              )}
+
+              {activeTab === 'ai' && (
+                <SupportAiPanel
+                  fullPage
+                  isSignedIn={Boolean(currentUser)}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenTab={(tab) => setActiveTab(tab)}
                 />
               )}
 
@@ -2092,7 +2107,7 @@ export default function App() {
         />
       )}
 
-      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'store'].includes(activeTab)) && (
+      {(androidModalOpen || !['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'store', 'ai', 'communities'].includes(activeTab)) && (
         <AndroidAppPopup
           modalOpen={androidModalOpen}
           onOpenModal={() => setAndroidModalOpen(true)}
@@ -2100,9 +2115,10 @@ export default function App() {
         />
       )}
 
-      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings'].includes(activeTab) && (
+      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'ai'].includes(activeTab) && (
         <StaffRecruitmentPopup
           isAlreadyStaff={canSeeStaff}
+          suppressOnMobile={activeTab === 'home' || activeTab === 'communities'}
           onApply={() => {
             setSoundLibraryOpen(false);
             setActiveTab('staff-apply');

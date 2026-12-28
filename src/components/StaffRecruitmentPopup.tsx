@@ -23,11 +23,13 @@ const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 export interface StaffRecruitmentPopupProps {
   isAlreadyStaff: boolean;
   onApply: () => void;
+  suppressOnMobile?: boolean;
 }
 
 export const StaffRecruitmentPopup: React.FC<StaffRecruitmentPopupProps> = ({
   isAlreadyStaff,
   onApply,
+  suppressOnMobile = false,
 }) => {
   const [visible, setVisible] = useState(false);
 
@@ -65,7 +67,9 @@ export const StaffRecruitmentPopup: React.FC<StaffRecruitmentPopupProps> = ({
     <aside
       role="dialog"
       aria-label="We're hiring HopPic staff — 16+ welcome"
-      className="hp-popup-rise fixed bottom-20 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-2xl border border-[#00CFFF]/45 bg-[var(--hp-surface)] shadow-2xl sm:bottom-6 sm:right-6"
+      className={`${
+        suppressOnMobile ? 'hidden lg:block ' : ''
+      }hp-popup-rise fixed bottom-20 right-4 z-40 w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-2xl border border-[#00CFFF]/45 bg-[var(--hp-surface)] shadow-2xl sm:bottom-6 sm:right-6`}
     >
       {/* Glowing Top Strip */}
       <div className="h-1 w-full bg-gradient-to-r from-[#1677FF] via-[#00CFFF] to-[#63E6FF]" />

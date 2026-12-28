@@ -18,12 +18,14 @@ import { CustomSelect } from './ui/CustomSelect';
 export interface SupportCentreViewProps {
   onOpenReportModal: () => void;
   onOpenPolicies: () => void;
+  onOpenAi?: () => void;
   onBack?: () => void;
 }
 
 export const SupportCentreView: React.FC<SupportCentreViewProps> = ({
   onOpenReportModal,
   onOpenPolicies,
+  onOpenAi,
   onBack,
 }) => {
   const [countryCode, setCountryCode] = useState<string>('US');
@@ -84,15 +86,26 @@ export const SupportCentreView: React.FC<SupportCentreViewProps> = ({
             Confidential resources, bullying protection, and trusted help channels.
           </p>
         </div>
-        {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[44px] rounded-xl border border-[var(--hp-border-strong)] px-4 py-2 text-sm font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] whitespace-nowrap"
-          >
-            Return to HopPic
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 py-2 text-sm font-semibold text-[var(--hp-accent-text)] hover:brightness-110 whitespace-nowrap"
+            >
+              Open HopPic AI
+            </button>
+          )}
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[44px] rounded-xl border border-[var(--hp-border-strong)] px-4 py-2 text-sm font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] whitespace-nowrap"
+            >
+              Return to HopPic
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Primary Compassionate Message */}

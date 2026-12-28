@@ -2,8 +2,12 @@
   "name": "hoppic-desktop",
   "version": "2.0.0",
   "description": "Official HopPic Desktop App for Windows, macOS, and Linux",
+  "homepage": "https://hoppic.kaydankotze17.workers.dev",
   "main": "main.js",
-  "author": "HopPic",
+  "author": {
+    "name": "HopPic",
+    "email": "kaydankotze17@gmail.com"
+  },
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -37,6 +41,8 @@
     },
     "linux": {
       "category": "Network",
+      "maintainer": "HopPic <kaydankotze17@gmail.com>",
+      "synopsis": "Short-form video, communities, and Pulse desktop app",
       "target": ["AppImage", "deb"]
     }
   }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -29,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -105,8 +107,10 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(bgDark)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.apply {
                 javaScriptEnabled = true
+                javaScriptCanOpenWindowsAutomatically = true
                 domStorageEnabled = true
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
@@ -115,6 +119,8 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 setSupportZoom(false)
+                builtInZoomControls = false
+                displayZoomControls = false
                 cacheMode = WebSettings.LOAD_DEFAULT
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 userAgentString = "$userAgentString HopPicAndroid/${BuildConfig.VERSION_NAME}"
@@ -128,8 +134,12 @@ class MainActivity : AppCompatActivity() {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
-                    val uri = request?.url ?: return false
-                    val host = uri.host ?: ""
+                    // Never hijack subframe/iframe requests (YouTube, Coub, Vimeo, TikTok video embeds)
+                    if (request?.isForMainFrame != true) return false
+                    val uri = request.url ?: return false
+                    val scheme = uri.scheme?.lowercase() ?: ""
+                    if (scheme == "blob" || scheme == "data" || scheme == "about") return false
+                    val host = uri.host?.lowercase() ?: ""
                     // Open Google OAuth in Chrome Custom Tabs for policy compliance
                     if (host.endsWith("accounts.google.com") || host.endsWith("googleusercontent.com")) {
                         CustomTabsIntent.Builder()
@@ -138,8 +148,22 @@ class MainActivity : AppCompatActivity() {
                             .launchUrl(this@MainActivity, uri)
                         return true
                     }
-                    val baseHost = Uri.parse(BuildConfig.HOPPIC_BASE_URL).host ?: ""
-                    if (baseHost.isNotEmpty() && host.isNotEmpty() && host != baseHost && !uri.toString().startsWith("blob:")) {
+                    // Allow HopPic origin and embedded video/media hosts inside WebView
+                    val allowedEmbedHosts = listOf(
+                        "youtube.com",
+                        "youtube-nocookie.com",
+                        "youtu.be",
+                        "coub.com",
+                        "vimeo.com",
+                        "player.vimeo.com",
+                        "tiktok.com",
+                        "giphy.com"
+                    )
+                    if (allowedEmbedHosts.any { host == it || host.endsWith(".$it") }) {
+                        return false
+                    }
+                    val baseHost = Uri.parse(BuildConfig.HOPPIC_BASE_URL).host?.lowercase() ?: ""
+                    if (baseHost.isNotEmpty() && host.isNotEmpty() && host != baseHost) {
                         return try {
                             startActivity(Intent(Intent.ACTION_VIEW, uri))
                             true
@@ -172,6 +196,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun getDefaultVideoPoster(): Bitmap {
+                    return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                }
+
                 override fun onShowFileChooser(
                     webView: WebView?,
                     filePathCallback: ValueCallback<Array<Uri>>?,
@@ -262,6 +290,18 @@ class MainActivity : AppCompatActivity() {
         )
         setContentView(rootContainer)
 
+        // Android 15 (targetSdk 35) enforces edge-to-edge; pad for system bars so top tabs & bottom nav never clip
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            if (fullscreenView != null) {
+                view.setPadding(0, 0, 0, 0)
+            } else {
+                val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            }
+            windowInsets
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
@@ -341,6 +381,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        CookieManager.getInstance().flush()
         webView.onPause()
         super.onPause()
     }

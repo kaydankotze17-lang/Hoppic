@@ -29,6 +29,7 @@ import {
   Radio,
   Repeat2,
   RotateCcw,
+  Search,
   Share2,
   SkipForward,
   SlidersHorizontal,
@@ -557,7 +558,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  // Give upgraded embeds up to 6.5s to handshake before falling back to native HopPic poster + Tap to reload
+  // Give upgraded embeds up to 9s to settle if they never fire onLoad/handshake
   useEffect(() => {
     if (!currentVideo || currentVideo.playbackMode !== 'upgraded_embed' || !currentVideo.externalEmbedUrl) return;
     if (embedPlayingById[currentVideo.id]) return;
@@ -565,11 +566,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     const timer = setTimeout(() => {
       setEmbedPlayingById((prev) => {
         if (!prev[targetId]) {
-          setEmbedBlockedById((b) => ({ ...b, [targetId]: true }));
+          // Reveal the live iframe cleanly instead of trapping mobile WebViews behind a static poster
+          return { ...prev, [targetId]: true };
         }
         return prev;
       });
-    }, 6500);
+    }, 2800);
     return () => clearTimeout(timer);
   }, [currentVideo?.id, embedPlayingById]);
 
@@ -1849,21 +1851,23 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenLive}
+                    aria-label="HopPic LIVE"
+                    title="HopPic LIVE"
                     className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       videos.length > 0
                         ? 'text-rose-200 hover:bg-rose-500/20 hover:text-white'
                         : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                     }`}
                   >
-                    <Radio className="h-3 w-3 shrink-0 text-rose-400" />
-                    <span>LIVE</span>
+                    <Radio className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                    <span className="hidden sm:inline">LIVE</span>
                   </button>
                 )}
                 {onOpenDiscover && (
                   <button
                     type="button"
                     onClick={() => onOpenDiscover()}
-                    className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`hidden sm:inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       videos.length > 0
                         ? 'text-white/80 hover:bg-white/10 hover:text-white'
                         : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
@@ -1876,7 +1880,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenCommunities}
-                    className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`hidden sm:inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       videos.length > 0
                         ? 'text-white/80 hover:bg-white/10 hover:text-white'
                         : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
@@ -1887,6 +1891,21 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                {onOpenDiscover && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDiscover()}
+                    aria-label="Search HopPic"
+                    title="Search"
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors lg:hidden ${
+                      videos.length > 0
+                        ? 'border border-white/15 bg-black/50 text-white backdrop-blur-md hover:bg-black/70'
+                        : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
+                    }`}
+                  >
+                    <Search className="h-4 w-4" />
+                  </button>
+                )}
                 {onOpenMoments && (
                   <button
                     type="button"
@@ -2055,6 +2074,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               setTimeout(() => sendEmbedCommand(video, 'handshake'), 600);
                               sendEmbedCommand(video, !isPaused ? 'play' : 'pause');
                               sendEmbedCommand(video, 'unmute');
+                              window.setTimeout(() => {
+                                setEmbedPlayingById((prev) =>
+                                  prev[video.id] ? prev : { ...prev, [video.id]: true },
+                                );
+                              }, 1400);
                             }}
                             className="pointer-events-none relative z-[1] h-full w-full scale-[1.12] border-0"
                           />

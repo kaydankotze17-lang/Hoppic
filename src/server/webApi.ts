@@ -12267,57 +12267,141 @@ register('POST', '/api/groups/:id/giveaways/:gid/draw', async (ctx) => {
 });
 
 // ============================================================================
-// SUPPORT AI (SERVER-SIDE @google/genai PROXY)
+// HOPPIC AI STUDIO & SUPPORT AI (SERVER-SIDE @google/genai INTERACTIONS PROXY)
 // ============================================================================
-register('POST', '/api/support-ai', async (ctx) => {
+type HopPicAiMode = 'general' | 'creator' | 'community' | 'pulse' | 'support';
+type HopPicAiThinking = 'minimal' | 'medium' | 'high';
+
+const AI_MODE_INSTRUCTIONS: Record<HopPicAiMode, string> = {
+  general:
+    'You are HopPic AI, a sharp, helpful, creative assistant built right into HopPic. You help users brainstorm, write, learn, code, solve problems, and get the most out of HopPic. Format answers cleanly using short paragraphs, bullet points, or code blocks when useful. Be accurate, practical, and friendly.',
+  creator:
+    'You are HopPic AI in Creator Coach mode. Help creators plan viral short-form videos, write punchy 2-second hooks, scripts, captions, hashtags, thumbnail concepts, posting schedules, and HopChallenges entries tailored for vertical feeds. Be specific, concrete, and punchy.',
+  community:
+    'You are HopPic AI in Community Architect mode. Help server owners and moderators design Discord-style HopPic Communities: channel structures, role hierarchies, rules, event ideas, giveaway formats, bot command ideas, moderation escalation steps, and Studio Voice hangouts.',
+  pulse:
+    'You are HopPic AI in Pulse Writer mode. Help users draft crisp, engaging, authentic posts, threads, polls, and replies for HopPic Pulse (the microblog feed). Keep options short, punchy, and ready to copy-paste without cringey clichés.',
+  support:
+    'You are HopPic Support AI, a concise, accurate help specialist inside HopPic. Help users with real HopPic features: vertical video feed, Pulse microblog, HopPic LIVE (requires 100 followers or 5 uploaded videos, auto-deletes ended streams), dedicated Discord-style Communities (channels, roles, ownership transfer, Bot API, giveaways, Studio Voice mic enhancer), HopStore & HopCoins (700 HC per 100 unique videos watched, referral invites earn +1,500 HC for inviter & +500 HC for friend), buyable full-app themes, Discord-style Profile Themes, Settings, safety/reporting, Android/Desktop apps, and Legal policies.',
+};
+
+async function handleHopPicAiRequest(ctx: Parameters<RouteHandler>[0]): Promise<Response> {
   const err = requireAuthCheck(ctx);
   if (err) return err;
   const body = await ctx.bodyJson();
-  const prompt = String(body['prompt'] || '').trim().slice(0, 1200);
-  if (!prompt) return jsonResponse({ error: 'Please enter a question.' }, 400);
+  const prompt = String(body['prompt'] || '').trim().slice(0, 3000);
+  if (!prompt) return jsonResponse({ error: 'Please enter a message.' }, 400);
+
+  const rawMode = String(body['mode'] || 'general').toLowerCase();
+  const mode: HopPicAiMode =
+    rawMode === 'creator' ||
+    rawMode === 'community' ||
+    rawMode === 'pulse' ||
+    rawMode === 'support'
+      ? rawMode
+      : 'general';
+
+  const rawThinking = String(body['thinkingLevel'] || 'medium').toLowerCase();
+  const thinkingLevel: HopPicAiThinking =
+    rawThinking === 'minimal' || rawThinking === 'high' ? rawThinking : 'medium';
+
+  const rawHistory = Array.isArray(body['history']) ? body['history'] : [];
+  const history = rawHistory
+    .slice(-14)
+    .map((item: unknown) => {
+      if (!item || typeof item !== 'object') return null;
+      const rec = item as Record<string, unknown>;
+      const role: 'user_input' | 'model_output' =
+        rec['role'] === 'assistant' ? 'model_output' : 'user_input';
+      const text = String(rec['text'] || '').trim().slice(0, 2000);
+      if (!text) return null;
+      return { role, text };
+    })
+    .filter((entry): entry is { role: 'user_input' | 'model_output'; text: string } => entry !== null);
 
   const apiKey = getEnvVar('GEMINI_API_KEY', ctx.adapter.env);
-  if (apiKey) {
-    try {
-      const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({ apiKey });
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        store: false,
-        system_instruction:
-          'You are HopPic Support AI, a concise, friendly, and accurate help assistant inside HopPic Settings. Help users with HopPic features: vertical video feed, Pulse microblog, HopPic LIVE (requires 100 followers or 5 uploaded videos, auto-deletes ended streams), dedicated Communities (channels, roles, ownership transfer, Bot API, giveaways, Studio Voice mic enhancer), HopStore & HopCoins (700 HC per 100 unique videos watched, referral invites earn +1,500 HC for inviter & +500 HC for friend), Discord-style Profile Themes, Settings, safety/reporting, and Legal policies. Keep answers clear, short, and practical.',
-        input: prompt,
-      });
-      const text =
-        (interaction as { outputs?: Array<{ text?: string }> }).outputs
-          ?.map((o) => o?.text || '')
-          .join('\n')
-          .trim() ||
-        'I could not generate a response right now. Please try rephrasing your question.';
-      return jsonResponse({ reply: text, provider: 'live' });
-    } catch (e) {
-      console.warn('[Support AI] Fallback triggered:', e);
-    }
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          'HopPic AI is not connected yet because GEMINI_API_KEY is not configured on the server. Browse Offline Quick Guides below while it is offline.',
+        provider: 'unconfigured',
+      },
+      503,
+    );
   }
 
-  // Safe local guidance fallback if GEMINI_API_KEY is not configured in env
-  const lower = prompt.toLowerCase();
-  let reply =
-    'Here is quick help from HopPic Support: open Settings to customize your Profile Theme, notifications, privacy, or legal docs. If you need direct staff review, open Report or Account Standing.';
-  if (lower.includes('live')) {
-    reply =
-      'To go LIVE on HopPic, reach 100 followers OR upload 5 videos (approved creators and staff are unlocked immediately). When you end a broadcast, the stream and chat are permanently deleted automatically.';
-  } else if (lower.includes('coin') || lower.includes('store') || lower.includes('hype') || lower.includes('invite')) {
-    reply =
-      'You earn 700 HopCoins for every 100 unique videos watched, plus +1,500 HC whenever a friend redeems your invite code from HopQuests or Settings (and they get +500 HC). Server Hype codes are sold in HopStore under Hype Codes.';
-  } else if (lower.includes('communit') || lower.includes('bot') || lower.includes('giveaway') || lower.includes('transfer')) {
-    reply =
-      'Communities now have their own dedicated tab in the sidebar! Server Owners and Admins can manage channels, transfer ownership, create custom Bots with runnable commands & API tokens, and run member Giveaways.';
-  } else if (lower.includes('mic') || lower.includes('voice') || lower.includes('call')) {
-    reply =
-      'Open any voice channel or call a friend to launch Studio Voice. Turn on "Studio Voice ON" to enable noise suppression, high-pass filtering, compressor leveling, and presence EQ so every mic sounds crisp.';
+  try {
+    const { GoogleGenAI } = await import('@google/genai');
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const inputSteps = [
+      ...history.map((turn: { role: 'user_input' | 'model_output'; text: string }) => ({
+        type: turn.role,
+        content: [{ type: 'text' as const, text: turn.text }],
+      })),
+      {
+        type: 'user_input' as const,
+        content: [{ type: 'text' as const, text: prompt }],
+      },
+    ];
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      system_instruction: AI_MODE_INSTRUCTIONS[mode],
+      input: history.length > 0 ? (inputSteps as unknown as string) : prompt,
+      generation_config: {
+        thinking_level: thinkingLevel,
+      },
+    });
+
+    const reply =
+      String((interaction as { output_text?: string }).output_text || '').trim() ||
+      (interaction as { outputs?: Array<{ text?: string }> }).outputs
+        ?.map((o) => o?.text || '')
+        .join('\n')
+        .trim() ||
+      '';
+
+    if (!reply) {
+      return jsonResponse(
+        { error: 'The AI returned an empty response. Try rephrasing your prompt.', provider: 'error' },
+        502,
+      );
+    }
+
+    return jsonResponse({
+      reply,
+      provider: 'live',
+      mode,
+      thinkingLevel,
+      model: 'gemini-helium',
+    });
+  } catch (e: unknown) {
+    console.warn('[HopPic AI] Upstream error:', e);
+    const errObj = e as { status?: number; message?: string };
+    const status = typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
+      ? errObj.status
+      : 502;
+    const message =
+      status === 429
+        ? 'HopPic AI is temporarily busy (rate limit reached). Wait a few seconds and try again.'
+        : status === 401 || status === 403
+        ? 'The server AI key was rejected or lacks permission. Please verify GEMINI_API_KEY.'
+        : errObj?.message
+        ? `AI request failed: ${String(errObj.message).slice(0, 220)}`
+        : 'Could not reach the AI service right now. Please try again.';
+    return jsonResponse({ error: message, provider: 'error' }, status);
   }
-  return jsonResponse({ reply, provider: 'guide' });
+}
+
+register('POST', '/api/ai/chat', handleHopPicAiRequest);
+register('POST', '/api/support-ai', async (ctx) => {
+  return handleHopPicAiRequest(ctx);
 });
 
 
