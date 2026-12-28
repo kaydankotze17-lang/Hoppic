@@ -77,6 +77,7 @@ import { ToggleSwitch } from './ui/ToggleSwitch';
 import { ModerationHqView } from './ModerationHqView';
 import { ReferralInviteCard } from './ReferralInviteCard';
 import { SupportAiPanel } from './SupportAiPanel';
+import { AppThemesPanel } from './AppThemesPanel';
 
 export type SettingsCategoryId =
   | 'profile'
@@ -94,6 +95,8 @@ interface SettingsViewProps {
   currentUser: PrivateAccountDetails | null;
   activeTheme: ThemeId;
   activeTextSize: TextSizeId;
+  previewAppThemeId?: string | null;
+  onPreviewAppTheme?: (themeId: string | null) => void;
   initialCategory?: SettingsCategoryId | null;
   onBackToProfile: () => void;
   onRequireAuth: () => void;
@@ -189,6 +192,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
   activeTheme,
   activeTextSize,
+  previewAppThemeId = null,
+  onPreviewAppTheme,
   initialCategory = null,
   onBackToProfile,
   onRequireAuth,
@@ -1097,6 +1102,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              <AppThemesPanel
+                currentUser={currentUser}
+                previewThemeId={previewAppThemeId}
+                onPreviewTheme={(id) => onPreviewAppTheme?.(id)}
+                onRequireAuth={onRequireAuth}
+                onUserUpdated={(u) => onUserUpdated(u)}
+                compact
+              />
 
               <div>
                 <div className="text-xs font-semibold text-[var(--hp-muted)]">Font</div>

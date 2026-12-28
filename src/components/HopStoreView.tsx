@@ -16,6 +16,7 @@ import {
   Gift,
   KeyRound,
   Lock,
+  Palette,
   Search,
   ShoppingBag,
   Sparkles,
@@ -43,9 +44,12 @@ import {
 import type { PrivateAccountDetails } from '../shared/types';
 import { AvatarDecorSvg, AvatarWithDecor } from './AvatarWithDecor';
 import { PayPalCheckoutModal } from './PayPalCheckoutModal';
+import { AppThemesPanel } from './AppThemesPanel';
 
 interface HopStoreViewProps {
   currentUser: PrivateAccountDetails | null;
+  previewAppThemeId?: string | null;
+  onPreviewAppTheme?: (themeId: string | null) => void;
   onRequireAuth: () => void;
   onUserUpdated: (user: PrivateAccountDetails) => void;
   onOpenFeed: () => void;
@@ -69,11 +73,13 @@ interface CatalogResponse {
 
 export const HopStoreView: React.FC<HopStoreViewProps> = ({
   currentUser,
+  previewAppThemeId = null,
+  onPreviewAppTheme,
   onRequireAuth,
   onUserUpdated,
   onOpenFeed,
 }) => {
-  const [tab, setTab] = useState<'shop' | 'locker' | 'hype_codes'>('shop');
+  const [tab, setTab] = useState<'shop' | 'themes' | 'locker' | 'hype_codes'>('shop');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<StoreCategory | 'all'>('avatar_decor');
   const [theme, setTheme] = useState<'all' | StoreThemeTag>('all');
@@ -526,7 +532,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                   >
                     {STORE_RARITY_META[previewItem.rarity].label}
                   </span>
-                  <span className="inline-flex items-center gap-1 font-mono-nums text-xs font-bold text-amber-300">
+                  <span className="inline-flex items-center gap-1 font-mono-nums text-xs font-bold text-amber-700 dark:text-amber-300">
                     <Coins className="h-3.5 w-3.5" />
                     {formatHopCoins(previewItem.price)}
                   </span>
@@ -534,17 +540,20 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                 <div className="text-sm font-bold text-[var(--hp-text)]">{previewItem.name}</div>
                 <p className="text-[11px] leading-snug text-[var(--hp-muted)]">{previewItem.description}</p>
                 {!ownedSet.has(previewItem.id) && (
-                  <div className="rounded-lg border border-[#123B68] bg-[#050f1e]/80 p-2 text-[10px]">
-                    <div className="flex items-center justify-between text-[#B8E7FF]/85">
+                  <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-2 text-[10px]">
+                    <div className="flex items-center justify-between text-[var(--hp-muted)]">
                       <span>{coins >= previewItem.price ? 'Ready to unlock!' : `~${Math.max(1, Math.ceil((previewItem.price - coins) / COINS_PER_WATCH_REWARD))} watch cycles left`}</span>
-                      <span className="font-mono-nums font-bold text-[#00CFFF]">
+                      <span className="font-mono-nums font-bold" style={{ color: 'var(--hp-accent)' }}>
                         {Math.min(100, Math.round((coins / Math.max(1, previewItem.price)) * 100))}%
                       </span>
                     </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-border)]">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#1677FF] to-[#00CFFF] transition-all duration-300"
-                        style={{ width: `${Math.min(100, Math.round((coins / Math.max(1, previewItem.price)) * 100))}%` }}
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.round((coins / Math.max(1, previewItem.price)) * 100))}%`,
+                          backgroundColor: 'var(--hp-accent)',
+                        }}
                       />
                     </div>
                   </div>
@@ -611,6 +620,18 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setTab('themes')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-4 text-xs font-bold transition-colors ${
+                  tab === 'themes'
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                <Palette className="h-3.5 w-3.5" />
+                <span>App Themes</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setTab('locker');
                   setPage(1);
@@ -635,22 +656,32 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
               </button>
             </div>
 
-            <div className="relative flex-1 min-w-[200px] max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search halo, crown, sakura..."
-                className="w-full min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-9 pr-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70"
-              />
-            </div>
+            {tab !== 'themes' && tab !== 'hype_codes' && (
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search halo, crown, sakura..."
+                  className="w-full min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-9 pr-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70"
+                />
+              </div>
+            )}
           </div>
 
-          {tab === 'hype_codes' ? (
+          {tab === 'themes' ? (
+            <AppThemesPanel
+              currentUser={currentUser}
+              previewThemeId={previewAppThemeId}
+              onPreviewTheme={(id) => onPreviewAppTheme?.(id)}
+              onRequireAuth={onRequireAuth}
+              onUserUpdated={onUserUpdated}
+            />
+          ) : tab === 'hype_codes' ? (
             <div className="space-y-5">
               <div className="rounded-2xl border border-[#00CFFF]/40 bg-gradient-to-br from-[#071426] via-[#0d223e] to-[#091b33] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

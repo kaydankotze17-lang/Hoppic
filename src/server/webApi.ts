@@ -20,6 +20,7 @@ import {
   type StoreCategory,
   type StoreRarity,
 } from '../shared/storeCatalog';
+import { BUYABLE_APP_THEMES, getBuyableAppThemeById } from '../shared/appThemes';
 import {
   adoptOrUpdatePet,
   awardDailyPetChatBonus,
@@ -10793,6 +10794,114 @@ register('POST', '/api/store/equip', async (ctx) => {
 
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ ok: true, user: toPrivateAccount(ctx.db, user) });
+});
+
+// ============================================================================
+// BUYABLE APP & DISCORD THEMES
+// ============================================================================
+register('GET', '/api/store/themes', (ctx) => {
+  const user = ctx.currentUser;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  return jsonResponse({
+    themes: BUYABLE_APP_THEMES,
+    ownedAppThemeIds: Array.isArray(user?.ownedAppThemeIds) ? user!.ownedAppThemeIds! : [],
+    equippedAppThemeId: user?.equippedAppThemeId ?? null,
+    hopCoins: user ? Math.max(0, Math.floor(Number(user.hopCoins) || 0)) : 0,
+    canFounderGrant: isFounderPrivilegeUser(user, founderEmail),
+  });
+});
+
+register('POST', '/api/store/themes/buy', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  if (!checkRateLimit(`theme_buy:${ctx.currentUser!.id}`, 30, 60_000)) {
+    return jsonResponse({ error: 'Too many purchase requests. Please wait a moment.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const themeId = String(body['themeId'] || '').trim();
+  const theme = getBuyableAppThemeById(themeId);
+  if (!theme) return jsonResponse({ error: 'App theme not found.' }, 404);
+
+  const user = ctx.currentUser!;
+  if (!Array.isArray(user.ownedAppThemeIds)) user.ownedAppThemeIds = [];
+  if (user.ownedAppThemeIds.includes(theme.id)) {
+    return jsonResponse({ error: 'You already own this theme.' }, 409);
+  }
+  const balance = Math.max(0, Math.floor(Number(user.hopCoins) || 0));
+  if (balance < theme.price) {
+    return jsonResponse(
+      {
+        error: `Not enough HopCoins. Need ${theme.price.toLocaleString('en-US')}, have ${balance.toLocaleString('en-US')}.`,
+      },
+      400,
+    );
+  }
+  user.hopCoins = balance - theme.price;
+  user.ownedAppThemeIds.push(theme.id);
+  user.equippedAppThemeId = theme.id;
+  addAuditLog(
+    ctx.db,
+    user.id,
+    user.username,
+    'APP_THEME_PURCHASED',
+    'app_theme',
+    theme.id,
+    `Purchased & equipped "${theme.name}" theme for ${theme.price} HopCoins.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    theme,
+    hopCoins: user.hopCoins,
+    user: toPrivateAccount(ctx.db, user),
+  });
+});
+
+register('POST', '/api/store/themes/equip', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const rawId = body['themeId'];
+  const themeId = rawId === null || rawId === '' || rawId === undefined ? null : String(rawId).trim();
+  const user = ctx.currentUser!;
+
+  if (themeId !== null) {
+    const theme = getBuyableAppThemeById(themeId);
+    if (!theme) return jsonResponse({ error: 'App theme not found.' }, 404);
+    const owned = Array.isArray(user.ownedAppThemeIds) ? user.ownedAppThemeIds : [];
+    if (!owned.includes(theme.id)) {
+      return jsonResponse({ error: 'Purchase this theme before equipping it.' }, 403);
+    }
+  }
+  user.equippedAppThemeId = themeId;
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, user: toPrivateAccount(ctx.db, user) });
+});
+
+register('POST', '/api/store/themes/grant', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  if (!isFounderPrivilegeUser(actor, founderEmail)) {
+    return jsonResponse({ error: 'Only the HopPic Founder/Owner can grant themes.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  if (!Array.isArray(actor.ownedAppThemeIds)) actor.ownedAppThemeIds = [];
+
+  if (body['revokeAll']) {
+    actor.ownedAppThemeIds = [];
+    if (actor.equippedAppThemeId) actor.equippedAppThemeId = null;
+  } else if (body['grantAll']) {
+    actor.ownedAppThemeIds = BUYABLE_APP_THEMES.map((t) => t.id);
+  } else {
+    const themeId = String(body['themeId'] || '').trim();
+    const theme = getBuyableAppThemeById(themeId);
+    if (!theme) return jsonResponse({ error: 'App theme not found.' }, 404);
+    if (!actor.ownedAppThemeIds.includes(theme.id)) actor.ownedAppThemeIds.push(theme.id);
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, user: toPrivateAccount(ctx.db, actor) });
 });
 
 register('POST', '/api/store/grant-currency', async (ctx) => {

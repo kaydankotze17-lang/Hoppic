@@ -453,6 +453,7 @@ export default function App() {
     theme: ThemeId;
     appearance: AppearanceSettings;
   } | null>(null);
+  const [previewAppThemeId, setPreviewAppThemeId] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<UserStatusStory[]>([]);
   const [feedTotalCount, setFeedTotalCount] = useState(0);
   const [feedHasMore, setFeedHasMore] = useState(false);
@@ -819,6 +820,9 @@ export default function App() {
   const effectiveAppearance: AppearanceSettings | null =
     previewAppearance?.appearance || currentUser?.appearance || null;
 
+  const effectiveAppThemeId: string | null =
+    previewAppThemeId ?? currentUser?.equippedAppThemeId ?? null;
+
   useEffect(() => {
     applyThemeToDocument(
       effectiveTheme,
@@ -826,6 +830,7 @@ export default function App() {
       activeTextSize,
       Boolean(currentUser?.reducedMotion),
       effectiveAppearance,
+      effectiveAppThemeId,
     );
   }, [
     effectiveTheme,
@@ -833,6 +838,7 @@ export default function App() {
     currentUser?.profileFont,
     currentUser?.reducedMotion,
     effectiveAppearance,
+    effectiveAppThemeId,
   ]);
 
   // Apply / remove site-wide Christmas Update class
@@ -1194,13 +1200,13 @@ export default function App() {
                 setSoundLibraryOpen(false);
                 setActiveTab('store');
               }}
-              className="mt-2 flex w-full items-center justify-between rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/20"
+              className="mt-2 flex w-full items-center justify-between rounded-lg border border-amber-500/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
             >
               <span className="inline-flex items-center gap-1.5">
-                <Coins className="h-3.5 w-3.5 text-amber-300" />
+                <Coins className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
                 <span className="font-mono-nums">{formatHopCoins(currentUser.hopCoins)}</span>
               </span>
-              <span className="text-[10px] uppercase tracking-wider text-amber-100/80">HopCoins</span>
+              <span className="text-[10px] uppercase tracking-wider text-amber-700/80 dark:text-amber-100/80">HopCoins</span>
             </button>
           )}
         </div>
@@ -1230,15 +1236,21 @@ export default function App() {
                       }}
                       className={`group relative flex min-h-[34px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[13px] font-medium transition-all whitespace-nowrap ${
                         active
-                          ? 'bg-white/10 text-white font-semibold'
-                          : 'text-[var(--hp-muted)] hover:bg-white/5 hover:text-white'
+                          ? 'bg-[var(--hp-brand-soft)] text-[var(--hp-text)] font-semibold'
+                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/70 hover:text-[var(--hp-text)]'
                       }`}
                     >
                       {active && (
-                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#1677FF]" />
+                        <span
+                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                          style={{ backgroundColor: 'var(--hp-accent)' }}
+                        />
                       )}
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#75AFFF]' : ''}`} />
+                        <Icon
+                          className="h-4 w-4 shrink-0"
+                          style={active ? { color: 'var(--hp-accent)' } : undefined}
+                        />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge && (
@@ -1246,7 +1258,7 @@ export default function App() {
                           className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono-nums text-[10px] font-bold ${
                             item.badgeTone === 'alert'
                               ? 'bg-rose-500 text-white'
-                              : 'bg-amber-500/20 text-amber-200'
+                              : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
                           }`}
                         >
                           {item.badge}
@@ -1277,8 +1289,8 @@ export default function App() {
                     }}
                     className={`flex min-h-[30px] w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[var(--hp-surface-2)] text-white font-semibold'
-                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-white'
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -1649,6 +1661,8 @@ export default function App() {
               {activeTab === 'store' && (
                 <HopStoreView
                   currentUser={currentUser}
+                  previewAppThemeId={previewAppThemeId}
+                  onPreviewAppTheme={setPreviewAppThemeId}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onUserUpdated={applyUserUpdate}
                   onOpenFeed={() => setActiveTab('home')}
@@ -1725,6 +1739,10 @@ export default function App() {
                 <PulseView
                   currentUser={currentUser}
                   onOpenAuth={() => setAuthModalOpen(true)}
+                  onOpenCreatorProfile={(creatorId) => {
+                    setViewingProfileId(creatorId);
+                    setActiveTab('profile');
+                  }}
                   onNotify={(msg) =>
                     setLiveToasts((prev) => [
                       ...prev.slice(-3),
@@ -1869,6 +1887,8 @@ export default function App() {
                   currentUser={currentUser}
                   activeTheme={activeTheme}
                   activeTextSize={activeTextSize}
+                  previewAppThemeId={previewAppThemeId}
+                  onPreviewAppTheme={setPreviewAppThemeId}
                   onBackToProfile={() => {
                     setViewingProfileId(null);
                     setActiveTab('profile');
@@ -2280,6 +2300,23 @@ export default function App() {
           onLeaveCall={handleLeaveCall}
           onSignalRegister={registerCallSignalHandler}
         />
+      )}
+
+      {previewAppThemeId && (
+        <div
+          className="hp-toast-in fixed bottom-20 left-1/2 z-[130] flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--hp-border-strong)] px-4 py-2 text-xs font-bold shadow-2xl backdrop-blur-md lg:bottom-6"
+          style={{ backgroundColor: 'var(--hp-surface)', color: 'var(--hp-text)' }}
+        >
+          <span>Previewing theme live</span>
+          <button
+            type="button"
+            onClick={() => setPreviewAppThemeId(null)}
+            className="rounded-full px-3 py-1 text-[11px] font-bold transition hover:brightness-110"
+            style={{ backgroundColor: 'var(--hp-accent)', color: 'var(--hp-accent-text)' }}
+          >
+            Exit Preview
+          </button>
+        </div>
       )}
     </div>
   );

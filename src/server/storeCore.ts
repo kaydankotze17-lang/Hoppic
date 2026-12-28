@@ -188,11 +188,13 @@ export interface StoredUser {
   watchRewardProgress?: number;
   totalUniqueVideosWatched?: number;
   ownedStoreItemIds?: string[];
+  ownedAppThemeIds?: string[];
   equippedAvatarDecorId?: string | null;
   equippedStoreBannerId?: string | null;
   equippedStoreEffectId?: string | null;
   equippedStoreTitleId?: string | null;
   equippedCommentFlairId?: string | null;
+  equippedAppThemeId?: string | null;
   wrappedSnapshots?: Record<string, import('../shared/types').WrappedYearSummary>;
   wrappedPromptResponses?: Record<string, 'accepted' | 'declined'>;
   purchasedHypeCodes?: Array<{
@@ -897,6 +899,7 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     equippedStoreEffectId: user.equippedStoreEffectId ?? null,
     equippedStoreTitleId: user.equippedStoreTitleId ?? null,
     equippedCommentFlairId: user.equippedCommentFlairId ?? null,
+    equippedAppThemeId: user.equippedAppThemeId ?? null,
     profileThemePrimary: user.profileThemePrimary ?? null,
     profileThemeAccent: user.profileThemeAccent ?? null,
     createdAt: user.createdAt,
@@ -947,6 +950,7 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
     watchRewardProgress: Math.max(0, Math.floor(Number(user.watchRewardProgress) || 0)),
     totalUniqueVideosWatched: Math.max(0, Math.floor(Number(user.totalUniqueVideosWatched) || 0)),
     ownedStoreItemIds: Array.isArray(user.ownedStoreItemIds) ? user.ownedStoreItemIds : [],
+    ownedAppThemeIds: Array.isArray(user.ownedAppThemeIds) ? user.ownedAppThemeIds : [],
     wrappedEligible: (() => {
       const createdMs = Date.parse(user.createdAt || '');
       if (!Number.isFinite(createdMs)) return false;

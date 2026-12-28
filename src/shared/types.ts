@@ -129,6 +129,7 @@ export interface PublicUserSummary {
   equippedCommentFlairId?: string | null;
   profileThemePrimary?: string | null;
   profileThemeAccent?: string | null;
+  equippedAppThemeId?: string | null;
   createdAt: string;
 }
 
@@ -175,6 +176,7 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   watchRewardProgress?: number;
   totalUniqueVideosWatched?: number;
   ownedStoreItemIds?: string[];
+  ownedAppThemeIds?: string[];
   wrappedEligible?: boolean;
   wrappedDecision2026?: 'accepted' | 'declined' | null;
   profileThemePrimary?: string | null;

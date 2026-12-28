@@ -3,6 +3,7 @@
  * @description Android-inspired Charcoal (default), White, Forest theme & custom text size engine.
  */
 
+import { getBuyableAppThemeById } from '../shared/appThemes';
 import type { AppearanceSettings, FontChoice, PlatformRole, TextSizeId, ThemeId } from '../shared/types';
 
 export interface HopPicThemeConfig {
@@ -196,68 +197,83 @@ export function applyThemeToDocument(
   textSizeId: TextSizeId,
   reducedMotion: boolean,
   appearance?: AppearanceSettings | null,
+  equippedAppThemeId?: string | null,
 ): void {
+  const buyable = getBuyableAppThemeById(equippedAppThemeId);
   const theme = HOPPIC_THEMES[normalizeThemeId(themeId)];
   const font = HOPPIC_FONTS[fontId] || HOPPIC_FONTS.dm_sans;
   const textSize = HOPPIC_TEXT_SIZES[normalizeTextSizeId(textSizeId)];
   const root = document.documentElement;
   const mode = appearance?.transparencyMode || 'balanced';
   const blurPx = Math.min(18, Math.max(6, Number(appearance?.glassIntensity || 14)));
-  const isLight = theme.id === 'white';
+  const isLight = buyable ? buyable.isLight : theme.id === 'white';
 
-  const panelBg =
-    mode === 'solid'
-      ? theme.surface
+  const panelBg = buyable
+    ? mode === 'solid'
+      ? buyable.surface
       : mode === 'glass'
-      ? isLight
-        ? 'rgba(255, 255, 255, 0.78)'
-        : theme.id === 'sapphire'
-        ? 'rgba(13, 34, 62, 0.66)'
-        : theme.id === 'forest'
-        ? 'rgba(28, 41, 35, 0.68)'
-        : 'rgba(32, 33, 36, 0.70)'
-      : isLight
-      ? 'rgba(248, 249, 250, 0.90)'
+      ? buyable.panelBgGlass
+      : buyable.panelBg
+    : mode === 'solid'
+    ? theme.surface
+    : mode === 'glass'
+    ? isLight
+      ? 'rgba(255, 255, 255, 0.78)'
       : theme.id === 'sapphire'
-      ? 'rgba(13, 34, 62, 0.84)'
+      ? 'rgba(13, 34, 62, 0.66)'
       : theme.id === 'forest'
-      ? 'rgba(28, 41, 35, 0.86)'
-      : 'rgba(48, 49, 52, 0.88)';
+      ? 'rgba(28, 41, 35, 0.68)'
+      : 'rgba(32, 33, 36, 0.70)'
+    : isLight
+    ? 'rgba(248, 249, 250, 0.90)'
+    : theme.id === 'sapphire'
+    ? 'rgba(13, 34, 62, 0.84)'
+    : theme.id === 'forest'
+    ? 'rgba(28, 41, 35, 0.86)'
+    : 'rgba(48, 49, 52, 0.88)';
 
-  const brandColor =
-    appearance?.accentHex && /^#[0-9a-fA-F]{6}$/.test(appearance.accentHex)
-      ? appearance.accentHex
-      : theme.id === 'sapphire'
-      ? '#1677FF'
-      : theme.id === 'white'
-      ? '#1677FF'
-      : '#1677FF';
+  const brandColor = buyable
+    ? buyable.brand
+    : appearance?.accentHex && /^#[0-9a-fA-F]{6}$/.test(appearance.accentHex)
+    ? appearance.accentHex
+    : '#1677FF';
 
-  root.style.setProperty('--hp-bg', theme.bg);
-  root.style.setProperty('--hp-surface', theme.surface);
-  root.style.setProperty('--hp-surface-2', theme.surface2);
-  root.style.setProperty('--hp-border', theme.border);
-  root.style.setProperty('--hp-border-strong', theme.borderStrong);
-  root.style.setProperty('--hp-accent', theme.accent);
-  root.style.setProperty('--hp-accent-text', theme.accentText);
+  root.style.setProperty('--hp-bg', buyable ? buyable.bg : theme.bg);
+  root.style.setProperty('--hp-surface', buyable ? buyable.surface : theme.surface);
+  root.style.setProperty('--hp-surface-2', buyable ? buyable.surface2 : theme.surface2);
+  root.style.setProperty('--hp-border', buyable ? buyable.border : theme.border);
+  root.style.setProperty('--hp-border-strong', buyable ? buyable.borderStrong : theme.borderStrong);
+  root.style.setProperty('--hp-accent', buyable ? buyable.accent : theme.accent);
+  root.style.setProperty('--hp-accent-text', buyable ? buyable.accentText : theme.accentText);
   root.style.setProperty('--hp-brand', brandColor);
-  root.style.setProperty('--hp-brand-strong', theme.id === 'sapphire' ? '#00CFFF' : brandColor);
+  root.style.setProperty(
+    '--hp-brand-strong',
+    buyable ? buyable.brandStrong : theme.id === 'sapphire' ? '#00CFFF' : brandColor,
+  );
   root.style.setProperty(
     '--hp-brand-soft',
-    theme.id === 'white'
+    buyable
+      ? buyable.brandSoft
+      : theme.id === 'white'
       ? 'rgba(22, 119, 255, 0.12)'
       : theme.id === 'sapphire'
       ? 'rgba(22, 119, 255, 0.18)'
       : 'rgba(22, 119, 255, 0.16)',
   );
-  root.style.setProperty('--hp-cyan', theme.id === 'sapphire' ? '#00CFFF' : '#38BDF8');
-  root.style.setProperty('--hp-ice', theme.id === 'sapphire' ? '#B8E7FF' : theme.text);
-  root.style.setProperty('--hp-text', theme.text);
-  root.style.setProperty('--hp-muted', theme.muted);
-  root.style.setProperty('--hp-danger-text', theme.dangerText);
-  root.style.setProperty('--hp-danger-bg', theme.dangerBg);
-  root.style.setProperty('--hp-danger-border', theme.dangerBorder);
-  root.style.setProperty('--hp-warn-text', theme.warnText);
+  root.style.setProperty(
+    '--hp-cyan',
+    buyable ? buyable.cyan : theme.id === 'sapphire' ? '#00CFFF' : '#38BDF8',
+  );
+  root.style.setProperty(
+    '--hp-ice',
+    buyable ? buyable.ice : theme.id === 'sapphire' ? '#B8E7FF' : theme.text,
+  );
+  root.style.setProperty('--hp-text', buyable ? buyable.text : theme.text);
+  root.style.setProperty('--hp-muted', buyable ? buyable.muted : theme.muted);
+  root.style.setProperty('--hp-danger-text', buyable ? buyable.dangerText : theme.dangerText);
+  root.style.setProperty('--hp-danger-bg', buyable ? buyable.dangerBg : theme.dangerBg);
+  root.style.setProperty('--hp-danger-border', buyable ? buyable.dangerBorder : theme.dangerBorder);
+  root.style.setProperty('--hp-warn-text', buyable ? buyable.warnText : theme.warnText);
   root.style.setProperty('--hp-font-body', font.bodyFamily);
   root.style.setProperty('--hp-font-display', font.displayFamily);
   root.style.setProperty('--hp-panel-bg', panelBg);
@@ -269,14 +285,16 @@ export function applyThemeToDocument(
   );
   root.style.setProperty(
     '--hp-custom-bg',
-    appearance?.customGradientCss
+    buyable
+      ? buyable.customBg
+      : appearance?.customGradientCss
       ? appearance.customGradientCss
       : theme.id === 'sapphire'
       ? 'radial-gradient(circle at 12% 0%, rgba(22, 119, 255, 0.16), transparent 46%), radial-gradient(circle at 88% 12%, rgba(0, 207, 255, 0.12), transparent 42%)'
       : 'none',
   );
   root.style.fontSize = `${textSize.rootPx}px`;
-  root.dataset.theme = theme.id;
+  root.dataset.theme = buyable ? buyable.id : theme.id;
   root.dataset.textSize = textSize.id;
   root.dataset.transparency = reducedMotion ? 'solid' : mode;
 

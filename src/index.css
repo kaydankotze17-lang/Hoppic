@@ -16,6 +16,8 @@
   --hp-brand-soft: rgba(22, 119, 255, 0.18);
   --hp-text: #ECF6FF;
   --hp-muted: #75AFFF;
+  --hp-text-muted: var(--hp-muted);
+  --hp-accent-2: var(--hp-brand-strong);
   --hp-danger-text: #FF8A9B;
   --hp-danger-bg: rgba(255, 92, 119, 0.15);
   --hp-danger-border: rgba(255, 138, 155, 0.38);
@@ -33,11 +35,26 @@ body,
   height: 100%;
   background-color: var(--hp-bg);
   background-image: var(--hp-custom-bg);
+  background-attachment: fixed;
   color: var(--hp-text);
   font-family: var(--hp-font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  transition: background-color 0.22s ease, color 0.18s ease;
+}
+
+/* Guarantee crisp readability when light themes (Discord Light Paper, Alpine Cream, White) are active */
+html:not(.dark) aside,
+html:not(.dark) header,
+html:not(.dark) main {
+  color: var(--hp-text);
+}
+
+html:not(.dark) input,
+html:not(.dark) textarea,
+html:not(.dark) select {
+  color: var(--hp-text);
 }
 
 video {
@@ -474,6 +491,16 @@ video {
 
 .hp-heart-float {
   animation: hp-heart-float 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes hp-pop-tap {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.26); }
+  100% { transform: scale(1); }
+}
+
+.hp-pop-tap {
+  animation: hp-pop-tap 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media print {
