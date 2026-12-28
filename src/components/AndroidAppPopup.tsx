@@ -113,9 +113,9 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
       };
     }
     return {
-      title: 'Get HopPic for Android & iOS',
+      title: 'Get HopPic on Every Device',
       description:
-        'Download the official Android or iOS app packages that auto-sync whenever HopPic updates.',
+        'Download official Android APK, iOS IPA, Windows, macOS, and Linux builds published via GitHub Releases.',
     };
   }, [appInfo, visitorPlatform]);
 

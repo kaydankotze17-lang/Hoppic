@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,7 +8,7 @@ plugins {
 val hoppicBaseUrl: String = (project.findProperty("hoppicUrl") as String?)
     ?.trim()
     ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-    ?: "https://ais-pre-prug7ar4s5nsweug6fobd6-518905199253.europe-west2.run.app"
+    ?: "https://hoppic.kaydankotze17.workers.dev"
 
 android {
     namespace = "com.hoppic.app"
@@ -46,8 +48,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

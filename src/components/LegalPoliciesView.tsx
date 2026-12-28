@@ -1,11 +1,12 @@
 /**
  * @file src/components/LegalPoliciesView.tsx
- * @description Upgraded Legal, Security & Policy Centre with full Security & Trust Center,
- * sticky Table of Contents, reading-time estimator, section anchors, keyword search, and Print/PDF export.
+ * @description Full-screen, editorial-grade Legal, Trust & Security Policy Centre with zero
+ * embedded-box feel, clean left document navigation sidebar, instant search, anchors, and Print/PDF export.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   Clock,
   FileText,
@@ -105,131 +106,105 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 lg:px-8 space-y-5">
-      {/* Upgraded Executive Legal & Security Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-gradient-to-r from-[#0d223e] via-[#102d52] to-[#0b1f3a] p-5 sm:p-6">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-[#00CFFF]/15 blur-2xl" />
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#00CFFF]/35 bg-[#00CFFF]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#B8E7FF]">
-              <Shield className="h-3.5 w-3.5 text-[#00CFFF]" />
-              <span>HopPic Trust, Security &amp; Legal Hub</span>
-            </div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Legal &amp; Security Policy Centre
-            </h1>
-            <p className="max-w-2xl text-xs sm:text-sm text-[#9CC5FF]">
-              Complete documentation covering Terms of Service, Privacy Rights, Security Architecture, Anti-Abuse rules, Copyright/DMCA, Youth Safety, and Versioned Changelogs ({LEGAL_POLICY_DOCUMENTS.length} documents · v{CURRENT_POLICY_VERSION}).
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 no-print">
+    <div className="min-h-full w-full bg-[var(--hp-bg)] text-[var(--hp-text)]">
+      {/* Full-bleed sticky top bar */}
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[var(--hp-bg)]/95 px-4 py-3 backdrop-blur-xl sm:px-8">
+        <div className="flex items-center gap-3 min-w-0">
+          {onBack && (
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/20 whitespace-nowrap"
+              onClick={onBack}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/6 px-3 text-xs font-semibold text-white transition hover:bg-white/12 no-print"
             >
-              <Printer className="h-3.5 w-3.5" />
-              <span>Print / Save PDF</span>
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back</span>
             </button>
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="min-h-[40px] rounded-xl bg-[#00CFFF] px-4 text-xs font-bold text-[#071426] transition hover:bg-[#75AFFF] whitespace-nowrap"
-              >
-                Back to HopPic
-              </button>
-            )}
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-[#75AFFF]">
+              <Shield className="h-3 w-3" />
+              <span>HopPic Legal &amp; Trust</span>
+            </div>
+            <div className="truncate text-sm font-bold text-white">
+              {currentDoc.title} · v{CURRENT_POLICY_VERSION}
+            </div>
           </div>
         </div>
-      </div>
 
-      {needsPolicyAck && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00CFFF]/40 bg-[#1677FF]/15 p-4 text-xs no-print">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 font-bold text-[#B8E7FF]">
-              <ShieldCheck className="h-4 w-4 text-[#00CFFF]" />
-              <span>Updated Policies Available (v{CURRENT_POLICY_VERSION})</span>
-            </div>
-            <p className="text-[var(--hp-muted)]">
-              Review our expanded Privacy Policy, Security &amp; Trust Center, Community Guidelines, and Acceptable Use terms, then confirm below.
-            </p>
+        <div className="flex items-center gap-2 no-print">
+          <div className="relative hidden sm:block">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/45" />
+            <input
+              type="search"
+              aria-label="Search policy clauses"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search document..."
+              className="h-9 w-56 rounded-xl border border-white/10 bg-white/5 pl-8 pr-3 text-xs text-white placeholder:text-white/40 focus:border-white/25 focus:outline-none"
+            />
           </div>
           <button
             type="button"
-            disabled={acknowledging}
-            onClick={() => void handleAgreeCurrentPolicies()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#00CFFF] px-4 text-xs font-bold text-[#071426] hover:bg-[#75AFFF] disabled:opacity-50"
+            onClick={() => window.print()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-white transition hover:bg-white/10 whitespace-nowrap"
           >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{acknowledging ? 'Saving...' : 'Agree to Updated Policies'}</span>
+            <Printer className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Print / PDF</span>
           </button>
         </div>
-      )}
+      </header>
 
-      {ackMsg && (
-        <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-200">
-          {ackMsg}
-        </div>
-      )}
+      {/* Full-screen 2-column reading workspace */}
+      <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 lg:grid-cols-[270px_1fr]">
+        {/* Left Navigation Column (All 15 legal docs) */}
+        <aside className="border-b border-white/10 bg-[#050f1d]/70 px-4 py-4 lg:sticky lg:top-[61px] lg:h-[calc(100dvh-61px)] lg:overflow-y-auto lg:border-b-0 lg:border-r no-print">
+          <div className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/45">
+            Documents ({LEGAL_POLICY_DOCUMENTS.length})
+          </div>
+          <nav
+            aria-label="Policy documents"
+            className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible"
+          >
+            {LEGAL_POLICY_DOCUMENTS.map((doc) => {
+              const active = doc.id === currentDoc.id;
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveDocId(doc.id);
+                    setSearchQuery('');
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition whitespace-nowrap lg:w-full ${
+                    active
+                      ? 'bg-[#1677FF] text-white font-semibold'
+                      : 'text-white/65 hover:bg-white/6 hover:text-white'
+                  }`}
+                >
+                  {doc.id === 'security' ? (
+                    <Shield className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                  )}
+                  <span className="truncate">{doc.title}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-      {/* Document Selector Bar */}
-      <nav
-        aria-label="Policy documents"
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-1.5 sm:flex-wrap no-print"
-      >
-        {LEGAL_POLICY_DOCUMENTS.map((doc) => {
-          const active = doc.id === currentDoc.id;
-          return (
-            <button
-              key={doc.id}
-              type="button"
-              onClick={() => {
-                setActiveDocId(doc.id);
-                setSearchQuery('');
-              }}
-              aria-current={active ? 'page' : undefined}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-[#1677FF] text-white shadow-sm'
-                  : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              {doc.id === 'security' && <Shield className="h-3.5 w-3.5" />}
-              <span>{doc.title}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Search within selected policy document */}
-      <div className="relative no-print">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
-        <input
-          type="search"
-          aria-label="Search policy clauses"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={`Search inside ${currentDoc.title} (e.g. encryption, RBAC, XP, DMCA, age, retention, appeals)...`}
-          className="min-h-[44px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-4 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]"
-        />
-      </div>
-
-      {/* Main 2-Column Layout: Sticky TOC Sidebar + Article */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[240px_1fr]">
-        <aside className="hidden lg:block no-print">
-          <div className="sticky top-4 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
+          <div className="mt-6 hidden border-t border-white/10 pt-4 lg:block">
+            <div className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/45">
               On This Page
             </div>
-            <ul className="space-y-1.5 text-xs">
+            <ul className="space-y-1 text-xs">
               {visibleSections.map((sec) => {
                 const anchor = slugifySection(sec.heading);
                 return (
                   <li key={anchor}>
                     <a
                       href={`#${anchor}`}
-                      className="block rounded-lg px-2 py-1.5 leading-snug text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                      className="block rounded-lg px-2 py-1 leading-snug text-white/55 transition hover:bg-white/5 hover:text-white"
                     >
                       {sec.heading}
                     </a>
@@ -237,106 +212,133 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
                 );
               })}
             </ul>
-            <div className="border-t border-[var(--hp-border)] pt-3 text-[11px] text-[var(--hp-muted)] space-y-1">
-              <div className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-[#00CFFF]" />
-                <span>~{readingMinutes} min read</span>
-              </div>
-              <div className="font-mono-nums">Sections: {currentDoc.sections.length}</div>
-            </div>
           </div>
         </aside>
 
-        {/* Selected Policy Article */}
-        <article className="hp-panel-surface rounded-2xl border border-[var(--hp-border)] p-6 sm:p-8">
-          <header className="border-b border-[var(--hp-border)] pb-5">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--hp-muted)]">
-              <span className="inline-flex items-center gap-1 font-semibold text-[#00CFFF]">
-                <FileText className="h-3.5 w-3.5" />
-                HopPic Policy Centre
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">Last updated: {currentDoc.lastUpdated}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-nums">Version {CURRENT_POLICY_VERSION}</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                {readingMinutes} min read
-              </span>
-            </div>
-            <h2 className="mt-2 font-display text-2xl font-bold text-[var(--hp-text)]">
-              {currentDoc.title}
-            </h2>
-            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--hp-muted)]">
-              {currentDoc.subtitle}
-            </p>
-          </header>
+        {/* Full-screen spacious article reading area */}
+        <article className="px-5 py-8 pb-28 sm:px-10 lg:px-16 lg:py-12">
+          <div className="max-w-3xl space-y-8">
+            {needsPolicyAck && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1677FF]/40 bg-[#1677FF]/12 p-4 text-xs no-print">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-white">
+                    <ShieldCheck className="h-4 w-4 text-[#75AFFF]" />
+                    <span>Updated Policies Ready for Review (v{CURRENT_POLICY_VERSION})</span>
+                  </div>
+                  <p className="text-white/65">
+                    Includes updated rules for Billing &amp; PayPal, HopCoins, Bot APIs, LIVE Streaming, and Giveaways.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={acknowledging}
+                  onClick={() => void handleAgreeCurrentPolicies()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-[#071426] hover:bg-white/90 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>{acknowledging ? 'Saving...' : 'Agree to Policies'}</span>
+                </button>
+              </div>
+            )}
 
-          <div className="mt-6 space-y-8">
-            {visibleSections.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[var(--hp-muted)]">
-                No sections matched &ldquo;{searchQuery}&rdquo; in {currentDoc.title}.
+            {ackMsg && (
+              <div className="rounded-xl bg-emerald-500/15 px-4 py-2.5 text-xs font-medium text-emerald-200 ring-1 ring-emerald-400/30">
+                {ackMsg}
+              </div>
+            )}
+
+            {/* Mobile search */}
+            <div className="relative sm:hidden no-print">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/45" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Search ${currentDoc.title}...`}
+                className="h-10 w-full rounded-xl border border-white/10 bg-white/5 pl-9 pr-3 text-xs text-white placeholder:text-white/40"
+              />
+            </div>
+
+            <header className="border-b border-white/10 pb-6">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-white/55">
+                <span className="tabular-nums">Updated {currentDoc.lastUpdated}</span>
+                <span>·</span>
+                <span className="font-mono-nums">v{CURRENT_POLICY_VERSION}</span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5" />
+                  {readingMinutes} min read
+                </span>
+              </div>
+              <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                {currentDoc.title}
+              </h1>
+              <p className="mt-3 text-base leading-relaxed text-white/70">
+                {currentDoc.subtitle}
               </p>
-            ) : (
-              visibleSections.map((section) => {
-                const anchor = slugifySection(section.heading);
-                return (
-                  <section
-                    key={section.heading}
-                    id={anchor}
-                    className="scroll-mt-6 border-b border-[var(--hp-border)] pb-6 last:border-b-0 last:pb-0"
+            </header>
+
+            <div className="space-y-10">
+              {visibleSections.length === 0 ? (
+                <p className="py-8 text-sm text-white/55">
+                  No sections matched &ldquo;{searchQuery}&rdquo; in {currentDoc.title}.
+                </p>
+              ) : (
+                visibleSections.map((section) => {
+                  const anchor = slugifySection(section.heading);
+                  return (
+                    <section key={section.heading} id={anchor} className="scroll-mt-24 space-y-3">
+                      <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight text-white">
+                        <span>{section.heading}</span>
+                        <a
+                          href={`#${anchor}`}
+                          aria-label={`Link to ${section.heading}`}
+                          className="text-sm font-normal text-white/30 hover:text-white no-print"
+                        >
+                          #
+                        </a>
+                      </h2>
+                      <p className="text-sm leading-relaxed text-white/65">{section.summary}</p>
+                      <ul className="space-y-3 pt-1 text-[15px] leading-relaxed text-white/88">
+                        {section.points.map((pt) => (
+                          <li key={pt} className="flex items-start gap-3">
+                            <span
+                              aria-hidden="true"
+                              className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1677FF]"
+                            />
+                            <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })
+              )}
+            </div>
+
+            {(onNavigateStanding || onNavigateSupport) && (
+              <footer className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-8 no-print">
+                {onNavigateStanding && (
+                  <button
+                    type="button"
+                    onClick={onNavigateStanding}
+                    className="min-h-[42px] rounded-xl border border-white/12 bg-white/5 px-5 text-xs font-semibold text-white transition hover:bg-white/10"
                   >
-                    <h3 className="flex items-center gap-2 text-lg font-bold text-[var(--hp-text)]">
-                      <span>{section.heading}</span>
-                      <a
-                        href={`#${anchor}`}
-                        aria-label={`Link to ${section.heading}`}
-                        className="text-xs font-normal text-[var(--hp-muted)] opacity-50 hover:opacity-100 no-print"
-                      >
-                        #
-                      </a>
-                    </h3>
-                    <p className="mt-1.5 text-sm text-[var(--hp-muted)]">{section.summary}</p>
-                    <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-[var(--hp-text)]">
-                      {section.points.map((pt) => (
-                        <li key={pt} className="flex items-start gap-2.5">
-                          <span
-                            aria-hidden="true"
-                            className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#00CFFF]"
-                          />
-                          <span>{pt}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                );
-              })
+                    Account Standing
+                  </button>
+                )}
+                {onNavigateSupport && (
+                  <button
+                    type="button"
+                    onClick={onNavigateSupport}
+                    className="min-h-[42px] rounded-xl bg-[#1677FF] px-5 text-xs font-semibold text-white transition hover:opacity-90"
+                  >
+                    Visit Support Centre
+                  </button>
+                )}
+              </footer>
             )}
           </div>
-
-          {(onNavigateStanding || onNavigateSupport) && (
-            <footer className="mt-8 flex flex-wrap items-center gap-3 border-t border-[var(--hp-border)] pt-5 no-print">
-              {onNavigateStanding && (
-                <button
-                  type="button"
-                  onClick={onNavigateStanding}
-                  className="min-h-[44px] rounded-xl border border-[var(--hp-border-strong)] px-4 py-2 text-sm font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] whitespace-nowrap"
-                >
-                  Check Account Standing
-                </button>
-              )}
-              {onNavigateSupport && (
-                <button
-                  type="button"
-                  onClick={onNavigateSupport}
-                  className="min-h-[44px] rounded-xl bg-[#1677FF] px-4 py-2 text-sm font-medium text-white hover:opacity-90 whitespace-nowrap"
-                >
-                  Visit Support Centre
-                </button>
-              )}
-            </footer>
-          )}
         </article>
       </div>
     </div>

@@ -56,6 +56,7 @@ import type {
   PromotionCampaignRecord,
   PromotionTransactionRecord,
   PublicUserSummary,
+  PulsePostRecord,
   RegionCorrectionReport,
   RegionPolicyRecord,
   SafetyReportRecord,
@@ -202,6 +203,11 @@ export interface StoredUser {
     priceCoins: number;
     purchasedAt: string;
   }>;
+  profileThemePrimary?: string | null;
+  profileThemeAccent?: string | null;
+  referralCode?: string | null;
+  referredByUserId?: string | null;
+  referralsCount?: number;
   createdAt: string;
 }
 
@@ -283,6 +289,7 @@ export interface StoredDatabase {
   userWrappedCounters?: Record<string, UserWrappedCounters>;
   videoViews?: Record<string, string>;
   userPets?: HopPetRecord[];
+  pulsePosts?: PulsePostRecord[];
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }
@@ -425,6 +432,7 @@ export function createCleanInitialDatabase(
     statuses: [],
     liveStreams: [],
     liveComments: [],
+    pulsePosts: [],
     xpTransactions: [],
     userAchievements: [],
     streakDays: [],
@@ -889,6 +897,8 @@ export function toPublicUser(db: StoredDatabase, user: StoredUser): PublicUserSu
     equippedStoreEffectId: user.equippedStoreEffectId ?? null,
     equippedStoreTitleId: user.equippedStoreTitleId ?? null,
     equippedCommentFlairId: user.equippedCommentFlairId ?? null,
+    profileThemePrimary: user.profileThemePrimary ?? null,
+    profileThemeAccent: user.profileThemeAccent ?? null,
     createdAt: user.createdAt,
   };
 }
@@ -953,6 +963,12 @@ export function toPrivateAccount(db: StoredDatabase, user: StoredUser): PrivateA
           };
         })
       : [],
+    profileThemePrimary: user.profileThemePrimary ?? null,
+    profileThemeAccent: user.profileThemeAccent ?? null,
+    referralCode: user.referralCode ?? null,
+    referredByUserId: user.referredByUserId ?? null,
+    referralsCount: Math.max(0, Math.floor(Number(user.referralsCount) || 0)),
+    createdAt: user.createdAt,
   };
 }
 

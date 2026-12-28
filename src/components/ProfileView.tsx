@@ -479,6 +479,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       ? {
                           background: `linear-gradient(135deg, ${storeBanner.primaryHex}, ${storeBanner.secondaryHex}, ${storeBanner.accentHex}44)`,
                         }
+                      : profile.profileThemePrimary && profile.profileThemeAccent
+                      ? {
+                          background: `linear-gradient(135deg, ${profile.profileThemePrimary}, ${profile.profileThemeAccent})`,
+                        }
                       : undefined
                   }
                 >

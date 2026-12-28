@@ -12,6 +12,7 @@ import {
   Minimize2,
   Phone,
   PhoneOff,
+  Sparkles,
   Users,
   Video,
   VideoOff,
@@ -79,9 +80,12 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   const [minimized, setMinimized] = useState(false);
   const [statusMsg, setStatusMsg] = useState('Connecting...');
   const [micWarning, setMicWarning] = useState<string | null>(null);
+  const [studioVoiceOn, setStudioVoiceOn] = useState(true);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
 
   const localStreamRef = useRef<MediaStream | null>(null);
+  const rawAudioStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const activeCallRef = useRef<ActiveCallSession | null>(activeCall);
@@ -169,17 +173,60 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     (async () => {
       try {
         if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
+          const rawStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1,
+            },
             video: wantVideo,
           });
           if (cancelled) {
-            stream.getTracks().forEach((t) => t.stop());
+            rawStream.getTracks().forEach((t) => t.stop());
             return;
           }
-          localStreamRef.current = stream;
+          rawAudioStreamRef.current = rawStream;
+
+          // Studio Mic Enhancer chain: high-pass 90Hz -> presence EQ -> compressor
+          let finalStream: MediaStream = rawStream;
+          try {
+            const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            if (AudioCtx && rawStream.getAudioTracks().length > 0 && studioVoiceOn) {
+              const actx = new AudioCtx();
+              audioCtxRef.current = actx;
+              const src = actx.createMediaStreamSource(rawStream);
+              const highpass = actx.createBiquadFilter();
+              highpass.type = 'highpass';
+              highpass.frequency.value = 90;
+              const presence = actx.createBiquadFilter();
+              presence.type = 'peaking';
+              presence.frequency.value = 3200;
+              presence.Q.value = 1.1;
+              presence.gain.value = 3.5;
+              const comp = actx.createDynamicsCompressor();
+              comp.threshold.value = -24;
+              comp.knee.value = 18;
+              comp.ratio.value = 4;
+              comp.attack.value = 0.005;
+              comp.release.value = 0.16;
+              const dest = actx.createMediaStreamDestination();
+              src.connect(highpass);
+              highpass.connect(presence);
+              presence.connect(comp);
+              comp.connect(dest);
+              finalStream = new MediaStream([
+                ...dest.stream.getAudioTracks(),
+                ...rawStream.getVideoTracks(),
+              ]);
+            }
+          } catch {
+            finalStream = rawStream;
+          }
+
+          localStreamRef.current = finalStream;
           if (localVideoRef.current && wantVideo) {
-            localVideoRef.current.srcObject = stream;
+            localVideoRef.current.srcObject = finalStream;
           }
         } else {
           setMicWarning('Listen-only mode (microphone unavailable in this browser).');
@@ -228,6 +275,14 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
+      }
+      if (rawAudioStreamRef.current) {
+        rawAudioStreamRef.current.getTracks().forEach((t) => t.stop());
+        rawAudioStreamRef.current = null;
+      }
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
       }
       setParticipants([]);
       setRemoteStreams({});
@@ -574,6 +629,19 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             >
               {cameraOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
               <span>{cameraOn ? 'Cam On' : 'Camera'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioVoiceOn((v) => !v)}
+              title="Toggle Studio Mic Enhancer (noise suppression, high-pass filter, EQ & compressor)"
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition ${
+                studioVoiceOn
+                  ? 'border border-[#00CFFF]/50 bg-[#00CFFF]/15 text-[#9EE8FF]'
+                  : 'bg-white/10 text-white/70 hover:bg-white/15'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{studioVoiceOn ? 'Studio Voice ON' : 'Studio Voice OFF'}</span>
             </button>
             <button
               type="button"

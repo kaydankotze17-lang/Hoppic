@@ -502,9 +502,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
           }),
         });
         onVideoCreated(res.video);
-        setUploadSuccess(
-          `Published "${res.video.title}" (External · ${res.video.externalPlatform || 'External'}).`,
-        );
+        setUploadSuccess(`Published "${res.video.title}".`);
         setStudioStep(1);
         setVideoFilter('none');
         setMadeForKidsChoice(null);
@@ -1135,7 +1133,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                           </div>
                         )}
                         <div className="pointer-events-none absolute top-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                          External · {inspectedExternal.platformName}
+                          {inspectedExternal.platformName}
                         </div>
                       </div>
                       <div className="space-y-2 text-xs sm:col-span-8">
@@ -1879,7 +1877,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                       </div>
                       <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
                         {v.rightsBasis === 'authorised_embed'
-                          ? `External · ${v.externalPlatform || 'External'} (downloads disabled)`
+                          ? `${v.externalPlatform || 'Embedded'} (downloads disabled)`
                           : v.allowDownloads
                           ? `Downloads enabled (${v.watermarkIncludeCreator !== false ? 'with @handle watermark' : 'HopPic watermark'})`
                           : 'Downloads disabled'}

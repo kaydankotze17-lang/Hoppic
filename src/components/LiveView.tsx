@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { playLivePopSound } from '../lib/soundFx';
 import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
 import { canPerformModerationEnforcement } from '../shared/security';
 import { buildHopPicShareUrl } from '../shared/shareUrl';
@@ -85,7 +86,13 @@ export const LiveView: React.FC<LiveViewProps> = ({
     eligible: boolean;
     reason: string;
     notice?: string;
+    followersCount?: number;
+    requiredFollowers?: number;
+    uploadsCount?: number;
+    requiredUploads?: number;
   } | null>(null);
+  const [floatingHearts, setFloatingHearts] = useState<Array<{ id: number; left: number }>>([]);
+  const [purgingAll, setPurgingAll] = useState(false);
 
   const [mode, setMode] = useState<'discover' | 'broadcast' | 'watch'>('discover');
   const [activeStream, setActiveStream] = useState<LiveStreamRecord | null>(null);
@@ -162,9 +169,16 @@ export const LiveView: React.FC<LiveViewProps> = ({
     try {
       const [streamsRes, eligRes] = await Promise.all([
         apiRequest<{ streams: LiveStreamRecord[] }>('/api/live/streams'),
-        apiRequest<{ betaMode: boolean; eligible: boolean; reason: string; notice?: string }>(
-          '/api/live/eligibility',
-        ),
+        apiRequest<{
+          betaMode: boolean;
+          eligible: boolean;
+          reason: string;
+          notice?: string;
+          followersCount?: number;
+          requiredFollowers?: number;
+          uploadsCount?: number;
+          requiredUploads?: number;
+        }>('/api/live/eligibility'),
       ]);
       setStreams(Array.isArray(streamsRes.streams) ? streamsRes.streams : []);
       setEligibility(eligRes);
@@ -377,12 +391,12 @@ export const LiveView: React.FC<LiveViewProps> = ({
       if (!vid || vid.readyState < 2 || camOff) return;
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = 360;
-        canvas.height = 640;
+        canvas.width = 540;
+        canvas.height = 960;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
         ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-        const frameDataUrl = canvas.toDataURL('image/jpeg', 0.52);
+        const frameDataUrl = canvas.toDataURL('image/jpeg', 0.78);
         apiRequest(`/api/live/streams/${streamId}/signal`, {
           method: 'POST',
           body: JSON.stringify({ frameDataUrl }),
@@ -610,6 +624,12 @@ export const LiveView: React.FC<LiveViewProps> = ({
       onRequireAuth();
       return;
     }
+    const id = Date.now() + Math.random();
+    setFloatingHearts((prev) => [...prev.slice(-10), { id, left: 68 + Math.random() * 20 }]);
+    playLivePopSound();
+    window.setTimeout(() => {
+      setFloatingHearts((prev) => prev.filter((h) => h.id !== id));
+    }, 1500);
     try {
       const res = await apiRequest<{ likesCount: number }>(
         `/api/live/streams/${activeStream.id}/react`,
@@ -618,6 +638,18 @@ export const LiveView: React.FC<LiveViewProps> = ({
       setActiveStream((prev) => (prev ? { ...prev, likesCount: res.likesCount } : prev));
     } catch {
       // ignore
+    }
+  }
+
+  async function handlePurgeAllStreams() {
+    setPurgingAll(true);
+    try {
+      await apiRequest('/api/live/streams/purge-all', { method: 'DELETE' });
+      await refreshStreams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not clear streams.');
+    } finally {
+      setPurgingAll(false);
     }
   }
 
@@ -774,6 +806,19 @@ export const LiveView: React.FC<LiveViewProps> = ({
                     {activeStream.likesCount}
                   </span>
                 </div>
+              </div>
+
+              {/* Floating Heart Bursts */}
+              <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                {floatingHearts.map((h) => (
+                  <div
+                    key={h.id}
+                    className="hp-heart-float absolute bottom-20 text-rose-500 drop-shadow-[0_2px_8px_rgba(244,63,94,0.8)]"
+                    style={{ left: `${h.left}%` }}
+                  >
+                    <Heart className="h-7 w-7 fill-current" />
+                  </div>
+                ))}
               </div>
 
               {/* Bottom Controls Overlay */}
@@ -984,29 +1029,42 @@ export const LiveView: React.FC<LiveViewProps> = ({
       <div className="mb-6 rounded-2xl border border-[var(--hp-brand)]/40 bg-[var(--hp-brand-soft)] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[var(--hp-brand)]">
-              <Radio className="h-4 w-4" />
-              <span>HopPic LIVE · Private Testing / Limited Beta</span>
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-rose-400">
+              <Radio className="h-4 w-4 animate-pulse" />
+              <span>HopPic LIVE</span>
             </div>
             <h1 className="mt-1 text-xl font-bold text-[var(--hp-text)]">
               Live Streams &amp; Creator Broadcast Studio
             </h1>
             <p className="mt-1 max-w-2xl text-xs text-[var(--hp-muted)]">
               {eligibility?.notice ||
-                'HopPic LIVE is in private beta testing using direct peer-to-peer WebRTC & adaptive frame relay.'}
+                'HopPic LIVE uses crisp real-time WebRTC video. Ended streams and their chat are permanently deleted automatically.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setLoadingStreams(true);
-              void refreshStreams();
-            }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs font-semibold"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Refresh Live</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {currentUser && canPerformModerationEnforcement(currentUser.role) && streams.length > 0 && (
+              <button
+                type="button"
+                disabled={purgingAll}
+                onClick={() => void handlePurgeAllStreams()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 text-xs font-semibold text-rose-300 hover:bg-rose-500/25"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{purgingAll ? 'Clearing…' : 'Purge All Streams'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setLoadingStreams(true);
+                void refreshStreams();
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs font-semibold"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Refresh Live</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1020,7 +1078,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
         {/* Active Streams List */}
         <section className="space-y-4 lg:col-span-7">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold">Active Beta Livestreams</h2>
+            <h2 className="text-base font-semibold">Active Livestreams</h2>
             <span className="font-mono-nums text-xs text-[var(--hp-muted)]">
               {streams.length} live now
             </span>
@@ -1038,7 +1096,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 No Creators Live Right Now
               </div>
               <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                Approved creators &amp; invited beta testers can start a live broadcast on the right.
+                Creators with 100+ followers or 5+ uploads can start a live broadcast on the right.
               </p>
             </div>
           ) : (
@@ -1062,7 +1120,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                     )}
                     <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
                       <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                        LIVE Beta
+                        LIVE
                       </span>
                       <span className="rounded bg-black/70 px-2 py-0.5 font-mono-nums text-[10px] text-white">
                         {stream.viewerCount} watching
@@ -1107,11 +1165,11 @@ export const LiveView: React.FC<LiveViewProps> = ({
 
         {/* Go LIVE Setup Card */}
         <section className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-5">
-          <h2 className="text-base font-semibold text-[var(--hp-text)]">Go LIVE Studio (Beta)</h2>
+          <h2 className="text-base font-semibold text-[var(--hp-text)]">Go LIVE Studio</h2>
           {!currentUser ? (
             <div className="mt-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-5 text-center">
               <p className="text-xs text-[var(--hp-muted)]">
-                Sign in with an approved creator or beta-invited account to broadcast live.
+                Sign in to go live. Broadcasting requires 100 followers or 5 uploaded videos.
               </p>
               <button
                 type="button"
@@ -1122,12 +1180,46 @@ export const LiveView: React.FC<LiveViewProps> = ({
               </button>
             </div>
           ) : eligibility && !eligibility.eligible ? (
-            <div className="mt-4 rounded-xl border border-[var(--hp-warn-border)] bg-[var(--hp-warn-bg)] p-4 text-xs text-[var(--hp-warn-text)]">
-              <div className="flex items-start gap-2">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="mt-4 space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 text-xs">
+              <div className="flex items-start gap-2 text-[var(--hp-text)]">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                 <div>
-                  <div className="font-semibold">Limited Beta Access</div>
-                  <p className="mt-1">{eligibility.reason}</p>
+                  <div className="font-bold">Go-LIVE Requirements</div>
+                  <p className="mt-1 text-[var(--hp-muted)]">{eligibility.reason}</p>
+                </div>
+              </div>
+              <div className="space-y-2.5 pt-1">
+                <div>
+                  <div className="mb-1 flex justify-between text-[11px] font-semibold">
+                    <span className="text-[var(--hp-muted)]">Followers</span>
+                    <span className="text-[var(--hp-text)]">
+                      {eligibility.followersCount ?? 0} / {eligibility.requiredFollowers ?? 100}
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-[var(--hp-surface)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--hp-accent)] transition-all"
+                      style={{
+                        width: `${Math.min(100, ((eligibility.followersCount ?? 0) / (eligibility.requiredFollowers ?? 100)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 flex justify-between text-[11px] font-semibold">
+                    <span className="text-[var(--hp-muted)]">OR Uploaded Videos</span>
+                    <span className="text-[var(--hp-text)]">
+                      {eligibility.uploadsCount ?? 0} / {eligibility.requiredUploads ?? 5}
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-[var(--hp-surface)]">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-all"
+                      style={{
+                        width: `${Math.min(100, ((eligibility.uploadsCount ?? 0) / (eligibility.requiredUploads ?? 5)) * 100)}%`,
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1282,7 +1374,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
               >
                 <Radio className="h-4 w-4" />
-                <span>{startingLive ? 'Starting LIVE...' : 'Start HopPic LIVE (Beta)'}</span>
+                <span>{startingLive ? 'Starting LIVE...' : 'Go LIVE Now'}</span>
               </button>
             </form>
           )}

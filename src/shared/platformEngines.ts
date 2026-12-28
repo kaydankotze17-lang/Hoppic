@@ -31,9 +31,9 @@ import type {
   VideoStorageClass,
 } from './types';
 
-export const POLICY_LAST_UPDATED = '2026-12-19';
-export const CURRENT_POLICY_VERSION = '2026.12.19';
-export const CURRENT_PLATFORM_UPDATE_VERSION = '2026.12.19-1';
+export const POLICY_LAST_UPDATED = '2026-12-28';
+export const CURRENT_POLICY_VERSION = '2026.12.28';
+export const CURRENT_PLATFORM_UPDATE_VERSION = '2026.12.28-1';
 
 export interface PolicyDocumentSection {
   heading: string;
@@ -410,6 +410,128 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
     ],
   },
   {
+    id: 'billing',
+    title: 'Billing, PayPal & Refunds',
+    subtitle: 'Transparent rules covering PayPal checkouts, HopPic Plus subscriptions, Promote campaigns, receipts, and dispute handling.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Supported Payment Rails & Checkout Security',
+        summary: 'All real-money purchases are processed through verified payment partners.',
+        points: [
+          'HopPic never stores raw credit card numbers, CVVs, or bank account credentials on our servers.',
+          'PayPal transactions verify order capture status server-side before unlocking storage upgrades, HopPic Plus perks, or Promote campaigns.',
+          'Every completed payment generates a permanent digital receipt with timestamp, transaction ID, and itemized breakdown.',
+        ],
+      },
+      {
+        heading: '2. Refunds, Cancellations & Chargebacks',
+        summary: 'Clear refund expectations for digital goods and subscriptions.',
+        points: [
+          'Subscriptions may be cancelled anytime prior to renewal to prevent future charges.',
+          'If a technical delivery issue prevents an item or storage upgrade from activating, contact Support within 14 days for a full resolution or refund.',
+          'Fraudulent chargebacks or abusive dispute filings may result in temporary account restrictions pending review.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'virtual_currency',
+    title: 'HopCoins & Virtual Items',
+    subtitle: 'Terms governing HopCoins earned by watching or inviting friends, HopStore cosmetics, and Server Hype promo codes.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Virtual Economy Rules',
+        summary: 'HopCoins and cosmetics are in-app digital items with no real-world cash value.',
+        points: [
+          'HopCoins can be earned legitimately by watching unique videos (100 videos = 700 HC), completing Daily Quests, and inviting friends via your referral link.',
+          'HopCoins, HopStore frames, banners, effects, titles, flairs, and Hype codes cannot be exchanged for real currency, sold off-platform, or laundered via alt accounts.',
+          'Founder administrative item grants or revocations may be used strictly for testing, community rewards, or reversing accidental grants.',
+        ],
+      },
+      {
+        heading: '2. Server Hype Codes',
+        summary: 'Single-use prestige codes supporting community growth.',
+        points: [
+          'Each Hype promo code can be redeemed exactly once on any eligible community server.',
+          'Redeemed Hype points permanently unlock higher server perks (upload caps, bot slots, vanity invite codes, giveaways, and discovery priority) subject to Community Guidelines compliance.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bot_api',
+    title: 'Bot & Developer API Terms',
+    subtitle: 'Security, rate-limit, and safety obligations for creators building custom HopPic Community Bots.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. API Tokens & Sandboxed Execution',
+        summary: 'Keep bot tokens private and respect user safety at all times.',
+        points: [
+          'Bot tokens (hpb_*) grant scoped access exclusively to the community server where the bot is installed.',
+          'Never post bot tokens in public chats, Pulse posts, GitHub repositories, or screenshots; rotate immediately if exposed.',
+          'Custom bot commands execute inside a safe command-matcher sandbox and may never scrape private DMs, passwords, emails, or user IP addresses.',
+        ],
+      },
+      {
+        heading: '2. Prohibited Bot Behaviors',
+        summary: 'Zero tolerance for spam, harassment, or self-botting.',
+        points: [
+          'Bots may not mass-DM users, automate unsolicited mentions, impersonate HopPic staff, or bypass slowmode/rate limits.',
+          'Abusive bots or developer accounts may have API access revoked immediately.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'live_safety',
+    title: 'LIVE Streaming Policy',
+    subtitle: 'Eligibility requirements, broadcast standards, real-time moderation, and permanent deletion rules for HopPic LIVE.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Eligibility & Go-LIVE Requirements',
+        summary: 'Preventing accidental, low-quality, or unsafe broadcasts.',
+        points: [
+          'To go LIVE, creators must meet community trust milestones (100+ followers, 5+ published videos, or approved creator/staff status) and maintain a clean account standing.',
+          'When a broadcaster ends a LIVE stream, the stream and its ephemeral room session are permanently deleted from HopPic until they start a new broadcast.',
+        ],
+      },
+      {
+        heading: '2. Broadcast Safety & Tools',
+        summary: 'Keeping real-time video spaces safe for every viewer.',
+        points: [
+          'Broadcasters are responsible for keeping their feed free of dangerous activities, nudity, hate speech, self-harm encouragement, or private personal data.',
+          'Live chat moderators and broadcasters can delete messages, ban disruptive viewers, or end a broadcast immediately.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'giveaways',
+    title: 'Giveaways & Contests',
+    subtitle: 'Fairness, transparency, and eligibility rules for community-hosted giveaways on HopPic.',
+    lastUpdated: POLICY_LAST_UPDATED,
+    version: CURRENT_POLICY_VERSION,
+    sections: [
+      {
+        heading: '1. Hosting Legitimate Giveaways',
+        summary: 'Every giveaway must accurately describe its prize, deadline, and winner selection.',
+        points: [
+          'Server owners and authorized admins may host giveaways inside their communities using HopPic’s built-in random draw system.',
+          'Fake giveaways, bait-and-switch prizes, or demanding passwords/off-platform payments to enter are strictly prohibited and result in server enforcement.',
+          'All entrants must hold an active HopPic account in good standing; automated alt-account entry stuffing is voided automatically.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'changelog',
     title: 'Policy & Platform Changelog',
     subtitle: 'Chronological record of major HopPic feature launches, legal expansions, and rule revisions.',
@@ -449,8 +571,25 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
 
 export const DEFAULT_PLATFORM_UPDATES: PlatformUpdateAnnouncement[] = [
   {
-    id: 'upd_2026_12_19_security_sapphire',
+    id: 'upd_2026_12_28_pulse_live_communities',
     version: CURRENT_PLATFORM_UPDATE_VERSION,
+    title: 'Pulse Microblog, TikTok-Style LIVE, Dedicated Communities, Bot API & Support AI',
+    summary:
+      'Huge platform upgrade: HopPic now includes Pulse (fast text + media posts), redesigned vertical LIVE streams with auto-cleanup, dedicated Communities with owner transfer, Bot API & Giveaways, Studio Mic Enhancer, full-screen Search & Legal pages, and built-in Support AI.',
+    category: 'feature',
+    highlights: [
+      'Just shipped: Pulse feed, full-screen Search & Legal portal (15 documents), unread notification badges, Discord-style Profile Themes, Invite-a-Friend HopCoin quests, animated PayPal checkout receipts, and multi-OS GitHub Release builds.',
+      'Dedicated Communities: separated from Friends with server owner controls, Ownership Transfer, custom Bots & runnable commands, Giveaways, Server Perks, and Studio Voice mic enhancement.',
+      'Coming next: Live co-hosting with multi-guest split view, scheduled Pulse threads, custom server emoji packs, and automatic APK release publishing right inside Staff Dashboard.',
+    ],
+    policyChanged: true,
+    affectedDocIds: ['billing', 'virtual_currency', 'bot_api', 'live_safety', 'giveaways', 'changelog'],
+    publishedAt: '2026-12-28T00:00:00.000Z',
+    publishedByUsername: 'hoppic_staff',
+  },
+  {
+    id: 'upd_2026_12_19_security_sapphire',
+    version: '2026.12.19-1',
     title: 'Security & Trust Center, Sapphire Communities, Real Calling & Updated Policies',
     summary:
       'We expanded our Security & Trust Center, published our Acceptable Use & Anti-Abuse Policy, added real 1:1 & group voice calls, rebalanced HopStore prices with Discord-style animated avatar decor, and added Google Search indexing tools.',

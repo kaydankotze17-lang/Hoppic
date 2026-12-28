@@ -35,6 +35,15 @@ body,
   background-image: var(--hp-custom-bg);
   color: var(--hp-text);
   font-family: var(--hp-font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+video {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  image-rendering: auto;
 }
 
 .hp-panel-surface,
@@ -402,16 +411,12 @@ body,
 }
 
 /* ============================================================================
- * LIVE TOASTS & WHILE YOU WERE AWAY RECAP ANIMATIONS
+ * REFINED SPRING POPUP, MODAL, SHEET & TOAST ANIMATIONS
  * ============================================================================ */
 @keyframes hp-toast-in {
   0% {
     opacity: 0;
-    transform: translate3d(32px, -12px, 0) scale(0.94);
-  }
-  70% {
-    opacity: 1;
-    transform: translate3d(-4px, 0, 0) scale(1.01);
+    transform: translate3d(24px, -8px, 0) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -419,27 +424,56 @@ body,
   }
 }
 
-@keyframes hp-recap-card {
+@keyframes hp-modal-in {
   0% {
     opacity: 0;
-    transform: translateY(28px) scale(0.92);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1.02);
+    transform: translate3d(0, 14px, 0) scale(0.97);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hp-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hp-heart-float {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.7);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(var(--heart-x, 12px), -90px, 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--heart-x2, -10px), -230px, 0) scale(0.85);
   }
 }
 
 .hp-toast-in {
-  animation: hp-toast-in 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.08) both;
+  animation: hp-toast-in 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.hp-recap-card {
-  animation: hp-recap-card 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+.hp-recap-card,
+.hp-modal-in {
+  animation: hp-modal-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hp-backdrop-in {
+  animation: hp-backdrop-in 0.22s ease-out both;
+}
+
+.hp-heart-float {
+  animation: hp-heart-float 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media print {

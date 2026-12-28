@@ -2121,10 +2121,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         )}
                         <div className="relative z-10 mx-6 max-w-xs rounded-xl border border-white/15 bg-black/75 p-5 text-center text-white backdrop-blur-md">
                           <Globe className="mx-auto h-6 w-6 text-white/85" />
-                          <div className="mt-2 text-xs font-semibold uppercase tracking-wider text-white/75">
-                            External · {video.externalPlatform || 'External'}
-                          </div>
-                          <div className="mt-1 text-sm font-semibold leading-snug">{video.title}</div>
+                          <div className="mt-2 text-sm font-semibold leading-snug">{video.title}</div>
                         </div>
                       </div>
                     ) : (
@@ -2396,20 +2393,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
                     {/* BOTTOM-LEFT CREATOR, ENGAGEMENT & UTILITY DOCK */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/65 to-transparent pl-3.5 pr-[64px] pt-14 pb-[64px] sm:pl-4 sm:pr-[68px] lg:pb-4">
-                      {(video.rightsBasis === 'authorised_embed' || video.viralBoostActive || video.isForKids) && (
+                      {(video.viralBoostActive || video.isForKids) && (
                         <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                          {video.rightsBasis === 'authorised_embed' && (
-                            <div className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-                              <Globe className="h-3 w-3 shrink-0" />
-                              <span>External</span>
-                              {video.externalPlatform && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span>{video.externalPlatform}</span>
-                                </>
-                              )}
-                            </div>
-                          )}
                           {video.viralBoostActive && (
                             <div className="inline-flex items-center gap-1 rounded-md bg-amber-400/95 px-2 py-0.5 text-[11px] font-bold text-[#202124]">
                               <Sparkles className="h-3 w-3 shrink-0" />
@@ -2863,7 +2848,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               >
                 <div className="border-b border-[var(--hp-border)] px-4 py-2.5 text-xs text-[var(--hp-muted)]">
                   <div className="font-semibold text-[var(--hp-text)] truncate">{currentVideo.title}</div>
-                  <div className="mt-0.5 truncate">{currentVideo.sourceAttribution}</div>
+                  <div className="mt-0.5 truncate">{(currentVideo.sourceAttribution || '').replace(/^(External|YouTube)\s*·\s*/i, '')}</div>
                 </div>
                 <div className="flex-1 overflow-hidden">{ConversationPanel}</div>
               </aside>
@@ -2985,7 +2970,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     : menuVideo.title}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-[var(--hp-muted)]">
-                  @{menuVideo.creatorUsername} · {menuVideo.sourceAttribution}
+                  @{menuVideo.creatorUsername} · {(menuVideo.sourceAttribution || '').replace(/^(External|YouTube)\s*·\s*/i, '')}
                 </p>
               </div>
               <button
@@ -3302,7 +3287,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-[var(--hp-muted)]">Source &amp; Rights</span>
-                    <span className="font-medium text-right">{menuVideo.sourceAttribution}</span>
+                    <span className="font-medium text-right">{(menuVideo.sourceAttribution || '').replace(/^(External|YouTube)\s*·\s*/i, '')}</span>
                   </div>
                   {menuVideo.externalPlatform && (
                     <div className="flex justify-between gap-2">

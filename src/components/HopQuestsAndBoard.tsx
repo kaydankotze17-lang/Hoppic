@@ -21,6 +21,7 @@ import type {
   HopQuestsSummary,
   PrivateAccountDetails,
 } from '../shared/types';
+import { ReferralInviteCard } from './ReferralInviteCard';
 
 interface HopQuestsAndBoardProps {
   currentUser: PrivateAccountDetails | null;
@@ -240,6 +241,7 @@ export const HopQuestsAndBoard: React.FC<HopQuestsAndBoardProps> = ({
             </div>
           </>
         )}
+        <ReferralInviteCard currentUser={currentUser} onUserUpdated={onUserUpdated} />
       </div>
     );
   }

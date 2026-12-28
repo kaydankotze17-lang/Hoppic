@@ -75,6 +75,8 @@ import { ImageCropModal } from './ImageCropModal';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
 import { ModerationHqView } from './ModerationHqView';
+import { ReferralInviteCard } from './ReferralInviteCard';
+import { SupportAiPanel } from './SupportAiPanel';
 
 export type SettingsCategoryId =
   | 'profile'
@@ -85,6 +87,7 @@ export type SettingsCategoryId =
   | 'activity'
   | 'staff'
   | 'teams'
+  | 'support-ai'
   | 'account';
 
 interface SettingsViewProps {
@@ -141,7 +144,8 @@ const SETTINGS_GROUPS: Array<{
       { id: 'activity', label: 'Analytics & Activity Log', description: 'Views, likes & account history', icon: BarChart3 },
       { id: 'staff', label: 'Staff Dashboard', description: 'Moderation HQ, training, handbook & team ops', icon: Shield },
       { id: 'teams', label: 'Staff Applications & Teams', description: 'Apply for roles & track team apps', icon: Users },
-      { id: 'account', label: 'Help, Legal & Sign Out', description: 'Safety centre, policies & devices', icon: Sparkles },
+      { id: 'support-ai', label: 'Support AI', description: 'Instant answers for features, coins & safety', icon: Sparkles },
+      { id: 'account', label: 'Help, Legal & Sign Out', description: 'Invite friends, safety centre & policies', icon: HelpCircle },
     ],
   },
 ];
@@ -1156,6 +1160,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
 
+              <div className="space-y-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                <div>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-[var(--hp-text)]">
+                    Discord-Style Profile Theme
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                    Pick a custom primary and accent gradient displayed on your profile banner.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs">
+                    <span className="font-semibold">Primary Color</span>
+                    <input
+                      type="color"
+                      value={currentUser.profileThemePrimary || '#0d223e'}
+                      onChange={async (e) => {
+                        try {
+                          const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+                            method: 'PATCH',
+                            body: JSON.stringify({ profileThemePrimary: e.target.value }),
+                          });
+                          onUserUpdated(res.user);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="h-8 w-12 cursor-pointer rounded border border-white/15 bg-transparent"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 text-xs">
+                    <span className="font-semibold">Accent Color</span>
+                    <input
+                      type="color"
+                      value={currentUser.profileThemeAccent || '#1677ff'}
+                      onChange={async (e) => {
+                        try {
+                          const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
+                            method: 'PATCH',
+                            body: JSON.stringify({ profileThemeAccent: e.target.value }),
+                          });
+                          onUserUpdated(res.user);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="h-8 w-12 cursor-pointer rounded border border-white/15 bg-transparent"
+                    />
+                  </label>
+                </div>
+                <div
+                  className="h-10 w-full rounded-xl border border-white/15"
+                  style={{
+                    background: `linear-gradient(135deg, ${currentUser.profileThemePrimary || '#0d223e'}, ${currentUser.profileThemeAccent || '#1677ff'})`,
+                  }}
+                />
+              </div>
+
               <div className="flex flex-wrap gap-2.5">
                 <button
                   type="submit"
@@ -1788,9 +1849,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
+          {/* SUPPORT AI */}
+          {category === 'support-ai' && <SupportAiPanel />}
+
           {/* 7. ACCOUNT & PLATFORM LINKS */}
           {category === 'account' && (
             <div className="space-y-4">
+              <ReferralInviteCard currentUser={currentUser} onUserUpdated={onUserUpdated} />
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {[
                   { label: 'Account Standing', icon: Activity, action: onOpenAccountStanding },

@@ -2687,6 +2687,37 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
             {/* SECTION 11: SETTINGS (Search Safety, Regional Compliance, Shield & Backup) */}
             {section === 'settings' && (
               <div className="space-y-5">
+                <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[var(--hp-text)]">
+                        App Releases &amp; LIVE Stream Maintenance
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                        Pushing to <code className="font-mono">main</code> on GitHub automatically builds &amp; publishes Android APK, iOS IPA, Windows, macOS &amp; Linux installers to GitHub Releases. Download the APK there to upload or link it here.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await apiRequest<{ purgedStreams: number; purgedComments: number }>(
+                            '/api/live/streams/purge-all',
+                            { method: 'DELETE' },
+                          );
+                          setActionMsg(
+                            `Purged ${res.purgedStreams} live streams and ${res.purgedComments} live comments.`,
+                          );
+                        } catch {
+                          setActionMsg('Could not purge live streams.');
+                        }
+                      }}
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+                    >
+                      Purge All Old LIVE Streams
+                    </button>
+                  </div>
+                </div>
                 {data.searchSafety && (
                   <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

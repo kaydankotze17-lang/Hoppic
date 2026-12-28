@@ -24,6 +24,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { playPurchaseSound } from '../lib/soundFx';
 import {
   COINS_PER_WATCH_REWARD,
   formatHopCoins,
@@ -41,6 +42,7 @@ import {
 } from '../shared/storeCatalog';
 import type { PrivateAccountDetails } from '../shared/types';
 import { AvatarDecorSvg, AvatarWithDecor } from './AvatarWithDecor';
+import { PayPalCheckoutModal } from './PayPalCheckoutModal';
 
 interface HopStoreViewProps {
   currentUser: PrivateAccountDetails | null;
@@ -159,6 +161,8 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
     }
   }, [tab, currentUser?.id, loadHypeCodes]);
 
+  const [pendingPayPalTier, setPendingPayPalTier] = useState<HypeCodeTier | null>(null);
+
   async function handleBuyHypeCode(tier: HypeCodeTier) {
     if (!currentUser) {
       onRequireAuth();
@@ -191,6 +195,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
         void loadHypeCodes();
       }
       setNotice(`Purchased Hype Code ${res.code} (+${formatHopCoins(tier.hypeAmount)} Hype)!`);
+      playPurchaseSound();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to purchase Hype Code.');
     } finally {
@@ -256,6 +261,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
       });
       onUserUpdated(res.user);
       setNotice(`Purchased "${item.name}"!`);
+      playPurchaseSound();
       await loadCatalog();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Purchase failed.');
@@ -312,21 +318,26 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
     itemId?: string;
     grantCategory?: StoreCategory;
     grantAll?: boolean;
+    revokeAll?: boolean;
   }) {
     setGrantBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await apiRequest<{ user: PrivateAccountDetails; unlockedCount: number; totalOwned: number }>(
-        '/api/store/grant-item',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        },
-      );
+      const res = await apiRequest<{
+        user: PrivateAccountDetails;
+        unlockedCount: number;
+        revokedCount?: number;
+        totalOwned: number;
+      }>('/api/store/grant-item', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
       onUserUpdated(res.user);
       setNotice(
-        payload.grantAll
+        payload.revokeAll
+          ? `Revoked ${formatHopCoins(res.revokedCount || 0)} store items and cleared equipped cosmetics.`
+          : payload.grantAll
           ? `Unlocked all ${formatHopCoins(res.totalOwned)} store items!`
           : `Unlocked +${res.unlockedCount} item(s). Total owned: ${formatHopCoins(res.totalOwned)}.`,
       );
@@ -457,15 +468,25 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                 Grant
               </button>
             </div>
-            <button
-              type="button"
-              disabled={grantBusy}
-              onClick={() => void handleFounderGrantItem({ grantAll: true })}
-              className="ml-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-rose-400 px-3.5 text-xs font-bold text-[#071426] hover:opacity-95 disabled:opacity-60"
-            >
-              <Gift className="h-3.5 w-3.5" />
-              <span>Unlock All {formatHopCoins(data?.catalogSize || 1020)} Items</span>
-            </button>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={grantBusy}
+                onClick={() => void handleFounderGrantItem({ grantAll: true })}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-rose-400 px-3.5 text-xs font-bold text-[#071426] hover:opacity-95 disabled:opacity-60"
+              >
+                <Gift className="h-3.5 w-3.5" />
+                <span>Unlock All {formatHopCoins(data?.catalogSize || 1020)} Items</span>
+              </button>
+              <button
+                type="button"
+                disabled={grantBusy}
+                onClick={() => void handleFounderGrantItem({ revokeAll: true })}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/20 px-3 text-xs font-bold text-rose-100 hover:bg-rose-500/30 disabled:opacity-60"
+              >
+                <span>Undo Give All</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -682,7 +703,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                         <button
                           type="button"
                           disabled={buyingTierId === tier.id}
-                          onClick={() => void handleBuyHypeCode(tier)}
+                          onClick={() => setPendingPayPalTier(tier)}
                           className={`mt-4 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
                             affordable
                               ? 'bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#071426] hover:opacity-95'
@@ -1071,6 +1092,22 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
           )}
         </section>
       </div>
+      <PayPalCheckoutModal
+        open={Boolean(pendingPayPalTier)}
+        itemName={pendingPayPalTier ? `${pendingPayPalTier.name} Hype Code` : ''}
+        amountLabel={pendingPayPalTier ? `${formatHopCoins(pendingPayPalTier.priceCoins)} HC` : ''}
+        subtitle={
+          pendingPayPalTier
+            ? `Unlocks +${formatHopCoins(pendingPayPalTier.hypeAmount)} Server Hype boost`
+            : undefined
+        }
+        onConfirmComplete={async () => {
+          if (pendingPayPalTier) {
+            await handleBuyHypeCode(pendingPayPalTier);
+          }
+        }}
+        onClose={() => setPendingPayPalTier(null)}
+      />
     </div>
   );
 };

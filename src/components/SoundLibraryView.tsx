@@ -267,7 +267,7 @@ export const SoundLibraryView: React.FC<SoundLibraryViewProps> = ({
                     )}
                     {v.rightsBasis === 'authorised_embed' && (
                       <span className="absolute top-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                        External{v.externalPlatform ? ` · ${v.externalPlatform}` : ''}
+                        {v.externalPlatform || 'HopPic'}
                       </span>
                     )}
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-2.5">

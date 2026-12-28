@@ -112,6 +112,8 @@ import type {
   BadgeCategory,
   CleanupJobRecord,
   CollaborationInviteRecord,
+  CommunityBotRecord,
+  CommunityGiveawayRecord,
   ContentReactionType,
   CreatorAnalyticsSummary,
   CreatorKudosType,
@@ -144,6 +146,8 @@ import type {
   PromotionCampaignRecord,
   PromotionStatus,
   PromotionTransactionRecord,
+  PulsePostRecord,
+  PulseReplyRecord,
   ReactionTargetType,
   RegionCorrectionReport,
   RegionFeatureKey,
@@ -2219,6 +2223,16 @@ register('PATCH', '/api/profile', async (ctx) => {
   }
   if (['small', 'default', 'large', 'xlarge'].includes(String(body['profileTextSize']))) {
     user.profileTextSize = body['profileTextSize'] as StoredUser['profileTextSize'];
+  }
+  if (body['profileThemePrimary'] === null || body['profileThemePrimary'] === '') {
+    user.profileThemePrimary = null;
+  } else if (typeof body['profileThemePrimary'] === 'string' && /^#[0-9a-fA-F]{6}$/.test(body['profileThemePrimary'].trim())) {
+    user.profileThemePrimary = body['profileThemePrimary'].trim().toLowerCase();
+  }
+  if (body['profileThemeAccent'] === null || body['profileThemeAccent'] === '') {
+    user.profileThemeAccent = null;
+  } else if (typeof body['profileThemeAccent'] === 'string' && /^#[0-9a-fA-F]{6}$/.test(body['profileThemeAccent'].trim())) {
+    user.profileThemeAccent = body['profileThemeAccent'].trim().toLowerCase();
   }
   if (typeof body['dataSaverMode'] === 'boolean') user.dataSaverMode = body['dataSaverMode'];
   if (typeof body['reducedMotion'] === 'boolean') user.reducedMotion = body['reducedMotion'];
@@ -8905,16 +8919,51 @@ register('GET', '/api/videos/limits', (ctx) => {
 // ============================================================================
 // HOPPIC LIVE (PRIVATE BETA)
 // ============================================================================
-function canUserGoLive(user: StoredUser): { eligible: boolean; reason: string } {
+const LIVE_REQUIRED_FOLLOWERS = 100;
+const LIVE_REQUIRED_UPLOADS = 5;
+
+function getLiveEligibilityInfo(db: StoredDatabase, user: StoredUser) {
+  const followersCount = db.follows.filter((f) => f.followingId === user.id).length;
+  const uploadsCount = db.videos.filter(
+    (v) => v.creatorId === user.id && v.rightsBasis !== 'authorised_embed' && v.availabilityStatus !== 'deleted',
+  ).length;
   if (user.accountState === 'suspended' || Boolean(user.deletionScheduledAt)) {
-    return { eligible: false, reason: 'Account status does not permit broadcasting.' };
+    return {
+      eligible: false,
+      reason: 'Your account status does not currently permit broadcasting.',
+      followersCount,
+      requiredFollowers: LIVE_REQUIRED_FOLLOWERS,
+      uploadsCount,
+      requiredUploads: LIVE_REQUIRED_UPLOADS,
+    };
   }
   if (user.creatorStatus === 'approved' || user.role !== 'standard') {
-    return { eligible: true, reason: 'Approved creator & beta staff access granted.' };
+    return {
+      eligible: true,
+      reason: 'Approved creator or staff access granted.',
+      followersCount,
+      requiredFollowers: LIVE_REQUIRED_FOLLOWERS,
+      uploadsCount,
+      requiredUploads: LIVE_REQUIRED_UPLOADS,
+    };
+  }
+  if (followersCount >= LIVE_REQUIRED_FOLLOWERS || uploadsCount >= LIVE_REQUIRED_UPLOADS) {
+    return {
+      eligible: true,
+      reason: 'You meet the HopPic LIVE creator requirements.',
+      followersCount,
+      requiredFollowers: LIVE_REQUIRED_FOLLOWERS,
+      uploadsCount,
+      requiredUploads: LIVE_REQUIRED_UPLOADS,
+    };
   }
   return {
     eligible: false,
-    reason: 'HopPic LIVE is currently in private beta for approved creators and platform staff.',
+    reason: `Reach ${LIVE_REQUIRED_FOLLOWERS} followers (${followersCount}/${LIVE_REQUIRED_FOLLOWERS}) or upload ${LIVE_REQUIRED_UPLOADS} videos (${uploadsCount}/${LIVE_REQUIRED_UPLOADS}) to unlock HopPic LIVE.`,
+    followersCount,
+    requiredFollowers: LIVE_REQUIRED_FOLLOWERS,
+    uploadsCount,
+    requiredUploads: LIVE_REQUIRED_UPLOADS,
   };
 }
 
@@ -8922,26 +8971,37 @@ register('GET', '/api/live/eligibility', (ctx) => {
   const user = ctx.currentUser;
   if (!user) {
     return jsonResponse({
-      betaMode: true,
+      betaMode: false,
       eligible: false,
-      reason: 'Sign in with an approved creator or beta account to go LIVE.',
-      notice: 'HopPic LIVE is in private beta testing using direct peer-to-peer WebRTC & adaptive frame relay.',
+      reason: `Sign in and reach ${LIVE_REQUIRED_FOLLOWERS} followers or upload ${LIVE_REQUIRED_UPLOADS} videos to go LIVE.`,
+      followersCount: 0,
+      requiredFollowers: LIVE_REQUIRED_FOLLOWERS,
+      uploadsCount: 0,
+      requiredUploads: LIVE_REQUIRED_UPLOADS,
+      notice: 'HopPic LIVE uses crisp real-time WebRTC video. Ended streams and their chat are permanently deleted automatically.',
     });
   }
-  const check = canUserGoLive(user);
+  const check = getLiveEligibilityInfo(ctx.db, user);
   return jsonResponse({
-    betaMode: true,
-    eligible: check.eligible,
-    reason: check.reason,
-    notice: 'HopPic LIVE is in private beta testing using direct peer-to-peer WebRTC & adaptive frame relay.',
+    betaMode: false,
+    ...check,
+    notice: 'HopPic LIVE uses crisp real-time WebRTC video. Ended streams and their chat are permanently deleted automatically.',
   });
 });
 
-register('GET', '/api/live/streams', (ctx) => {
+register('GET', '/api/live/streams', async (ctx) => {
   const db = ctx.db;
   const viewer = ctx.currentUser;
-  const live = (db.liveStreams || [])
-    .filter((s) => s.status === 'live')
+  // Auto-prune any ended streams & orphaned comments so stale streams never appear
+  const beforeLen = (db.liveStreams || []).length;
+  const activeOnly = (db.liveStreams || []).filter((s) => s.status === 'live');
+  if (activeOnly.length !== beforeLen) {
+    const activeIds = new Set(activeOnly.map((s) => s.id));
+    db.liveStreams = activeOnly;
+    db.liveComments = (db.liveComments || []).filter((c) => activeIds.has(c.streamId));
+    await ctx.adapter.saveDb(db);
+  }
+  const live = activeOnly
     .filter((s) => {
       if (viewer?.blockedUserIds.includes(s.hostUserId)) return false;
       if (s.visibility === 'public') return true;
@@ -8969,7 +9029,7 @@ register('POST', '/api/live/streams', async (ctx) => {
   if (err) return err;
   const db = ctx.db;
   const user = ctx.currentUser!;
-  const elig = canUserGoLive(user);
+  const elig = getLiveEligibilityInfo(db, user);
   if (!elig.eligible) return jsonResponse({ error: elig.reason }, 403);
 
   const body = await ctx.bodyJson();
@@ -8980,18 +9040,18 @@ register('POST', '/api/live/streams', async (ctx) => {
     : 'public';
   const allowComments = body['allowComments'] !== false;
   const thumbnailUrl = typeof body['thumbnailUrl'] === 'string' && body['thumbnailUrl'].startsWith('data:image/')
-    ? body['thumbnailUrl'].slice(0, 120_000)
+    ? body['thumbnailUrl'].slice(0, 240_000)
     : '';
   if (!title) return jsonResponse({ error: 'Stream title is required.' }, 400);
 
   if (!Array.isArray(db.liveStreams)) db.liveStreams = [];
-  for (const s of db.liveStreams) {
-    if (s.hostUserId === user.id && s.status === 'live') {
-      s.status = 'ended';
-      s.endedAt = new Date().toISOString();
-      clearLiveRoom(s.id);
-    }
-  }
+  // Permanently remove any prior stream by this host (and its chat)
+  const removedIds = new Set(
+    db.liveStreams.filter((s) => s.hostUserId === user.id || s.status !== 'live').map((s) => s.id),
+  );
+  for (const rid of removedIds) clearLiveRoom(rid);
+  db.liveStreams = db.liveStreams.filter((s) => !removedIds.has(s.id));
+  db.liveComments = (db.liveComments || []).filter((c) => !removedIds.has(c.streamId));
 
   const stream: LiveStreamRecord = {
     id: `live_${crypto.randomBytes(6).toString('hex')}`,
@@ -9195,11 +9255,39 @@ register('POST', '/api/live/streams/:id/end', async (ctx) => {
   if (stream.hostUserId !== user.id && !canTeamEnforceModeration(user.role, user.teams)) {
     return jsonResponse({ error: 'Forbidden.' }, 403);
   }
-  stream.status = 'ended';
-  stream.endedAt = new Date().toISOString();
-  clearLiveRoom(stream.id);
+  const removedId = stream.id;
+  clearLiveRoom(removedId);
+  // Permanently delete stream and all live chat comments once ended
+  ctx.db.liveStreams = (ctx.db.liveStreams || []).filter((s) => s.id !== removedId);
+  ctx.db.liveComments = (ctx.db.liveComments || []).filter((c) => c.streamId !== removedId);
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ stream });
+  return jsonResponse({ ok: true, deleted: true, streamId: removedId });
+});
+
+register('DELETE', '/api/live/streams/purge-all', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const founderEmail = getFounderConfiguredEmail(ctx.adapter.env);
+  if (!isFounderPrivilegeUser(user, founderEmail) && !canTeamEnforceModeration(user.role, user.teams)) {
+    return jsonResponse({ error: 'Only founders or moderators can purge all LIVE streams.' }, 403);
+  }
+  const purgedStreams = (ctx.db.liveStreams || []).length;
+  const purgedComments = (ctx.db.liveComments || []).length;
+  for (const s of ctx.db.liveStreams || []) clearLiveRoom(s.id);
+  ctx.db.liveStreams = [];
+  ctx.db.liveComments = [];
+  addAuditLog(
+    ctx.db,
+    user.id,
+    user.username,
+    'LIVE_STREAMS_PURGED',
+    'live',
+    'all',
+    `Permanently purged ${purgedStreams} live streams and ${purgedComments} live comments.`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, purgedStreams, purgedComments });
 });
 
 // ============================================================================
@@ -10763,11 +10851,30 @@ register('POST', '/api/store/grant-item', async (ctx) => {
   if (!Array.isArray(target.ownedStoreItemIds)) target.ownedStoreItemIds = [];
 
   const grantAll = body['grantAll'] === true;
+  const revokeAll = body['revokeAll'] === true;
   const grantCategory = body['grantCategory'] ? String(body['grantCategory']).trim() : '';
   const itemId = body['itemId'] ? String(body['itemId']).trim() : '';
 
   let unlockedCount = 0;
-  if (grantAll) {
+  let revokedCount = 0;
+  if (revokeAll) {
+    revokedCount = target.ownedStoreItemIds.length;
+    target.ownedStoreItemIds = [];
+    target.equippedAvatarDecorId = null;
+    target.equippedStoreBannerId = null;
+    target.equippedStoreEffectId = null;
+    target.equippedStoreTitleId = null;
+    target.equippedCommentFlairId = null;
+    addAuditLog(
+      ctx.db,
+      actor.id,
+      actor.username,
+      'FOUNDER_REVOKE_ALL_ITEMS',
+      'user',
+      target.id,
+      `Revoked all ${revokedCount} store items and cleared equipped cosmetics for @${target.username}.`,
+    );
+  } else if (grantAll) {
     const ownedSet = new Set(target.ownedStoreItemIds);
     for (const item of getAllStoreItems()) {
       if (!ownedSet.has(item.id)) {
@@ -10825,6 +10932,7 @@ register('POST', '/api/store/grant-item', async (ctx) => {
   return jsonResponse({
     ok: true,
     unlockedCount,
+    revokedCount,
     totalOwned: target.ownedStoreItemIds.length,
     user: toPrivateAccount(ctx.db, actor.id === target.id ? target : actor),
   });
@@ -11352,6 +11460,757 @@ register('POST', '/api/calls/end', async (ctx) => {
   }
   return jsonResponse({ ok: true });
 });
+
+// ============================================================================
+// UNREAD NOTIFICATION COUNT (NAV BADGE)
+// ============================================================================
+register('GET', '/api/notifications/unread-count', (ctx) => {
+  const user = ctx.currentUser;
+  if (!user) return jsonResponse({ unreadCount: 0, unreadActivities: 0, unreadMessages: 0 });
+  const unreadActivities = (ctx.db.activities || []).filter(
+    (a) => a.userId === user.id && !(a as { read?: boolean }).read,
+  ).length;
+  const unreadMessages = (ctx.db.threads || [])
+    .filter((t) => t.participantIds.includes(user.id))
+    .reduce((sum, t) => {
+      const cnt = (ctx.db.messages || []).filter(
+        (m) =>
+          m.threadId === t.id &&
+          m.senderId !== user.id &&
+          !(m.deletedForUserIds || []).includes(user.id) &&
+          !(m.readByUserIds || []).includes(user.id),
+      ).length;
+      return sum + cnt;
+    }, 0);
+  return jsonResponse({
+    unreadCount: unreadActivities + unreadMessages,
+    unreadActivities,
+    unreadMessages,
+  });
+});
+
+// ============================================================================
+// REFERRAL / INVITE-A-FRIEND HOPCOINS SYSTEM
+// ============================================================================
+function ensureUserReferralCode(db: StoredDatabase, user: StoredUser): string {
+  if (user.referralCode && /^HOP-[A-Z0-9]{6}$/.test(user.referralCode)) {
+    return user.referralCode;
+  }
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    let suffix = '';
+    const bytes = crypto.randomBytes(6);
+    for (let i = 0; i < 6; i += 1) {
+      suffix += alphabet[bytes[i] % alphabet.length];
+    }
+    const code = `HOP-${suffix}`;
+    if (!db.users.some((u) => u.referralCode === code)) {
+      user.referralCode = code;
+      return code;
+    }
+  }
+  user.referralCode = `HOP-${user.id.slice(-6).toUpperCase().replace(/[^A-Z0-9]/g, 'X')}`;
+  return user.referralCode;
+}
+
+register('GET', '/api/referrals/me', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const code = ensureUserReferralCode(ctx.db, user);
+  await ctx.adapter.saveDb(ctx.db);
+  const referralsCount = ctx.db.users.filter((u) => u.referredByUserId === user.id).length;
+  user.referralsCount = referralsCount;
+  const origin = resolveServerPublicAppUrl(ctx.requestOrigin, ctx.adapter.env, ctx.db.config.publicAppUrl);
+  return jsonResponse({
+    referralCode: code,
+    inviteUrl: `${origin}/?ref=${encodeURIComponent(code)}`,
+    referralsCount,
+    rewardPerInviteCoins: 1500,
+    friendBonusCoins: 500,
+    totalCoinsEarned: referralsCount * 1500,
+    alreadyRedeemed: Boolean(user.referredByUserId),
+  });
+});
+
+register('POST', '/api/referrals/redeem', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  if (user.referredByUserId) {
+    return jsonResponse({ error: 'You have already redeemed a friend invite code.' }, 400);
+  }
+  const body = await ctx.bodyJson();
+  const code = String(body['code'] || '').trim().toUpperCase();
+  if (!code) return jsonResponse({ error: 'Enter a valid invite code.' }, 400);
+  const inviter = ctx.db.users.find((u) => u.referralCode === code);
+  if (!inviter) return jsonResponse({ error: 'Invite code not found.' }, 404);
+  if (inviter.id === user.id) return jsonResponse({ error: 'You cannot redeem your own invite code.' }, 400);
+
+  user.referredByUserId = inviter.id;
+  user.hopCoins = Math.max(0, Math.floor(Number(user.hopCoins) || 0)) + 500;
+  inviter.hopCoins = Math.max(0, Math.floor(Number(inviter.hopCoins) || 0)) + 1500;
+  inviter.referralsCount = (inviter.referralsCount || 0) + 1;
+
+  pushActivityEntry(ctx.db, {
+    userId: inviter.id,
+    kind: 'challenge_reward',
+    title: `@${user.username} joined with your invite code!`,
+    detail: 'You earned +1,500 HopCoins.',
+    targetId: user.id,
+  });
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({
+    ok: true,
+    friendBonusCoins: 500,
+    inviterRewardCoins: 1500,
+    inviterUsername: inviter.username,
+    user: toPrivateAccount(ctx.db, user),
+  });
+});
+
+// ============================================================================
+// PULSE (TWITTER / X-STYLE MICROBLOG)
+// ============================================================================
+function extractPulseTags(text: string): string[] {
+  const matches = text.match(/#[a-zA-Z0-9_]{2,28}/g) || [];
+  return Array.from(new Set(matches.map((t) => t.slice(1).toLowerCase()))).slice(0, 6);
+}
+
+register('GET', '/api/pulse', (ctx) => {
+  const db = ctx.db;
+  const viewer = ctx.currentUser;
+  const tab = String(ctx.url.searchParams.get('tab') || 'for_you');
+  const tag = String(ctx.url.searchParams.get('tag') || '').trim().toLowerCase().replace(/^#/, '');
+  const q = String(ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+  if (!Array.isArray(db.pulsePosts)) db.pulsePosts = [];
+
+  const followingSet = viewer
+    ? new Set(db.follows.filter((f) => f.followerId === viewer.id).map((f) => f.followingId))
+    : new Set<string>();
+
+  let posts = db.pulsePosts.filter((p) => {
+    if (viewer?.blockedUserIds.includes(p.authorId)) return false;
+    if (tab === 'following') return viewer ? followingSet.has(p.authorId) || p.authorId === viewer.id : false;
+    if (tab === 'bookmarks') return viewer ? p.bookmarkUserIds.includes(viewer.id) : false;
+    return true;
+  });
+  if (tag) posts = posts.filter((p) => p.hashtags.includes(tag));
+  if (q) {
+    posts = posts.filter(
+      (p) =>
+        p.body.toLowerCase().includes(q) ||
+        p.authorUsername.toLowerCase().includes(q) ||
+        p.authorDisplayName.toLowerCase().includes(q) ||
+        p.hashtags.some((t) => t.includes(q)),
+    );
+  }
+  if (tab === 'trending') {
+    posts = [...posts].sort(
+      (a, b) =>
+        b.likeUserIds.length * 2 + b.repostUserIds.length * 3 + b.replies.length -
+        (a.likeUserIds.length * 2 + a.repostUserIds.length * 3 + a.replies.length),
+    );
+  } else {
+    posts = [...posts].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  const tagCounts = new Map<string, number>();
+  for (const p of db.pulsePosts) {
+    for (const t of p.hashtags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+  }
+  const trendingTags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([t, count]) => ({ tag: t, count }));
+
+  const enriched = posts.slice(0, 80).map((p) => {
+    const author = db.users.find((u) => u.id === p.authorId);
+    return {
+      ...p,
+      authorUsername: author?.username || p.authorUsername,
+      authorDisplayName: author?.displayName || p.authorDisplayName,
+      authorAvatarUrl: author ? author.avatarUrl || '' : p.authorAvatarUrl,
+      authorDecorId: author?.equippedAvatarDecorId ?? p.authorDecorId ?? null,
+      authorRole: author?.role ?? p.authorRole ?? 'standard',
+    };
+  });
+
+  return jsonResponse({ posts: enriched, trendingTags });
+});
+
+register('POST', '/api/pulse', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  if (!checkRateLimit(`pulse:${user.id}`, 20, 60_000)) {
+    return jsonResponse({ error: 'Posting too fast. Please wait a moment.' }, 429);
+  }
+  const body = await ctx.bodyJson();
+  const text = String(body['body'] || '').trim().slice(0, 280);
+  const rawMedia = typeof body['mediaUrl'] === 'string' ? body['mediaUrl'].trim() : '';
+  const mediaUrl =
+    rawMedia && (rawMedia.startsWith('https://') || rawMedia.startsWith('http://') || rawMedia.startsWith('data:image/'))
+      ? rawMedia.slice(0, 350_000)
+      : null;
+  if (!text && !mediaUrl) return jsonResponse({ error: 'Write something or attach an image/GIF.' }, 400);
+
+  if (!Array.isArray(ctx.db.pulsePosts)) ctx.db.pulsePosts = [];
+  const post: PulsePostRecord = {
+    id: `pulse_${crypto.randomBytes(6).toString('hex')}`,
+    authorId: user.id,
+    authorUsername: user.username,
+    authorDisplayName: user.displayName,
+    authorAvatarUrl: user.avatarUrl || '',
+    authorDecorId: user.equippedAvatarDecorId ?? null,
+    authorRole: user.role,
+    body: text,
+    mediaUrl,
+    hashtags: extractPulseTags(text),
+    likeUserIds: [],
+    repostUserIds: [],
+    bookmarkUserIds: [],
+    replies: [],
+    createdAt: new Date().toISOString(),
+  };
+  ctx.db.pulsePosts.unshift(post);
+  if (ctx.db.pulsePosts.length > 500) ctx.db.pulsePosts = ctx.db.pulsePosts.slice(0, 500);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ post }, 201);
+});
+
+register('POST', '/api/pulse/:id/like', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const post = (ctx.db.pulsePosts || []).find((p) => p.id === ctx.params.id);
+  if (!post) return jsonResponse({ error: 'Pulse post not found.' }, 404);
+  const idx = post.likeUserIds.indexOf(user.id);
+  if (idx >= 0) post.likeUserIds.splice(idx, 1);
+  else post.likeUserIds.push(user.id);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ post });
+});
+
+register('POST', '/api/pulse/:id/repost', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const post = (ctx.db.pulsePosts || []).find((p) => p.id === ctx.params.id);
+  if (!post) return jsonResponse({ error: 'Pulse post not found.' }, 404);
+  const idx = post.repostUserIds.indexOf(user.id);
+  if (idx >= 0) post.repostUserIds.splice(idx, 1);
+  else post.repostUserIds.push(user.id);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ post });
+});
+
+register('POST', '/api/pulse/:id/bookmark', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const post = (ctx.db.pulsePosts || []).find((p) => p.id === ctx.params.id);
+  if (!post) return jsonResponse({ error: 'Pulse post not found.' }, 404);
+  const idx = post.bookmarkUserIds.indexOf(user.id);
+  if (idx >= 0) post.bookmarkUserIds.splice(idx, 1);
+  else post.bookmarkUserIds.push(user.id);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ post });
+});
+
+register('POST', '/api/pulse/:id/reply', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const post = (ctx.db.pulsePosts || []).find((p) => p.id === ctx.params.id);
+  if (!post) return jsonResponse({ error: 'Pulse post not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const text = String(body['body'] || '').trim().slice(0, 280);
+  if (!text) return jsonResponse({ error: 'Reply cannot be empty.' }, 400);
+  const reply: PulseReplyRecord = {
+    id: `pr_${crypto.randomBytes(5).toString('hex')}`,
+    postId: post.id,
+    authorId: user.id,
+    authorUsername: user.username,
+    authorDisplayName: user.displayName,
+    authorAvatarUrl: user.avatarUrl || '',
+    body: text,
+    createdAt: new Date().toISOString(),
+  };
+  post.replies.push(reply);
+  if (post.authorId !== user.id) {
+    pushActivityEntry(ctx.db, {
+      userId: post.authorId,
+      kind: 'comment',
+      title: `@${user.username} replied to your Pulse`,
+      detail: text.slice(0, 90),
+      targetId: post.id,
+    });
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ post, reply }, 201);
+});
+
+register('DELETE', '/api/pulse/:id', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const user = ctx.currentUser!;
+  const idx = (ctx.db.pulsePosts || []).findIndex((p) => p.id === ctx.params.id);
+  if (idx < 0) return jsonResponse({ error: 'Pulse post not found.' }, 404);
+  const post = ctx.db.pulsePosts![idx];
+  if (post.authorId !== user.id && !canTeamEnforceModeration(user.role, user.teams)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  ctx.db.pulsePosts!.splice(idx, 1);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true });
+});
+
+// ============================================================================
+// COMMUNITY SERVER OWNER CONTROLS, TRANSFER, BOTS & GIVEAWAYS
+// ============================================================================
+register('PATCH', '/api/groups/:id/settings', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin'].includes(mem.role)) {
+    return jsonResponse({ error: 'Only server Owners or Admins can edit settings.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  if (typeof body['name'] === 'string' && body['name'].trim().length >= 2) {
+    group.name = body['name'].trim().slice(0, 60);
+  }
+  if (typeof body['description'] === 'string') {
+    group.description = body['description'].trim().slice(0, 280);
+  }
+  if (typeof body['welcomeMessage'] === 'string') {
+    group.welcomeMessage = body['welcomeMessage'].trim().slice(0, 240);
+  }
+  if (Array.isArray(body['rules'])) {
+    group.rules = body['rules']
+      .map((r) => String(r || '').trim().slice(0, 200))
+      .filter(Boolean)
+      .slice(0, 12);
+  } else if (typeof body['rules'] === 'string') {
+    group.rules = body['rules']
+      .split(/\r?\n/)
+      .map((r) => r.trim().slice(0, 200))
+      .filter(Boolean)
+      .slice(0, 12);
+  }
+  if (typeof body['vanityCode'] === 'string') {
+    group.vanityCode = body['vanityCode']
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '')
+      .slice(0, 24) || null;
+  }
+  if (typeof body['slowmodeSeconds'] === 'number' && Number.isFinite(body['slowmodeSeconds'])) {
+    group.slowmodeSeconds = Math.max(0, Math.min(3600, Math.floor(body['slowmodeSeconds'])));
+  }
+  if (['none', 'low', 'medium', 'high'].includes(String(body['verificationLevel']))) {
+    group.verificationLevel = body['verificationLevel'] as 'none' | 'low' | 'medium' | 'high';
+  }
+  if (typeof body['accentHex'] === 'string' && /^#[0-9a-fA-F]{6}$/.test(body['accentHex'].trim())) {
+    group.accentHex = body['accentHex'].trim().toLowerCase();
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, group });
+});
+
+register('POST', '/api/groups/:id/transfer-ownership', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const actorMem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!actorMem || actorMem.role !== 'Owner') {
+    return jsonResponse({ error: 'Only the current server Owner can transfer ownership.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const targetUserId = String(body['targetUserId'] || '').trim();
+  if (!targetUserId || targetUserId === actor.id) {
+    return jsonResponse({ error: 'Select another member to transfer ownership to.' }, 400);
+  }
+  const targetMem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === targetUserId);
+  if (!targetMem) return jsonResponse({ error: 'Target user is not a member of this server.' }, 404);
+  actorMem.role = 'Admin';
+  targetMem.role = 'Owner';
+  group.creatorId = targetUserId;
+  addAuditLog(
+    db,
+    actor.id,
+    actor.username,
+    'GROUP_OWNERSHIP_TRANSFERRED',
+    'group',
+    group.id,
+    `Transferred ownership of "${group.name}" to user ${targetUserId}.`,
+  );
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, group, newOwnerId: targetUserId });
+});
+
+register('DELETE', '/api/groups/:id/channels/:channelId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin'].includes(mem.role)) {
+    return jsonResponse({ error: 'Only Owners or Admins can delete channels.' }, 403);
+  }
+  group.channels = (group.channels || []).filter((c) => c.id !== ctx.params.channelId);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, channels: group.channels });
+});
+
+register('DELETE', '/api/groups/:id/members/:userId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin', 'Moderator'].includes(mem.role)) {
+    return jsonResponse({ error: 'Insufficient permission to remove members.' }, 403);
+  }
+  const targetIdx = db.groupMemberships.findIndex(
+    (m) => m.groupId === group.id && m.userId === ctx.params.userId,
+  );
+  if (targetIdx < 0) return jsonResponse({ error: 'Member not found.' }, 404);
+  if (db.groupMemberships[targetIdx].role === 'Owner') {
+    return jsonResponse({ error: 'Cannot kick the server owner.' }, 403);
+  }
+  db.groupMemberships.splice(targetIdx, 1);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true });
+});
+
+// Community Bots & Sandbox API
+register('GET', '/api/groups/:id/bots', (ctx) => {
+  const group = ctx.db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const actor = ctx.currentUser;
+  const mem = actor
+    ? ctx.db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id)
+    : undefined;
+  const canSeeTokens = Boolean(mem && ['Owner', 'Admin'].includes(mem.role));
+  const bots = (group.bots || []).map((b) => ({
+    ...b,
+    apiTokenMasked: canSeeTokens ? b.apiTokenMasked : 'hpb_••••••••••••',
+  }));
+  return jsonResponse({ bots });
+});
+
+register('POST', '/api/groups/:id/bots', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin'].includes(mem.role)) {
+    return jsonResponse({ error: 'Only Owners or Admins can create community bots.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const name = String(body['name'] || '').trim().slice(0, 40);
+  if (!name) return jsonResponse({ error: 'Bot name is required.' }, 400);
+  const avatarEmoji = String(body['avatarEmoji'] || '🤖').trim().slice(0, 8) || '🤖';
+  const description = String(body['description'] || '').trim().slice(0, 160);
+  const codeSnippet = String(
+    body['codeSnippet'] ||
+      body['code'] ||
+      `// Simple command handler\n// Available triggers below respond in your channels!\nif (command === 'ping') return 'Pong! Bot is online and running smoothly.';\nif (command === 'rules') return 'Be respectful, no spam, and enjoy the community!';`,
+  ).slice(0, 2000);
+  const rawToken = `hpb_${crypto.randomBytes(12).toString('hex')}`;
+  const apiTokenMasked = `${rawToken.slice(0, 10)}••••••${rawToken.slice(-4)}`;
+  const rawCommands = Array.isArray(body['commands']) ? body['commands'] : [];
+  const commands = rawCommands
+    .slice(0, 12)
+    .map((c: unknown) => {
+      const rec = c as { trigger?: string; description?: string; responseTemplate?: string };
+      return {
+        trigger: String(rec.trigger || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '').slice(0, 20),
+        description: String(rec.description || '').trim().slice(0, 80),
+        responseTemplate: String(rec.responseTemplate || '').trim().slice(0, 280),
+      };
+    })
+    .filter((c) => Boolean(c.trigger && c.responseTemplate));
+
+  const bot: CommunityBotRecord = {
+    id: `bot_${crypto.randomBytes(5).toString('hex')}`,
+    groupId: group.id,
+    name,
+    avatarEmoji,
+    description,
+    apiTokenMasked,
+    commands:
+      commands.length > 0
+        ? commands
+        : [
+            { trigger: 'ping', description: 'Check bot status', responseTemplate: `Pong! ${name} is online.` },
+            { trigger: 'welcome', description: 'Greet new members', responseTemplate: `Welcome to ${group.name}, {user}!` },
+          ],
+    codeSnippet,
+    enabled: true,
+    createdByUserId: actor.id,
+    createdAt: new Date().toISOString(),
+    invocationsCount: 0,
+  };
+  if (!Array.isArray(group.bots)) group.bots = [];
+  group.bots.push(bot);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, bot, revealedToken: rawToken }, 201);
+});
+
+register('PATCH', '/api/groups/:id/bots/:botId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin'].includes(mem.role)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  const bot = (group.bots || []).find((b) => b.id === ctx.params.botId);
+  if (!bot) return jsonResponse({ error: 'Bot not found.' }, 404);
+  const body = await ctx.bodyJson();
+  if (typeof body['name'] === 'string' && body['name'].trim()) bot.name = body['name'].trim().slice(0, 40);
+  if (typeof body['avatarEmoji'] === 'string' && body['avatarEmoji'].trim()) {
+    bot.avatarEmoji = body['avatarEmoji'].trim().slice(0, 8);
+  }
+  if (typeof body['description'] === 'string') bot.description = body['description'].trim().slice(0, 160);
+  if (typeof body['codeSnippet'] === 'string') bot.codeSnippet = body['codeSnippet'].slice(0, 2000);
+  else if (typeof body['code'] === 'string') bot.codeSnippet = body['code'].slice(0, 2000);
+  if (typeof body['enabled'] === 'boolean') bot.enabled = body['enabled'];
+  if (Array.isArray(body['commands'])) {
+    bot.commands = body['commands']
+      .slice(0, 12)
+      .map((c: unknown) => {
+        const rec = c as { trigger?: string; description?: string; responseTemplate?: string };
+        return {
+          trigger: String(rec.trigger || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '').slice(0, 20),
+          description: String(rec.description || '').trim().slice(0, 80),
+          responseTemplate: String(rec.responseTemplate || '').trim().slice(0, 280),
+        };
+      })
+      .filter((c) => Boolean(c.trigger && c.responseTemplate));
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, bot });
+});
+
+register('DELETE', '/api/groups/:id/bots/:botId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin'].includes(mem.role)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  group.bots = (group.bots || []).filter((b) => b.id !== ctx.params.botId);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true });
+});
+
+register('POST', '/api/groups/:id/bots/:botId/run', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const bot = (group.bots || []).find((b) => b.id === ctx.params.botId);
+  if (!bot || !bot.enabled) return jsonResponse({ error: 'Bot is not active.' }, 404);
+  const body = await ctx.bodyJson();
+  const rawInput = String(body['input'] || '').trim();
+  const stripped = rawInput.startsWith('!') || rawInput.startsWith('/') ? rawInput.slice(1) : rawInput;
+  const [cmdRaw, ...rest] = stripped.split(/\s+/);
+  const cmd = (cmdRaw || '').toLowerCase();
+  const args = rest.join(' ');
+  const matched = bot.commands.find((c) => c.trigger === cmd);
+  const output = matched
+    ? matched.responseTemplate
+        .replace(/\{user\}/g, `@${actor.username}`)
+        .replace(/\{server\}/g, group.name)
+        .replace(/\{args\}/g, args)
+    : `Unknown command "${cmd}". Available: ${bot.commands.map((c) => `!${c.trigger}`).join(', ')}`;
+  bot.invocationsCount = (bot.invocationsCount || 0) + 1;
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, botName: bot.name, command: cmd, output, invocationsCount: bot.invocationsCount });
+});
+
+// Community Giveaways
+register('GET', '/api/groups/:id/giveaways', (ctx) => {
+  const group = ctx.db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  return jsonResponse({ giveaways: group.giveaways || [] });
+});
+
+register('POST', '/api/groups/:id/giveaways', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin', 'Moderator'].includes(mem.role)) {
+    return jsonResponse({ error: 'Only Owners, Admins, or Moderators can create giveaways.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const title = String(body['title'] || '').trim().slice(0, 80);
+  const prize = String(body['prize'] || '').trim().slice(0, 80);
+  const durationHours = Math.max(1, Math.min(720, Math.floor(Number(body['durationHours']) || 24)));
+  const winnerCount = Math.max(1, Math.min(10, Math.floor(Number(body['winnerCount']) || 1)));
+  if (!title || !prize) return jsonResponse({ error: 'Giveaway title and prize are required.' }, 400);
+
+  const giveaway: CommunityGiveawayRecord = {
+    id: `gw_${crypto.randomBytes(5).toString('hex')}`,
+    groupId: group.id,
+    title,
+    prize,
+    winnerCount,
+    endsAt: new Date(Date.now() + durationHours * 3600_000).toISOString(),
+    status: 'active',
+    entrantIds: [],
+    winnerIds: [],
+    winnerUsernames: [],
+    createdByUserId: actor.id,
+    createdAt: new Date().toISOString(),
+  };
+  if (!Array.isArray(group.giveaways)) group.giveaways = [];
+  group.giveaways.unshift(giveaway);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, giveaway }, 201);
+});
+
+register('POST', '/api/groups/:id/giveaways/:gid/enter', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const gw = (group.giveaways || []).find((g) => g.id === ctx.params.gid);
+  if (!gw || gw.status !== 'active') return jsonResponse({ error: 'Giveaway is no longer active.' }, 400);
+  if (!gw.entrantIds.includes(actor.id)) {
+    gw.entrantIds.push(actor.id);
+    await ctx.adapter.saveDb(db);
+  }
+  return jsonResponse({ ok: true, giveaway: gw });
+});
+
+register('POST', '/api/groups/:id/giveaways/:gid/draw', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const mem = db.groupMemberships.find((m) => m.groupId === group.id && m.userId === actor.id);
+  if (!mem || !['Owner', 'Admin', 'Moderator'].includes(mem.role)) {
+    return jsonResponse({ error: 'Forbidden.' }, 403);
+  }
+  const gw = (group.giveaways || []).find((g) => g.id === ctx.params.gid);
+  if (!gw || gw.status !== 'active') return jsonResponse({ error: 'Giveaway already ended.' }, 400);
+  if (gw.entrantIds.length === 0) return jsonResponse({ error: 'No participants yet.' }, 400);
+  const pool = [...gw.entrantIds];
+  const picks = Math.min(pool.length, Math.max(1, gw.winnerCount || 1));
+  const winnerIds: string[] = [];
+  const winnerUsernames: string[] = [];
+  for (let i = 0; i < picks; i++) {
+    const idx = crypto.randomInt(0, pool.length);
+    const [winnerId] = pool.splice(idx, 1);
+    const winner = db.users.find((u) => u.id === winnerId);
+    winnerIds.push(winnerId);
+    winnerUsernames.push(winner?.username || 'member');
+    if (winner) {
+      pushActivityEntry(db, {
+        userId: winner.id,
+        kind: 'challenge_reward',
+        title: `You won "${gw.title}" in ${group.name}!`,
+        detail: `Prize: ${gw.prize}`,
+        targetId: group.id,
+      });
+    }
+  }
+  gw.winnerIds = winnerIds;
+  gw.winnerUsernames = winnerUsernames;
+  gw.status = 'ended';
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, giveaway: gw });
+});
+
+// ============================================================================
+// SUPPORT AI (SERVER-SIDE @google/genai PROXY)
+// ============================================================================
+register('POST', '/api/support-ai', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const prompt = String(body['prompt'] || '').trim().slice(0, 1200);
+  if (!prompt) return jsonResponse({ error: 'Please enter a question.' }, 400);
+
+  const apiKey = getEnvVar('GEMINI_API_KEY', ctx.adapter.env);
+  if (apiKey) {
+    try {
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey });
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'You are HopPic Support AI, a concise, friendly, and accurate help assistant inside HopPic Settings. Help users with HopPic features: vertical video feed, Pulse microblog, HopPic LIVE (requires 100 followers or 5 uploaded videos, auto-deletes ended streams), dedicated Communities (channels, roles, ownership transfer, Bot API, giveaways, Studio Voice mic enhancer), HopStore & HopCoins (700 HC per 100 unique videos watched, referral invites earn +1,500 HC for inviter & +500 HC for friend), Discord-style Profile Themes, Settings, safety/reporting, and Legal policies. Keep answers clear, short, and practical.',
+        input: prompt,
+      });
+      const text =
+        (interaction as { outputs?: Array<{ text?: string }> }).outputs
+          ?.map((o) => o?.text || '')
+          .join('\n')
+          .trim() ||
+        'I could not generate a response right now. Please try rephrasing your question.';
+      return jsonResponse({ reply: text, provider: 'live' });
+    } catch (e) {
+      console.warn('[Support AI] Fallback triggered:', e);
+    }
+  }
+
+  // Safe local guidance fallback if GEMINI_API_KEY is not configured in env
+  const lower = prompt.toLowerCase();
+  let reply =
+    'Here is quick help from HopPic Support: open Settings to customize your Profile Theme, notifications, privacy, or legal docs. If you need direct staff review, open Report or Account Standing.';
+  if (lower.includes('live')) {
+    reply =
+      'To go LIVE on HopPic, reach 100 followers OR upload 5 videos (approved creators and staff are unlocked immediately). When you end a broadcast, the stream and chat are permanently deleted automatically.';
+  } else if (lower.includes('coin') || lower.includes('store') || lower.includes('hype') || lower.includes('invite')) {
+    reply =
+      'You earn 700 HopCoins for every 100 unique videos watched, plus +1,500 HC whenever a friend redeems your invite code from HopQuests or Settings (and they get +500 HC). Server Hype codes are sold in HopStore under Hype Codes.';
+  } else if (lower.includes('communit') || lower.includes('bot') || lower.includes('giveaway') || lower.includes('transfer')) {
+    reply =
+      'Communities now have their own dedicated tab in the sidebar! Server Owners and Admins can manage channels, transfer ownership, create custom Bots with runnable commands & API tokens, and run member Giveaways.';
+  } else if (lower.includes('mic') || lower.includes('voice') || lower.includes('call')) {
+    reply =
+      'Open any voice channel or call a friend to launch Studio Voice. Turn on "Studio Voice ON" to enable noise suppression, high-pass filtering, compressor leveling, and presence EQ so every mic sounds crisp.';
+  }
+  return jsonResponse({ reply, provider: 'guide' });
+});
+
 
 
 // ============================================================================

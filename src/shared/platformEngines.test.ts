@@ -877,18 +877,23 @@ test('17. Bunny.net no-card storage, Paystack HMAC-SHA512, and Ko-fi helpers ver
   assert.equal(normalizeKofiPageUrl('https://ko-fi.com/hoppic/'), 'https://ko-fi.com/hoppic');
 });
 
-test('18. Expanded Legal Policy Centre has all 10 documents and filters acknowledged updates cleanly', () => {
+test('18. Expanded Legal Policy Centre has all 15 documents and filters acknowledged updates cleanly', () => {
   const ids = LEGAL_POLICY_DOCUMENTS.map((d) => d.id);
   assert.deepEqual(ids.sort(), [
     'acceptable_use',
+    'billing',
+    'bot_api',
     'changelog',
     'copyright',
     'enforcement',
+    'giveaways',
     'guidelines',
+    'live_safety',
     'privacy',
     'retention',
     'security',
     'terms',
+    'virtual_currency',
     'youth_safety',
   ]);
   for (const doc of LEGAL_POLICY_DOCUMENTS) {

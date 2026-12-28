@@ -13,6 +13,7 @@ import {
   Gift,
   HeartHandshake,
   Home,
+  Hash,
   Inbox,
   Layers,
   ListChecks,
@@ -31,6 +32,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Smartphone,
+  Sparkles,
   Sun,
   Trees,
   Trophy,
@@ -48,7 +50,6 @@ import { HopPicLogo } from './components/HopPicLogo';
 import { LevelUpCelebration, type LevelUpEvent } from './components/LevelUpCelebration';
 import {
   LivePopupsOverlay,
-  type AwayRecapPayload,
   type LiveToastItem,
 } from './components/LivePopupsOverlay';
 import { PlatformUpdatesModal } from './components/PlatformUpdatesModal';
@@ -61,6 +62,9 @@ import { getSavedPublicShareOrigin, rememberLivePublicOrigin } from './lib/share
 
 const DiscoverView = lazy(() =>
   import('./components/DiscoverView').then((m) => ({ default: m.DiscoverView })),
+);
+const PulseView = lazy(() =>
+  import('./components/PulseView').then((m) => ({ default: m.PulseView })),
 );
 const SoundLibraryView = lazy(() =>
   import('./components/SoundLibraryView').then((m) => ({ default: m.SoundLibraryView })),
@@ -165,6 +169,8 @@ type PrimaryTab =
   | 'pets'
   | 'wrapped'
   | 'friends'
+  | 'communities'
+  | 'pulse'
   | 'live'
   | 'upload'
   | 'inbox'
@@ -282,8 +288,7 @@ export default function App() {
     }
   });
   const [liveToasts, setLiveToasts] = useState<LiveToastItem[]>([]);
-  const [awayRecap, setAwayRecap] = useState<AwayRecapPayload | null>(null);
-  const awayCheckedUserRef = useRef<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
@@ -973,73 +978,28 @@ export default function App() {
     setWrappedPromptOpen(true);
   }, [currentUser?.id, currentUser?.wrappedEligible, currentUser?.wrappedDecision2026]);
 
-  // "While You Were Away" recap once per signed-in session
+  // Poll unread notification + DM badge count
   useEffect(() => {
     if (!currentUser?.id) {
-      awayCheckedUserRef.current = null;
+      setUnreadCount(0);
       return;
     }
-    if (awayCheckedUserRef.current === currentUser.id) return;
-    awayCheckedUserRef.current = currentUser.id;
-
     let cancelled = false;
-    const snapKey = `hoppic_away_snapshot_${currentUser.id}`;
-    (async () => {
+    const fetchUnread = async () => {
       try {
-        const res = await apiRequest<{
-          totalLikes: number;
-          totalViews: number;
-          followersCount: number;
-          unreadMessages: number;
-          hopCoins: number;
-          recentLikers?: Array<{ username: string; displayName: string; videoTitle: string }>;
-        }>('/api/account/away-recap');
-        if (cancelled) return;
-
-        const prevRaw = window.localStorage.getItem(snapKey);
-        if (prevRaw) {
-          const prev = JSON.parse(prevRaw) as {
-            totalLikes?: number;
-            totalViews?: number;
-            followersCount?: number;
-            unreadMessages?: number;
-          };
-          const newLikes = Math.max(0, (res.totalLikes || 0) - (prev.totalLikes || 0));
-          const newViews = Math.max(0, (res.totalViews || 0) - (prev.totalViews || 0));
-          const newFollowers = Math.max(0, (res.followersCount || 0) - (prev.followersCount || 0));
-          const newMessages = Math.max(0, (res.unreadMessages || 0) - (prev.unreadMessages || 0));
-
-          if (newLikes > 0 || newViews > 0 || newFollowers > 0 || newMessages > 0) {
-            setAwayRecap({
-              newLikes,
-              newViews,
-              newFollowers,
-              newMessages,
-              hopCoins: res.hopCoins || 0,
-              recentLikers: Array.isArray(res.recentLikers) ? res.recentLikers : [],
-            });
-          }
-        }
-
-        window.localStorage.setItem(
-          snapKey,
-          JSON.stringify({
-            totalLikes: res.totalLikes || 0,
-            totalViews: res.totalViews || 0,
-            followersCount: res.followersCount || 0,
-            unreadMessages: res.unreadMessages || 0,
-            savedAt: Date.now(),
-          }),
-        );
+        const res = await apiRequest<{ unreadCount: number }>('/api/notifications/unread-count');
+        if (!cancelled) setUnreadCount(Math.max(0, Number(res.unreadCount) || 0));
       } catch {
-        // ignore non-critical recap failure
+        // ignore transient error
       }
-    })();
-
+    };
+    void fetchUnread();
+    const timer = window.setInterval(() => void fetchUnread(), 30_000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, activeTab]);
 
   async function setThemeChoice(nextTheme: ThemeId) {
     setGuestTheme(nextTheme);
@@ -1156,25 +1116,29 @@ export default function App() {
 
   const canSeeStaff = Boolean(currentUser && hasStaffConsoleAccess(currentUser.role, currentUser.teams));
 
-  const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+  const unreadBadge = unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : undefined;
+
+  const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'discover', label: 'Search', icon: Search },
-    { id: 'friends', label: 'Friends', icon: Users },
+    { id: 'pulse', label: 'Pulse', icon: Sparkles },
     { id: 'upload', label: 'Create', icon: PlusSquare },
-    { id: 'inbox', label: 'Inbox', icon: Inbox },
+    { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge },
     { id: 'profile', label: 'Profile', icon: User },
   ];
 
   const desktopNavGroups: Array<{
     heading: string;
-    items: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string }>;
+    items: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string; badgeTone?: 'alert' | 'coin' }>;
   }> = [
     {
       heading: 'Feed',
       items: [
         { id: 'home', label: 'Home', icon: Home },
         { id: 'discover', label: 'Search & Trending', icon: Search },
-        { id: 'friends', label: 'Communities', icon: Users },
+        { id: 'pulse', label: 'Pulse', icon: Sparkles },
+        { id: 'communities', label: 'Communities', icon: Hash },
+        { id: 'friends', label: 'Friends', icon: Users },
         { id: 'live', label: 'HopPic LIVE', icon: Radio },
       ],
     },
@@ -1186,6 +1150,7 @@ export default function App() {
           label: 'HopStore',
           icon: ShoppingBag,
           badge: currentUser ? formatHopCoins(currentUser.hopCoins) : '1K+',
+          badgeTone: 'coin',
         },
         { id: 'challenges', label: 'HopChallenges', icon: Trophy },
         { id: 'quests', label: 'Daily Quests', icon: ListChecks },
@@ -1196,7 +1161,7 @@ export default function App() {
     {
       heading: 'Account',
       items: [
-        { id: 'inbox', label: 'Inbox', icon: Inbox },
+        { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge, badgeTone: 'alert' },
         { id: 'profile', label: 'Profile', icon: User },
         { id: 'upload', label: 'Create & Upload', icon: PlusSquare },
         { id: 'settings', label: 'Settings', icon: Settings },
@@ -1277,7 +1242,13 @@ export default function App() {
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge && (
-                        <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-amber-200">
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono-nums text-[10px] font-bold ${
+                            item.badgeTone === 'alert'
+                              ? 'bg-rose-500 text-white'
+                              : 'bg-amber-500/20 text-amber-200'
+                          }`}
+                        >
                           {item.badge}
                         </span>
                       )}
@@ -1750,8 +1721,28 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'friends' && (
+              {activeTab === 'pulse' && (
+                <PulseView
+                  currentUser={currentUser}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onNotify={(msg) =>
+                    setLiveToasts((prev) => [
+                      ...prev.slice(-3),
+                      {
+                        id: `toast_${Date.now()}`,
+                        kind: 'info',
+                        title: 'Pulse',
+                        body: msg,
+                        createdAt: Date.now(),
+                      },
+                    ])
+                  }
+                />
+              )}
+
+              {(activeTab === 'friends' || activeTab === 'communities') && (
                 <FriendsGroupsView
+                  mode={activeTab === 'friends' ? 'friends' : 'communities'}
                   currentUser={currentUser}
                   onRequireAuth={() => setAuthModalOpen(true)}
                   onOpenCreatorProfile={(creatorId) => {
@@ -2050,10 +2041,15 @@ export default function App() {
                   <Icon className="h-5 w-5" />
                 </span>
               ) : (
-                <>
+                <span className="relative flex flex-col items-center justify-center gap-0.5">
                   <Icon className="h-5 w-5" />
+                  {item.badge && (
+                    <span className="absolute -right-2 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white shadow">
+                      {item.badge}
+                    </span>
+                  )}
                   <span>{item.label}</span>
-                </>
+                </span>
               )}
             </button>
           );
@@ -2185,8 +2181,6 @@ export default function App() {
             }
           }
         }}
-        awayRecap={awayRecap}
-        onDismissAwayRecap={() => setAwayRecap(null)}
       />
 
       {/* One-time 2026 Wrapped Prompt Modal (only shown once to eligible accounts) */}

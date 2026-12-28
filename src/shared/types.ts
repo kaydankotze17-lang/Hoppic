@@ -127,6 +127,8 @@ export interface PublicUserSummary {
   equippedStoreEffectId?: string | null;
   equippedStoreTitleId?: string | null;
   equippedCommentFlairId?: string | null;
+  profileThemePrimary?: string | null;
+  profileThemeAccent?: string | null;
   createdAt: string;
 }
 
@@ -175,6 +177,11 @@ export interface PrivateAccountDetails extends PublicUserSummary {
   ownedStoreItemIds?: string[];
   wrappedEligible?: boolean;
   wrappedDecision2026?: 'accepted' | 'declined' | null;
+  profileThemePrimary?: string | null;
+  profileThemeAccent?: string | null;
+  referralCode?: string | null;
+  referredByUserId?: string | null;
+  referralsCount?: number;
   purchasedHypeCodes?: Array<{
     id: string;
     code: string;
@@ -543,8 +550,80 @@ export interface CommunityGroupRecord {
   rules: string[];
   sectionsOrder: Array<'chat' | 'showcase' | 'events' | 'leaderboard' | 'featured' | 'activity'>;
   channels?: CommunityChannelRecord[];
+  vanityCode?: string | null;
+  slowmodeSeconds?: number;
+  verificationLevel?: 'none' | 'low' | 'medium' | 'high';
+  welcomeMessage?: string | null;
+  accentHex?: string | null;
+  bots?: CommunityBotRecord[];
+  giveaways?: CommunityGiveawayRecord[];
   viewerJoined?: boolean;
   viewerRole?: GroupRole | null;
+}
+
+export interface CommunityBotCommand {
+  trigger: string;
+  description: string;
+  responseTemplate: string;
+}
+
+export interface CommunityBotRecord {
+  id: string;
+  groupId: string;
+  name: string;
+  avatarEmoji: string;
+  description: string;
+  apiTokenMasked: string;
+  enabled: boolean;
+  commands: CommunityBotCommand[];
+  codeSnippet: string;
+  invocationsCount: number;
+  createdByUserId: string;
+  createdAt: string;
+}
+
+export interface CommunityGiveawayRecord {
+  id: string;
+  groupId: string;
+  title: string;
+  prize: string;
+  winnerCount: number;
+  endsAt: string;
+  status: 'active' | 'ended';
+  entrantIds: string[];
+  winnerIds: string[];
+  winnerUsernames?: string[];
+  createdByUserId: string;
+  createdAt: string;
+}
+
+export interface PulseReplyRecord {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface PulsePostRecord {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  authorDecorId?: string | null;
+  authorRole?: PlatformRole;
+  body: string;
+  mediaUrl?: string | null;
+  hashtags: string[];
+  likeUserIds: string[];
+  repostUserIds: string[];
+  bookmarkUserIds: string[];
+  replies: PulseReplyRecord[];
+  createdAt: string;
 }
 
 export interface CommunityChannelRecord {
@@ -1859,6 +1938,11 @@ export type LegalPolicyDocumentId =
   | 'copyright'
   | 'retention'
   | 'youth_safety'
+  | 'billing'
+  | 'virtual_currency'
+  | 'bot_api'
+  | 'live_safety'
+  | 'giveaways'
   | 'changelog';
 
 export interface PlatformUpdateAnnouncement {

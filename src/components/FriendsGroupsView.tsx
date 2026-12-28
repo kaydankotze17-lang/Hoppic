@@ -10,10 +10,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Bell,
+  Bot,
   Calendar,
   Compass,
   Crown,
   Flame,
+  Gift,
   Hash,
   Loader2,
   Lock,
@@ -48,6 +50,7 @@ import type {
 } from '../shared/types';
 import { formatCommentDateTime } from '../shared/videoPlayback';
 import { AvatarWithDecor } from './AvatarWithDecor';
+import { CommunityHubDrawer } from './CommunityHubDrawer';
 import { CustomSelect } from './ui/CustomSelect';
 
 interface RoomMemberSummary {
@@ -60,6 +63,7 @@ interface RoomMemberSummary {
 
 interface FriendsGroupsViewProps {
   currentUser: PrivateAccountDetails | null;
+  mode?: 'friends' | 'communities' | 'all';
   onRequireAuth: () => void;
   onOpenCreatorProfile?: (userId: string) => void;
   onOpenDirectChat?: (target: { userId: string; username: string; displayName: string }) => void;
@@ -104,6 +108,7 @@ function serverGradient(id: string): string {
 
 export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   currentUser,
+  mode = 'all',
   onRequireAuth,
   onOpenCreatorProfile,
   onOpenDirectChat,
@@ -111,7 +116,15 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   onStartGroupCall,
   onOpenReportModal,
 }) => {
-  const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>('communities');
+  const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>(
+    mode === 'friends' ? 'mutual' : 'communities',
+  );
+  const [hubDrawerTab, setHubDrawerTab] = useState<'perks' | 'bots' | 'giveaways' | 'settings' | null>(null);
+
+  useEffect(() => {
+    if (mode === 'friends') setSectionTab('mutual');
+    else if (mode === 'communities') setSectionTab('communities');
+  }, [mode]);
 
   // Mutual Friends state
   const [mutualFriends, setMutualFriends] = useState<MutualFriendRecord[]>([]);
@@ -583,30 +596,34 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       {/* Compact Top Switcher Bar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 sm:px-4">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSectionTab('communities')}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-              sectionTab === 'communities'
-                ? 'bg-[#1677FF] text-white'
-                : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
-            }`}
-          >
-            <Hash className="h-3.5 w-3.5" />
-            <span>Servers ({groups.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSectionTab('mutual')}
-            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-              sectionTab === 'mutual'
-                ? 'bg-[#1677FF] text-white'
-                : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}</span>
-          </button>
+          {mode !== 'friends' && (
+            <button
+              type="button"
+              onClick={() => setSectionTab('communities')}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+                sectionTab === 'communities'
+                  ? 'bg-[#1677FF] text-white'
+                  : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
+              }`}
+            >
+              <Hash className="h-3.5 w-3.5" />
+              <span>Communities ({groups.length})</span>
+            </button>
+          )}
+          {mode !== 'communities' && (
+            <button
+              type="button"
+              onClick={() => setSectionTab('mutual')}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
+                sectionTab === 'mutual'
+                  ? 'bg-[#1677FF] text-white'
+                  : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}</span>
+            </button>
+          )}
         </div>
 
         {feedback && (
@@ -1150,6 +1167,30 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     >
                       <Pin className="h-4 w-4" />
                       {pinnedMessages.length > 0 && <span className="text-[10px]">{pinnedMessages.length}</span>}
+                    </button>
+                    <button
+                      type="button"
+                      title="Bots & API"
+                      onClick={() => setHubDrawerTab('bots')}
+                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68]"
+                    >
+                      <Bot className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Giveaways"
+                      onClick={() => setHubDrawerTab('giveaways')}
+                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68]"
+                    >
+                      <Gift className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Server Perks & Settings"
+                      onClick={() => setHubDrawerTab('perks')}
+                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68]"
+                    >
+                      <Sparkles className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
@@ -1740,6 +1781,20 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+      {activeGroup && hubDrawerTab && (
+        <CommunityHubDrawer
+          open={Boolean(hubDrawerTab)}
+          initialTab={hubDrawerTab}
+          group={activeGroup}
+          members={roomMembers}
+          myRole={activeGroup.viewerRole ?? null}
+          currentUser={currentUser}
+          onClose={() => setHubDrawerTab(null)}
+          onGroupUpdated={(updated) => {
+            setGroups((prev) => prev.map((g) => (g.id === updated.id ? { ...g, ...updated } : g)));
+          }}
+        />
       )}
     </div>
   );

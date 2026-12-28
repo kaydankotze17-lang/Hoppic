@@ -346,117 +346,121 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           </button>
         </form>
 
-        {/* Edit Category Showcase Strip */}
-        <div className="mt-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
-              Edit Categories
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-0.5">
-                {(
-                  [
-                    { id: 'all', label: 'All Sources' },
-                    { id: 'direct_upload', label: 'HopPic Uploads' },
-                    { id: 'external_index', label: 'External Edits' },
-                  ] as const
-                ).map((src) => (
-                  <button
-                    key={src.id}
-                    type="button"
-                    onClick={() => setSourceFilter(src.id)}
-                    className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-colors ${
-                      sourceFilter === src.id
-                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
-                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                    }`}
-                  >
-                    {src.label}
-                  </button>
-                ))}
+        {/* Edit Category Showcase Strip (hidden during full-screen search for clean results) */}
+        {!showingSearchResults && (
+          <>
+            <div className="mt-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
+                  Categories
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-0.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'direct_upload', label: 'Uploads' },
+                        { id: 'external_index', label: 'Featured' },
+                      ] as const
+                    ).map((src) => (
+                      <button
+                        key={src.id}
+                        type="button"
+                        onClick={() => setSourceFilter(src.id)}
+                        className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                          sourceFilter === src.id
+                            ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                            : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                        }`}
+                      >
+                        {src.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="w-48">
+                    <CustomSelect
+                      id="discover-sort"
+                      ariaLabel="Sort discovery results"
+                      value={sortBy}
+                      onChange={(val) => setSortBy(val as DiscoverSort)}
+                      options={[
+                        { value: 'quality', label: 'Sort: Quality' },
+                        { value: 'rising', label: 'Sort: Rising Creators' },
+                        { value: 'trending', label: 'Sort: Trending' },
+                        { value: 'recent', label: 'Sort: Recent' },
+                      ]}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="w-48">
-                <CustomSelect
-                  id="discover-sort"
-                  ariaLabel="Sort discovery results"
-                  value={sortBy}
-                  onChange={(val) => setSortBy(val as DiscoverSort)}
-                  options={[
-                    { value: 'quality', label: 'Sort: Edit Quality' },
-                    { value: 'rising', label: 'Sort: Rising Creators' },
-                    { value: 'trending', label: 'Sort: Trending' },
-                    { value: 'recent', label: 'Sort: Recent' },
-                  ]}
-                />
-              </div>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedEditCategory('All');
-              }}
-              className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
-                selectedEditCategory === 'All' && editModeActive
-                  ? 'bg-[var(--hp-brand)] text-white'
-                  : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              All Edits
-            </button>
-            {categoryOptions.map((cat) => {
-              const count = data?.editCategoryCounts?.[cat] ?? 0;
-              const isSelected = selectedEditCategory === cat;
-              return (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 <button
-                  key={cat}
                   type="button"
                   onClick={() => {
-                    setDiscoveryMode('edits');
-                    setSelectedEditCategory(cat);
-                    setSectionTab('videos');
+                    setSelectedEditCategory('All');
                   }}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
-                    isSelected
+                  className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+                    selectedEditCategory === 'All' && editModeActive
                       ? 'bg-[var(--hp-brand)] text-white'
                       : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
-                  <span>{cat}</span>
-                  {count > 0 && (
-                    <span
-                      className={`font-mono-nums text-[10px] ${
-                        isSelected ? 'text-white/85' : 'text-[var(--hp-muted)]'
+                  All Edits
+                </button>
+                {categoryOptions.map((cat) => {
+                  const count = data?.editCategoryCounts?.[cat] ?? 0;
+                  const isSelected = selectedEditCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setDiscoveryMode('edits');
+                        setSelectedEditCategory(cat);
+                        setSectionTab('videos');
+                      }}
+                      className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--hp-brand)] text-white'
+                          : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                       }`}
                     >
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                      <span>{cat}</span>
+                      {count > 0 && (
+                        <span
+                          className={`font-mono-nums text-[10px] ${
+                            isSelected ? 'text-white/85' : 'text-[var(--hp-muted)]'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-        {/* Discovery Topic Filter Row */}
-        <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(['All', ...DISCOVERY_TOPICS] as Array<'All' | DiscoveryTopic>).map((topic) => (
-            <button
-              key={topic}
-              type="button"
-              onClick={() => setSelectedTopic(topic)}
-              className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium transition-colors ${
-                selectedTopic === topic
-                  ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                  : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-              }`}
-            >
-              {topic}
-            </button>
-          ))}
-        </div>
+            {/* Discovery Topic Filter Row */}
+            <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['All', ...DISCOVERY_TOPICS] as Array<'All' | DiscoveryTopic>).map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  onClick={() => setSelectedTopic(topic)}
+                  className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium transition-colors ${
+                    selectedTopic === topic
+                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                      : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  {topic}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {/* Result Category Filter Tabs */}
         {!isRestricted && (
@@ -962,12 +966,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         {video.editCategory && (
                           <span className="truncate rounded bg-[var(--hp-brand)]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                             {video.editCategory}
-                          </span>
-                        )}
-                        {isExternal && (
-                          <span className="inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                            <Globe className="h-2.5 w-2.5" />
-                            {video.externalPlatform || 'External'}
                           </span>
                         )}
                       </div>
