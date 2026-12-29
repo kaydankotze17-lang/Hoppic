@@ -233,16 +233,16 @@ export function PulseView({
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1140px] gap-6 px-0 pb-24 sm:px-4 lg:px-6 lg:pt-4">
-      {/* Main X/Twitter-style Timeline Column */}
-      <div className="min-w-0 flex-1 max-w-[680px] border-x border-[var(--hp-border)] bg-[var(--hp-bg)]/80">
+    <div className="flex min-h-full w-full max-w-full overflow-x-hidden bg-[var(--hp-bg)] pb-24 lg:pb-6">
+      {/* Main Full-Screen X/Twitter-style Timeline Column */}
+      <div className="min-w-0 flex-1 border-r border-[var(--hp-border)] bg-[var(--hp-bg)]">
         {/* Sticky Glass Header + Tab Bar */}
         <header
           className="sticky top-0 z-20 border-b border-[var(--hp-border)] backdrop-blur-xl"
           style={{ backgroundColor: 'var(--hp-panel-bg)' }}
         >
-          <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 pb-2.5 sm:px-5">
+            <div className="min-w-0">
               <h1 className="text-[19px] font-extrabold tracking-tight text-[var(--hp-text)]">
                 Pulse
               </h1>
@@ -250,14 +250,14 @@ export function PulseView({
                 {posts.length} posts · {totalReplies} replies in view
               </p>
             </div>
-            <div className="relative w-44 sm:hidden">
+            <div className="relative min-w-0 flex-1 max-w-[190px] sm:max-w-[260px] lg:hidden">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--hp-muted)]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search..."
-                className="w-full rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70 outline-none focus:border-[var(--hp-accent)]"
+                className="w-full min-w-0 rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70 outline-none focus:border-[var(--hp-accent)]"
               />
             </div>
           </div>
@@ -513,7 +513,7 @@ export function PulseView({
                   : 'Drop a quick thought, reaction, image, or GIF — pick a starter prompt below to get going.'}
               </p>
               {tab !== 'bookmarks' && (
-                <div className="mt-5 grid gap-2.5">
+                <div className="mt-5 grid grid-cols-1 gap-2.5 min-w-0 w-full">
                   {STARTER_PROMPTS.map((p) => (
                     <button
                       key={p.label}
@@ -526,10 +526,10 @@ export function PulseView({
                         setDraft(p.text);
                         composerRef.current?.focus();
                       }}
-                      className="group flex items-center justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 text-left transition hover:border-[var(--hp-border-strong)] hover:bg-[var(--hp-surface-2)]"
+                      className="group flex w-full min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 text-left transition hover:border-[var(--hp-border-strong)] hover:bg-[var(--hp-surface-2)]"
                     >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[var(--hp-text)]">{p.label}</div>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className="truncate text-xs font-bold text-[var(--hp-text)]">{p.label}</div>
                         <div className="mt-0.5 truncate text-xs text-[var(--hp-muted)]">{p.text}</div>
                       </div>
                       <ArrowUpRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--hp-text)]" />
@@ -618,7 +618,7 @@ export function PulseView({
 
                       {/* Body text with clickable hashtags */}
                       {post.body && (
-                        <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-[1.52] text-[var(--hp-text)]">
+                        <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[15px] leading-[1.52] text-[var(--hp-text)]">
                           {post.body.split(/(#[a-zA-Z0-9_]+)/g).map((part, idx) =>
                             part.startsWith('#') ? (
                               <button
@@ -653,7 +653,7 @@ export function PulseView({
                       )}
 
                       {/* Crisp X-style Engagement Bar */}
-                      <div className="mt-2.5 flex items-center justify-between max-w-[460px] text-[13px] text-[var(--hp-muted)]">
+                      <div className="mt-2.5 flex w-full max-w-[460px] flex-wrap items-center justify-between gap-1 text-[13px] text-[var(--hp-muted)]">
                         <button
                           type="button"
                           onClick={() => setReplyOpenId(isReplyOpen ? null : post.id)}
@@ -742,7 +742,7 @@ export function PulseView({
                                     {formatRelative(r.createdAt)}
                                   </span>
                                 </div>
-                                <p className="mt-1 whitespace-pre-wrap text-[var(--hp-text)]">
+                                <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[var(--hp-text)]">
                                   {r.body}
                                 </p>
                               </div>
@@ -790,7 +790,7 @@ export function PulseView({
       </div>
 
       {/* Right Discovery Sidebar (Desktop) */}
-      <aside className="hidden w-[320px] shrink-0 lg:block">
+      <aside className="hidden w-[320px] shrink-0 p-4 lg:block xl:w-[360px]">
         <div className="sticky top-4 space-y-4">
           {/* Search Input */}
           <div className="relative">

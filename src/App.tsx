@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   Award,
   BellRing,
+  Code2,
   Coins,
   FileText,
   Gift,
@@ -74,6 +75,9 @@ const StaffDashboardView = lazy(() =>
 );
 const FriendsGroupsView = lazy(() =>
   import('./components/FriendsGroupsView').then((m) => ({ default: m.FriendsGroupsView })),
+);
+const DeveloperPortalView = lazy(() =>
+  import('./components/DeveloperPortalView').then((m) => ({ default: m.DeveloperPortalView })),
 );
 const InboxView = lazy(() =>
   import('./components/InboxView').then((m) => ({ default: m.InboxView })),
@@ -187,7 +191,8 @@ type PrimaryTab =
   | 'report'
   | 'staff-apply'
   | 'appearance'
-  | 'promote';
+  | 'promote'
+  | 'dev';
 
 const THEME_PREF_KEY = 'hoppic_guest_theme';
 const TEXT_SIZE_PREF_KEY = 'hoppic_guest_text_size';
@@ -1182,6 +1187,7 @@ export default function App() {
   ];
 
   const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+    { id: 'dev', label: 'Developer Portal', icon: Code2 },
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
     { id: 'report', label: 'Report & Safety', icon: ShieldAlert },
@@ -1488,39 +1494,66 @@ export default function App() {
             ? updatesState.hasUnacknowledged || updatesState.needsPolicyReview
             : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) &&
           (activeTab !== 'home' ? (
-            <div className="mx-auto max-w-5xl px-4 pt-3 sm:px-6">
+            <div className="w-full px-4 pt-3 sm:px-6">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00CFFF]/45 bg-gradient-to-r from-[#0d2749] via-[#123B68]/75 to-[#0d2749] px-4 py-2.5 text-xs text-white shadow-lg">
-                <div className="flex items-center gap-2">
-                  <BellRing className="h-4 w-4 shrink-0 animate-pulse text-[#00CFFF]" />
-                  <span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <BellRing className="h-4 w-4 shrink-0 text-[#00CFFF]" />
+                  <span className="truncate sm:whitespace-normal">
                     <strong>{updatesState.updates[0]?.title || 'Platform & Policy Update'}:</strong>{' '}
                     {updatesState.needsPolicyReview
                       ? 'Our Privacy, Security & Acceptable Use policies have been updated — please review and accept.'
                       : updatesState.updates[0]?.summary}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setUpdatesOpen(true)}
-                  className="shrink-0 rounded-lg bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-3.5 py-1.5 text-xs font-extrabold text-[#071426] hover:opacity-95"
-                >
-                  Review Update
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUpdatesOpen(true)}
+                    className="rounded-lg bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-3.5 py-1.5 text-xs font-extrabold text-[#071426] hover:opacity-95"
+                  >
+                    Review Update
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ver = updatesState.latestUpdateVersion;
+                      setGuestDismissedUpdateVer(ver);
+                      try {
+                        window.localStorage.setItem('hoppic_guest_dismissed_update_ver', ver);
+                      } catch {
+                        // ignore
+                      }
+                      setUpdatesState((prev) =>
+                        prev ? { ...prev, hasUnacknowledged: false, needsPolicyReview: false } : prev,
+                      );
+                      if (currentUser) {
+                        void apiRequest('/api/account/acknowledge-updates', {
+                          method: 'POST',
+                          body: JSON.stringify({ version: ver }),
+                        }).catch(() => {});
+                      }
+                    }}
+                    aria-label="Dismiss update notice"
+                    className="rounded-lg border border-white/15 px-2 py-1.5 text-[11px] text-[#B8E7FF] hover:bg-white/10 hover:text-white"
+                  >
+                    Dismiss
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
-            <div className="pointer-events-none fixed left-1/2 top-14 z-40 -translate-x-1/2 px-3 lg:left-auto lg:right-5 lg:top-4 lg:translate-x-0">
-              <button
-                type="button"
-                onClick={() => setUpdatesOpen(true)}
-                className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#00CFFF]/55 bg-[#071426]/92 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md transition hover:border-[#00CFFF] hover:bg-[#0d2749]"
-              >
-                <BellRing className="h-3.5 w-3.5 animate-pulse text-[#00CFFF]" />
-                <span>
-                  {updatesState.needsPolicyReview ? 'Policy Update — Review & Accept' : 'New HopPic Update'}
-                </span>
-              </button>
-            </div>
+            updatesState.needsPolicyReview && (
+              <div className="pointer-events-none fixed left-1/2 top-14 z-40 -translate-x-1/2 px-3 lg:left-auto lg:right-5 lg:top-4 lg:translate-x-0">
+                <button
+                  type="button"
+                  onClick={() => setUpdatesOpen(true)}
+                  className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#00CFFF]/55 bg-[#071426]/92 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md transition hover:border-[#00CFFF] hover:bg-[#0d2749]"
+                >
+                  <BellRing className="h-3.5 w-3.5 text-[#00CFFF]" />
+                  <span>Policy Update — Review</span>
+                </button>
+              </div>
+            )
           ))}
 
         {soundLibraryOpen ? (
@@ -1692,7 +1725,7 @@ export default function App() {
               )}
 
               {activeTab === 'quests' && (
-                <div className="mx-auto max-w-5xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
+                <div className="w-full px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:py-8">
                   <HopQuestsAndBoard
                     currentUser={currentUser}
                     mode="quests"
@@ -1707,7 +1740,7 @@ export default function App() {
               )}
 
               {activeTab === 'leaderboard' && (
-                <div className="mx-auto max-w-5xl px-4 pt-5 pb-24 lg:px-8 lg:py-8">
+                <div className="w-full px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:py-8">
                   <HopQuestsAndBoard
                     currentUser={currentUser}
                     mode="leaderboard"
@@ -1780,6 +1813,7 @@ export default function App() {
                     if (streamId) setInitialLiveStreamId(streamId);
                     setActiveTab('live');
                   }}
+                  onOpenDevPortal={() => setActiveTab('dev')}
                   onOpenReportModal={(target) => {
                     openReportPage({
                       targetType: target.targetType,
@@ -1849,6 +1883,11 @@ export default function App() {
                     setActiveTab('profile');
                   }}
                   onStartDmCall={handleStartDmCall}
+                  onNotificationsCleared={() => {
+                    void apiRequest<{ unreadCount: number }>('/api/notifications/unread-count')
+                      .then((res) => setUnreadCount(Math.max(0, Number(res.unreadCount) || 0)))
+                      .catch(() => {});
+                  }}
                   onReportMessage={(target) => {
                     openReportPage({
                       targetType: target.targetType,
@@ -2028,6 +2067,14 @@ export default function App() {
                   onRequireAuth={() => setAuthModalOpen(true)}
                 />
               )}
+
+              {activeTab === 'dev' && (
+                <DeveloperPortalView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onOpenCommunities={() => setActiveTab('communities')}
+                />
+              )}
             </Suspense>
           </>
         )}
@@ -2158,6 +2205,14 @@ export default function App() {
         currentUser={currentUser}
         onAcknowledged={({ latestUpdateVersion, user }) => {
           setGuestDismissedUpdateVer(latestUpdateVersion);
+          try {
+            window.localStorage.setItem('hoppic_guest_dismissed_update_ver', latestUpdateVersion);
+          } catch {
+            // ignore
+          }
+          setUpdatesState((prev) =>
+            prev ? { ...prev, hasUnacknowledged: false, needsPolicyReview: false } : prev,
+          );
           if (user !== undefined) setCurrentUser(user);
           void refreshUpdates();
         }}

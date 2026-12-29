@@ -532,6 +532,28 @@ export interface MutualFriendRecord {
 
 export type GroupRole = 'Owner' | 'Admin' | 'Moderator' | 'Helper' | 'VIP' | 'Member';
 
+export type CommunityRolePermission =
+  | 'manage_server'
+  | 'manage_channels'
+  | 'manage_roles'
+  | 'manage_messages'
+  | 'kick_members'
+  | 'mute_members'
+  | 'pin_messages'
+  | 'create_events'
+  | 'manage_giveaways'
+  | 'send_messages'
+  | 'mention_everyone';
+
+export interface CommunityCustomRole {
+  id: string;
+  name: string;
+  color: string;
+  permissions: CommunityRolePermission[];
+  hoist?: boolean;
+  position: number;
+}
+
 export interface CommunityGroupRecord {
   id: string;
   name: string;
@@ -552,6 +574,7 @@ export interface CommunityGroupRecord {
   rules: string[];
   sectionsOrder: Array<'chat' | 'showcase' | 'events' | 'leaderboard' | 'featured' | 'activity'>;
   channels?: CommunityChannelRecord[];
+  customRoles?: CommunityCustomRole[];
   vanityCode?: string | null;
   slowmodeSeconds?: number;
   verificationLevel?: 'none' | 'low' | 'medium' | 'high';
@@ -634,6 +657,7 @@ export interface CommunityChannelRecord {
   category: string;
   kind: 'text' | 'announcement' | 'showcase' | 'voice';
   description?: string;
+  slowmodeSeconds?: number;
 }
 
 export interface CommunityRoomMessageRecord {
@@ -650,6 +674,7 @@ export interface CommunityRoomMessageRecord {
   senderAvatarUrl: string;
   senderRole: GroupRole;
   body: string;
+  editedAt?: string | null;
   createdAt: string;
 }
 
@@ -913,6 +938,7 @@ export interface UserActivityItem {
   title: string;
   detail: string;
   targetId?: string | null;
+  read?: boolean;
   createdAt: string;
 }
 

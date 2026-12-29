@@ -34,8 +34,11 @@ import { copyTextToClipboard } from '../lib/share';
 
 type HqTab = 'training' | 'handbook' | 'operations';
 
+type StaffTrack = 'All' | 'Moderation' | 'Trust & Safety' | 'Support' | 'Appeals';
+
 interface TrainingModule {
   id: string;
+  track: Exclude<StaffTrack, 'All'>;
   title: string;
   duration: string;
   summary: string;
@@ -49,6 +52,7 @@ interface TrainingModule {
 const TRAINING_MODULES: TrainingModule[] = [
   {
     id: 'mod_core_values',
+    track: 'Moderation',
     title: '01. Core Principles & Neutral Enforcement',
     duration: '4 min',
     summary: 'Apply rules consistently based on behavior and evidence — never personal opinion, creator follower count, or mood.',
@@ -68,6 +72,7 @@ const TRAINING_MODULES: TrainingModule[] = [
   },
   {
     id: 'mod_triage_escalation',
+    track: 'Trust & Safety',
     title: '02. Report Triage & Urgent Escalation',
     duration: '5 min',
     summary: 'Sort incoming queues cleanly by severity so critical safety threats never wait behind low-priority spam.',
@@ -87,6 +92,7 @@ const TRAINING_MODULES: TrainingModule[] = [
   },
   {
     id: 'mod_deescalation',
+    track: 'Support',
     title: '03. Conflict De-Escalation & Tone',
     duration: '4 min',
     summary: 'Stay calm, brief, and respectful. Firm neutrality defuses heated arguments much faster than arguing back.',
@@ -106,6 +112,7 @@ const TRAINING_MODULES: TrainingModule[] = [
   },
   {
     id: 'mod_privacy_pii',
+    track: 'Trust & Safety',
     title: '04. Privacy, PII & Security Discipline',
     duration: '3 min',
     summary: 'Staff access carries responsibility. Protect user emails, IPs, age-verification IDs, and internal discussions.',
@@ -125,6 +132,7 @@ const TRAINING_MODULES: TrainingModule[] = [
   },
   {
     id: 'mod_appeals_handoffs',
+    track: 'Appeals',
     title: '05. Fair Appeals & Cross-Team Handoffs',
     duration: '4 min',
     summary: 'Everyone deserves a fair second look from a different team member when contesting an action.',
@@ -141,6 +149,26 @@ const TRAINING_MODULES: TrainingModule[] = [
     ],
     correctIndex: 1,
     explanation: 'Independent second-look review prevents bias and ensures fair outcomes across HopPic.',
+  },
+  {
+    id: 'mod_server_roles',
+    track: 'Moderation',
+    title: '06. Community Servers, Roles & Live Rooms',
+    duration: '4 min',
+    summary: 'Coordinate effectively with community Owners & Admins while protecting members inside text and voice channels.',
+    keyPoints: [
+      'Check whether a dispute is a local server rule preference or a platform-wide HopPic violation.',
+      'Use temporary mutes/timeouts before permanent kicks when resolving first-time disruptions.',
+      'Document message IDs and screenshots before removing severe harassment so Appeals can verify context.',
+    ],
+    question: 'Two members are arguing loudly in a community voice lounge about a game tournament. No hate speech or threats occur. What should you do first?',
+    options: [
+      'Permanently ban both accounts from HopPic immediately.',
+      'Calmly ask both members to step back or move to DMs; use a short mute only if disruption continues.',
+      'Delete the entire community server.',
+    ],
+    correctIndex: 1,
+    explanation: 'Proportional intervention preserves friendly community spaces without escalating minor disputes.',
   },
 ];
 
@@ -313,6 +341,7 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
   defaultTab = 'training',
 }) => {
   const [tab, setTab] = useState<HqTab>(defaultTab);
+  const [trackFilter, setTrackFilter] = useState<StaffTrack>('All');
   const [passedIds, setPassedIds] = useState<string[]>(loadPassedModules);
   const [activeModId, setActiveModId] = useState<string>(TRAINING_MODULES[0].id);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -322,9 +351,14 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
   const [openHandbookId, setOpenHandbookId] = useState<string>(HANDBOOK_SECTIONS[0].id);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const filteredModules = useMemo(() => {
+    if (trackFilter === 'All') return TRAINING_MODULES;
+    return TRAINING_MODULES.filter((m) => m.track === trackFilter);
+  }, [trackFilter]);
+
   const activeModule = useMemo(
-    () => TRAINING_MODULES.find((m) => m.id === activeModId) || TRAINING_MODULES[0],
-    [activeModId],
+    () => TRAINING_MODULES.find((m) => m.id === activeModId) || filteredModules[0] || TRAINING_MODULES[0],
+    [activeModId, filteredModules],
   );
 
   const filteredHandbook = useMemo(() => {
@@ -340,7 +374,11 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
   }, [handbookQuery]);
 
   const progressPct = Math.round((passedIds.length / TRAINING_MODULES.length) * 100);
-  const allCertified = passedIds.length === TRAINING_MODULES.length;
+  const allCertified = progressPct >= 80;
+  const certId = useMemo(
+    () => `HP-CERT-${String(passedIds.length * 137 + 4209)}`,
+    [passedIds.length],
+  );
 
   function savePassed(next: string[]) {
     setPassedIds(next);
@@ -440,10 +478,35 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
 
       {/* TAB 1: INTERACTIVE TRAINING PROCESS */}
       {tab === 'training' && (
+        <div className="space-y-4">
+          {/* Track Filter Bar */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['All', 'Moderation', 'Trust & Safety', 'Support', 'Appeals'] as StaffTrack[]).map((tr) => (
+              <button
+                key={tr}
+                type="button"
+                onClick={() => {
+                  setTrackFilter(tr);
+                  const first = tr === 'All' ? TRAINING_MODULES[0] : TRAINING_MODULES.find((m) => m.track === tr);
+                  if (first) setActiveModId(first.id);
+                  setSelectedOption(null);
+                  setQuizFeedback(null);
+                }}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                  trackFilter === tr
+                    ? 'bg-[#1677FF] text-white'
+                    : 'bg-[#091b33] text-[#B8E7FF] hover:bg-white/10'
+                }`}
+              >
+                {tr}
+              </button>
+            ))}
+          </div>
+
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="space-y-2 lg:col-span-4">
             <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-semibold text-[#9CC5FF]">Modules</span>
+              <span className="text-xs font-semibold text-[#9CC5FF]">Modules (Pass ≥ 80%)</span>
               {passedIds.length > 0 && (
                 <button
                   type="button"
@@ -455,11 +518,11 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] text-[#75AFFF] hover:text-white"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  <span>Reset</span>
+                  <span>Retake All</span>
                 </button>
               )}
             </div>
-            {TRAINING_MODULES.map((m) => {
+            {filteredModules.map((m) => {
               const done = passedIds.includes(m.id);
               const isSelected = m.id === activeModule.id;
               return (
@@ -479,7 +542,9 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="truncate text-xs font-bold">{m.title}</div>
-                    <div className="mt-0.5 text-[11px] text-[#75AFFF]">{m.duration}</div>
+                    <div className="mt-0.5 text-[11px] text-[#75AFFF]">
+                      {m.track} · {m.duration}
+                    </div>
                   </div>
                   {done ? (
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -491,14 +556,28 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
             })}
 
             {allCertified && (
-              <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-4 text-xs text-emerald-100">
+              <div className="space-y-2.5 rounded-xl border border-emerald-400/40 bg-gradient-to-br from-emerald-500/15 to-[#091b33] p-4 text-xs text-emerald-100">
                 <div className="flex items-center gap-2 font-bold text-emerald-300">
                   <Sparkles className="h-4 w-4" />
-                  <span>Training Complete</span>
+                  <span>Staff Certified ({progressPct}%)</span>
                 </div>
-                <p className="mt-1 leading-relaxed text-emerald-100/85">
-                  You passed all 5 HopPic Moderation modules! You are ready for supervised queue duty and Appeals shadowing.
+                <p className="leading-relaxed text-emerald-100/85">
+                  Certificate ID: <strong className="font-mono text-white">{certId}</strong>. You passed the HopPic Academy threshold and are cleared for supervised queue duty.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyTextToClipboard(
+                      `HopPic Staff Academy Certificate · ID: ${certId} · Score: ${progressPct}% (${passedIds.length}/${TRAINING_MODULES.length} modules passed)`,
+                    );
+                    setCopiedKey('cert');
+                    window.setTimeout(() => setCopiedKey((c) => (c === 'cert' ? null : c)), 1800);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-500/25 px-3 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/35"
+                >
+                  {copiedKey === 'cert' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedKey === 'cert' ? 'Copied!' : 'Copy Certificate ID'}</span>
+                </button>
               </div>
             )}
           </div>
@@ -600,6 +679,7 @@ export const ModerationHqView: React.FC<ModerationHqViewProps> = ({
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
 

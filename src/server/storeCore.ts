@@ -243,6 +243,8 @@ export interface StoredDatabase {
     groupId: string;
     userId: string;
     role: 'Owner' | 'Admin' | 'Moderator' | 'Helper' | 'VIP' | 'Member';
+    customRoleIds?: string[];
+    mutedUntil?: string | null;
   }>;
   events: GroupEventRecord[];
   eventRsvps: Array<{ eventId: string; userId: string; status: 'going' | 'interested' | 'cant_attend' }>;

@@ -1771,10 +1771,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--hp-bg)]">
-      {/* Desktop Stage + Right Conversation Dock */}
-      <div className="flex h-full w-full items-center justify-center gap-6 lg:px-6 lg:py-4">
+      {/* Desktop Stage + Right Conversation Dock (Full-Screen) */}
+      <div className="flex h-full w-full items-center justify-center gap-0 lg:gap-4 lg:p-0">
         <div
-          className={`relative h-full w-full overflow-hidden lg:h-[calc(100vh-2rem)] lg:max-h-[840px] lg:w-auto lg:aspect-[9/16] lg:rounded-xl lg:border lg:border-[var(--hp-border)] ${
+          className={`relative h-full w-full overflow-hidden lg:h-full lg:max-h-none lg:w-auto lg:min-w-[min(100%,calc(100vh*9/16))] lg:flex-1 lg:max-w-[calc(100vh*9/16)] lg:rounded-none lg:border-0 ${
             videos.length > 0 ? 'bg-black' : 'bg-[var(--hp-surface)]'
           }`}
         >

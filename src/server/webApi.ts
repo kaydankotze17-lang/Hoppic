@@ -401,6 +401,7 @@ function recordUserActivity(
     title: title.slice(0, 100),
     detail: detail.slice(0, 220),
     targetId,
+    read: false,
     createdAt: new Date().toISOString(),
   };
   db.activities.unshift(item);
@@ -5133,6 +5134,8 @@ register('GET', '/api/groups/:id/room', (ctx) => {
             displayName: u.displayName,
             avatarUrl: u.avatarUrl || '',
             role: m.role,
+            customRoleIds: Array.isArray(m.customRoleIds) ? m.customRoleIds : [],
+            mutedUntil: m.mutedUntil || null,
           }
         : null;
     })
@@ -5171,6 +5174,13 @@ register('POST', '/api/groups/:id/messages', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
   const body = await ctx.bodyJson();
+  const actorMem = ctx.db.groupMemberships.find(
+    (m) => m.groupId === ctx.params.id && m.userId === ctx.currentUser!.id,
+  );
+  if (actorMem?.mutedUntil && Date.parse(actorMem.mutedUntil) > Date.now()) {
+    const minsLeft = Math.max(1, Math.ceil((Date.parse(actorMem.mutedUntil) - Date.now()) / 60_000));
+    return jsonResponse({ error: `You are muted in this server for ${minsLeft} more min.` }, 403);
+  }
   const res = postCommunityRoomMessage(ctx.db, ctx.currentUser!, ctx.params.id, String(body['body'] || ''));
   if (!res.ok) return jsonResponse({ error: res.error }, res.status);
   const msg = res.message as typeof res.message & {
@@ -11317,6 +11327,76 @@ register('PATCH', '/api/groups/:id/messages/:msgId/pin', async (ctx) => {
   return jsonResponse({ ok: true, message: msg });
 });
 
+function memberHasGroupPermission(
+  db: StoredDatabase,
+  groupId: string,
+  userId: string,
+  perm:
+    | 'manage_server'
+    | 'manage_channels'
+    | 'manage_roles'
+    | 'manage_messages'
+    | 'kick_members'
+    | 'mute_members'
+    | 'pin_messages'
+    | 'create_events'
+    | 'manage_giveaways'
+    | 'send_messages'
+    | 'mention_everyone',
+): boolean {
+  const mem = db.groupMemberships.find((m) => m.groupId === groupId && m.userId === userId);
+  if (!mem) return false;
+  if (mem.role === 'Owner' || mem.role === 'Admin') return true;
+  if (mem.role === 'Moderator' && ['manage_messages', 'kick_members', 'mute_members', 'pin_messages', 'create_events'].includes(perm)) {
+    return true;
+  }
+  const group = db.groups.find((g) => g.id === groupId);
+  if (!group || !Array.isArray(group.customRoles) || !Array.isArray(mem.customRoleIds)) return false;
+  return group.customRoles.some(
+    (r) => mem.customRoleIds!.includes(r.id) && Array.isArray(r.permissions) && r.permissions.includes(perm),
+  );
+}
+
+register('PATCH', '/api/groups/:id/messages/:msgId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const msg = (db.roomMessages || []).find((m) => m.id === ctx.params.msgId && m.groupId === ctx.params.id);
+  if (!msg) return jsonResponse({ error: 'Message not found.' }, 404);
+  if (msg.senderId !== actor.id) {
+    return jsonResponse({ error: 'You can only edit your own messages.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const nextText = String(body['body'] || '').trim().slice(0, 2000);
+  if (!nextText) return jsonResponse({ error: 'Message cannot be empty.' }, 400);
+  msg.body = nextText;
+  (msg as { editedAt?: string }).editedAt = new Date().toISOString();
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, message: msg });
+});
+
+register('DELETE', '/api/groups/:id/messages/:msgId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const list = db.roomMessages || [];
+  const idx = list.findIndex((m) => m.id === ctx.params.msgId && m.groupId === ctx.params.id);
+  if (idx < 0) return jsonResponse({ error: 'Message not found.' }, 404);
+  const msg = list[idx];
+  const isOwnerOrMod =
+    msg.senderId === actor.id ||
+    memberHasGroupPermission(db, ctx.params.id, actor.id, 'manage_messages') ||
+    ['admin', 'founder', 'super_admin', 'moderator'].includes(actor.role);
+  if (!isOwnerOrMod) {
+    return jsonResponse({ error: 'You do not have permission to delete this message.' }, 403);
+  }
+  list.splice(idx, 1);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, deletedId: ctx.params.msgId });
+});
+
 // ============================================================================
 // BUYABLE HYPE PROMO CODES (HIGH-VALUE HOPCOINS SINKS)
 // ============================================================================
@@ -11576,9 +11656,15 @@ register('POST', '/api/calls/end', async (ctx) => {
 register('GET', '/api/notifications/unread-count', (ctx) => {
   const user = ctx.currentUser;
   if (!user) return jsonResponse({ unreadCount: 0, unreadActivities: 0, unreadMessages: 0 });
-  const unreadActivities = (ctx.db.activities || []).filter(
-    (a) => a.userId === user.id && !(a as { read?: boolean }).read,
-  ).length;
+  const cutoffMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const unreadActivities = (ctx.db.activities || []).filter((a) => {
+    if (a.userId !== user.id) return false;
+    if (a.read === true) return false;
+    if (a.read === false) return true;
+    // Legacy items created before read tracking existed: ignore ancient ones (> 7 days old)
+    const ts = Date.parse(a.createdAt || '');
+    return Number.isFinite(ts) && ts >= cutoffMs;
+  }).length;
   const unreadMessages = (ctx.db.threads || [])
     .filter((t) => t.participantIds.includes(user.id))
     .reduce((sum, t) => {
@@ -11595,6 +11681,57 @@ register('GET', '/api/notifications/unread-count', (ctx) => {
     unreadCount: unreadActivities + unreadMessages,
     unreadActivities,
     unreadMessages,
+  });
+});
+
+register('POST', '/api/notifications/mark-read', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const user = ctx.currentUser!;
+  const body = await ctx.bodyJson().catch(() => ({} as Record<string, unknown>));
+  let markedActivities = 0;
+  for (const a of db.activities || []) {
+    if (a.userId === user.id && a.read !== true) {
+      a.read = true;
+      markedActivities += 1;
+    }
+  }
+  let markedMessages = 0;
+  if (body['includeMessages'] === true) {
+    const userThreadIds = new Set(
+      (db.threads || []).filter((t) => t.participantIds.includes(user.id)).map((t) => t.id),
+    );
+    for (const m of db.messages || []) {
+      if (userThreadIds.has(m.threadId) && m.senderId !== user.id) {
+        if (!Array.isArray(m.readByUserIds)) m.readByUserIds = [];
+        if (!m.readByUserIds.includes(user.id)) {
+          m.readByUserIds.push(user.id);
+          markedMessages += 1;
+        }
+      }
+    }
+  }
+  await ctx.adapter.saveDb(db);
+  const unreadMessages = (db.threads || [])
+    .filter((t) => t.participantIds.includes(user.id))
+    .reduce((sum, t) => {
+      const cnt = (db.messages || []).filter(
+        (m) =>
+          m.threadId === t.id &&
+          m.senderId !== user.id &&
+          !(m.deletedForUserIds || []).includes(user.id) &&
+          !(m.readByUserIds || []).includes(user.id),
+      ).length;
+      return sum + cnt;
+    }, 0);
+  return jsonResponse({
+    ok: true,
+    markedActivities,
+    markedMessages,
+    unreadActivities: 0,
+    unreadMessages,
+    unreadCount: unreadMessages,
   });
 });
 
@@ -12002,6 +12139,241 @@ register('DELETE', '/api/groups/:id/members/:userId', async (ctx) => {
   db.groupMemberships.splice(targetIdx, 1);
   await ctx.adapter.saveDb(db);
   return jsonResponse({ ok: true });
+});
+
+// Edit Channel (name, category, description, slowmode)
+register('PATCH', '/api/groups/:id/channels/:channelId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  if (!memberHasGroupPermission(db, group.id, actor.id, 'manage_channels')) {
+    return jsonResponse({ error: 'Insufficient permission to edit channels.' }, 403);
+  }
+  const ch = (group.channels || []).find((c) => c.id === ctx.params.channelId);
+  if (!ch) return jsonResponse({ error: 'Channel not found.' }, 404);
+  const body = await ctx.bodyJson();
+  if (typeof body['name'] === 'string') {
+    const clean = body['name'].trim().toLowerCase().replace(/[^a-z0-9-_]+/g, '-').slice(0, 32);
+    if (clean) ch.name = clean;
+  }
+  if (typeof body['category'] === 'string' && body['category'].trim()) {
+    ch.category = body['category'].trim().slice(0, 36);
+  }
+  if (typeof body['description'] === 'string') {
+    ch.description = body['description'].trim().slice(0, 140);
+  }
+  if (typeof body['slowmodeSeconds'] === 'number' && Number.isFinite(body['slowmodeSeconds'])) {
+    ch.slowmodeSeconds = Math.max(0, Math.min(3600, Math.floor(body['slowmodeSeconds'])));
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, channel: ch, channels: group.channels });
+});
+
+// Custom Roles CRUD & Assignment
+const VALID_ROLE_PERMS = new Set([
+  'manage_server',
+  'manage_channels',
+  'manage_roles',
+  'manage_messages',
+  'kick_members',
+  'mute_members',
+  'pin_messages',
+  'create_events',
+  'manage_giveaways',
+  'send_messages',
+  'mention_everyone',
+]);
+
+register('POST', '/api/groups/:id/roles', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  if (!memberHasGroupPermission(db, group.id, actor.id, 'manage_roles')) {
+    return jsonResponse({ error: 'You need Manage Roles permission to create roles.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const name = String(body['name'] || '').trim().slice(0, 32);
+  if (!name) return jsonResponse({ error: 'Role name is required.' }, 400);
+  const rawColor = String(body['color'] || '#38bdf8').trim();
+  const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : '#38bdf8';
+  const permissions = Array.isArray(body['permissions'])
+    ? Array.from(new Set(body['permissions'].map(String).filter((p) => VALID_ROLE_PERMS.has(p))))
+    : ['send_messages'];
+  if (!Array.isArray(group.customRoles)) group.customRoles = [];
+  if (group.customRoles.length >= 25) {
+    return jsonResponse({ error: 'Maximum of 25 custom roles per server reached.' }, 400);
+  }
+  const role = {
+    id: `role_${crypto.randomBytes(4).toString('hex')}`,
+    name,
+    color,
+    permissions: permissions as import('../shared/types').CommunityRolePermission[],
+    hoist: body['hoist'] !== false,
+    position: group.customRoles.length + 1,
+  };
+  group.customRoles.push(role);
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, role, customRoles: group.customRoles }, 201);
+});
+
+register('PATCH', '/api/groups/:id/roles/:roleId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  if (!memberHasGroupPermission(db, group.id, actor.id, 'manage_roles')) {
+    return jsonResponse({ error: 'You need Manage Roles permission to edit roles.' }, 403);
+  }
+  const role = (group.customRoles || []).find((r) => r.id === ctx.params.roleId);
+  if (!role) return jsonResponse({ error: 'Role not found.' }, 404);
+  const body = await ctx.bodyJson();
+  if (typeof body['name'] === 'string' && body['name'].trim()) role.name = body['name'].trim().slice(0, 32);
+  if (typeof body['color'] === 'string' && /^#[0-9a-fA-F]{6}$/.test(body['color'].trim())) {
+    role.color = body['color'].trim().toLowerCase();
+  }
+  if (Array.isArray(body['permissions'])) {
+    role.permissions = Array.from(
+      new Set(body['permissions'].map(String).filter((p) => VALID_ROLE_PERMS.has(p))),
+    ) as import('../shared/types').CommunityRolePermission[];
+  }
+  if (typeof body['hoist'] === 'boolean') role.hoist = body['hoist'];
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, role, customRoles: group.customRoles });
+});
+
+register('DELETE', '/api/groups/:id/roles/:roleId', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  if (!memberHasGroupPermission(db, group.id, actor.id, 'manage_roles')) {
+    return jsonResponse({ error: 'You need Manage Roles permission to delete roles.' }, 403);
+  }
+  group.customRoles = (group.customRoles || []).filter((r) => r.id !== ctx.params.roleId);
+  for (const m of db.groupMemberships) {
+    if (m.groupId === group.id && Array.isArray(m.customRoleIds)) {
+      m.customRoleIds = m.customRoleIds.filter((id) => id !== ctx.params.roleId);
+    }
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, customRoles: group.customRoles });
+});
+
+register('POST', '/api/groups/:id/members/:userId/roles', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  if (!memberHasGroupPermission(db, group.id, actor.id, 'manage_roles')) {
+    return jsonResponse({ error: 'You need Manage Roles permission to assign roles.' }, 403);
+  }
+  const targetMem = db.groupMemberships.find(
+    (m) => m.groupId === group.id && m.userId === ctx.params.userId,
+  );
+  if (!targetMem) return jsonResponse({ error: 'Member not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const validRoleIds = new Set((group.customRoles || []).map((r) => r.id));
+  if (Array.isArray(body['customRoleIds'])) {
+    targetMem.customRoleIds = Array.from(
+      new Set(body['customRoleIds'].map(String).filter((id) => validRoleIds.has(id))),
+    );
+  } else if (typeof body['toggleRoleId'] === 'string' && validRoleIds.has(body['toggleRoleId'])) {
+    const curr = new Set(Array.isArray(targetMem.customRoleIds) ? targetMem.customRoleIds : []);
+    if (curr.has(body['toggleRoleId'])) curr.delete(body['toggleRoleId']);
+    else curr.add(body['toggleRoleId']);
+    targetMem.customRoleIds = Array.from(curr);
+  }
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({ ok: true, member: targetMem });
+});
+
+register('POST', '/api/groups/:id/members/:userId/moderate', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const db = ctx.db;
+  const actor = ctx.currentUser!;
+  const group = db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community not found.' }, 404);
+  const body = await ctx.bodyJson();
+  const action = String(body['action'] || '').trim();
+  const targetIdx = db.groupMemberships.findIndex(
+    (m) => m.groupId === group.id && m.userId === ctx.params.userId,
+  );
+  if (targetIdx < 0) return jsonResponse({ error: 'Member not found.' }, 404);
+  const target = db.groupMemberships[targetIdx];
+  if (target.role === 'Owner') {
+    return jsonResponse({ error: 'Cannot moderate the server owner.' }, 403);
+  }
+  if (action === 'kick') {
+    if (!memberHasGroupPermission(db, group.id, actor.id, 'kick_members')) {
+      return jsonResponse({ error: 'Missing Kick Members permission.' }, 403);
+    }
+    db.groupMemberships.splice(targetIdx, 1);
+    await ctx.adapter.saveDb(db);
+    return jsonResponse({ ok: true, action: 'kick', userId: ctx.params.userId });
+  }
+  if (action === 'mute') {
+    if (!memberHasGroupPermission(db, group.id, actor.id, 'mute_members')) {
+      return jsonResponse({ error: 'Missing Mute Members permission.' }, 403);
+    }
+    const mins = Math.max(1, Math.min(10080, Number(body['durationMinutes']) || 60));
+    target.mutedUntil = new Date(Date.now() + mins * 60_000).toISOString();
+    await ctx.adapter.saveDb(db);
+    return jsonResponse({ ok: true, action: 'mute', mutedUntil: target.mutedUntil });
+  }
+  if (action === 'unmute') {
+    if (!memberHasGroupPermission(db, group.id, actor.id, 'mute_members')) {
+      return jsonResponse({ error: 'Missing Mute Members permission.' }, 403);
+    }
+    target.mutedUntil = null;
+    await ctx.adapter.saveDb(db);
+    return jsonResponse({ ok: true, action: 'unmute', mutedUntil: null });
+  }
+  return jsonResponse({ error: 'Unsupported moderation action.' }, 400);
+});
+
+// Developer Portal Overview (all servers & bots managed by current user)
+register('GET', '/api/dev/overview', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  const manageableGroupIds = new Set(
+    ctx.db.groupMemberships
+      .filter((m) => m.userId === actor.id && ['Owner', 'Admin', 'Moderator'].includes(m.role))
+      .map((m) => m.groupId),
+  );
+  const servers = ctx.db.groups
+    .filter((g) => manageableGroupIds.has(g.id))
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      category: g.category,
+      memberCount: ctx.db.groupMemberships.filter((m) => m.groupId === g.id).length,
+      bots: (g.bots || []).map((b) => ({ ...b })),
+    }));
+  const totalBots = servers.reduce((sum, s) => sum + s.bots.length, 0);
+  const totalInvocations = servers.reduce(
+    (sum, s) => sum + s.bots.reduce((bs, b) => bs + (b.invocationsCount || 0), 0),
+    0,
+  );
+  return jsonResponse({
+    servers,
+    totalBots,
+    totalInvocations,
+    apiBasePath: '/api/groups/:groupId/bots/:botId/run',
+  });
 });
 
 // Community Bots & Sandbox API

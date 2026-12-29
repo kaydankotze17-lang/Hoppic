@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
+  Copy,
   Film,
   Flag,
   ImagePlus,
@@ -53,6 +54,7 @@ interface InboxViewProps {
   onOpenSafetyCentre: () => void;
   onOpenVideoInFeed?: (videoId: string) => void;
   onOpenCreatorProfile?: (creatorId: string) => void;
+  onNotificationsCleared?: () => void;
   onReportMessage?: (target: { targetType: 'message'; targetId: string; targetLabel: string }) => void;
   onStartDmCall?: (opts: {
     targetUserId: string;
@@ -111,6 +113,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
   onOpenSafetyCentre,
   onOpenVideoInFeed,
   onOpenCreatorProfile,
+  onNotificationsCleared,
   onReportMessage,
   onStartDmCall,
 }) => {
@@ -224,6 +227,35 @@ export const InboxView: React.FC<InboxViewProps> = ({
     if (!selectedThreadId || !currentUser) return;
     void markThreadRead(selectedThreadId);
   }, [selectedThreadId, currentUser, markThreadRead]);
+
+  // Clear stuck activity notification counts when opening Inbox
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    void apiRequest('/api/notifications/mark-read', {
+      method: 'POST',
+      body: JSON.stringify({ includeMessages: false }),
+    })
+      .then(() => {
+        onNotificationsCleared?.();
+      })
+      .catch(() => {
+        // ignore passive error
+      });
+  }, [currentUser?.id, onNotificationsCleared]);
+
+  async function handleMarkAllRead() {
+    if (!currentUser) return;
+    try {
+      await apiRequest('/api/notifications/mark-read', {
+        method: 'POST',
+        body: JSON.stringify({ includeMessages: true }),
+      });
+      setThreads((prev) => prev.map((t) => ({ ...t, unreadCount: 0 })));
+      onNotificationsCleared?.();
+    } catch {
+      // ignore
+    }
+  }
 
   // Prune expired typing indicators every 1.5s
   useEffect(() => {
@@ -630,12 +662,12 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
   return (
     <div
-      className={`mx-auto flex max-w-7xl flex-col overflow-hidden bg-[var(--hp-bg)] lg:px-6 lg:py-5 ${
+      className={`flex w-full max-w-none flex-col overflow-hidden bg-[var(--hp-bg)] ${
         mobileThreadOpen ? 'hp-app-shell' : 'hp-below-nav'
       }`}
     >
-      {/* Main Messaging Shell */}
-      <div className="hp-glass grid min-h-0 flex-1 grid-cols-1 overflow-hidden border-[#123B68] bg-gradient-to-br from-[#071426] via-[#091b33] to-[#071426] shadow-[0_24px_70px_rgba(0,0,0,0.45)] lg:grid-cols-12 lg:rounded-2xl lg:border">
+      {/* Main Full-Screen Messaging Shell */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden bg-gradient-to-br from-[#071426] via-[#091b33] to-[#071426] lg:grid-cols-12">
         {/* LEFT PANE: CONVERSATION LIST (Hidden on mobile when thread screen is active) */}
         <section
           className={`flex min-h-0 flex-col border-r border-[#123B68]/80 bg-[#050f1e]/60 lg:col-span-4 ${
@@ -655,6 +687,17 @@ export const InboxView: React.FC<InboxViewProps> = ({
               <p className="text-[11px] text-[var(--hp-muted)]">Real-time chat · GIFs · Video shares</p>
             </div>
             <div className="flex items-center gap-1.5">
+              {totalUnread > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleMarkAllRead()}
+                  title="Mark all notifications & DMs read"
+                  className="flex h-9 items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-[11px] font-semibold text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Read all</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowNewThread((v) => !v)}
@@ -1163,22 +1206,34 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void handleDeleteMessage(m.id, 'self')}
-                                  className="hover:underline"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(m.body || '');
+                                  }}
+                                  title="Copy message"
+                                  className="inline-flex items-center gap-0.5 hover:text-[var(--hp-text)]"
                                 >
-                                  Hide
+                                  <Copy className="h-2.5 w-2.5" />
+                                  Copy
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteMessage(m.id, 'self')}
+                                  className="inline-flex items-center gap-0.5 hover:text-rose-300 hover:underline"
+                                >
+                                  <Trash2 className="h-2.5 w-2.5" />
+                                  Delete
                                 </button>
                                 {mine && (
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteMessage(m.id, 'unsend')}
-                                    className="inline-flex items-center gap-0.5 hover:underline"
+                                    className="inline-flex items-center gap-0.5 hover:text-rose-300 hover:underline"
                                   >
                                     <Undo2 className="h-2.5 w-2.5" />
                                     Unsend
                                   </button>
                                 )}
-                                {!mine && onReportMessage && (
+                                {onReportMessage && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1188,7 +1243,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                         targetLabel: `Message excerpt: "${m.body.slice(0, 60)}"`,
                                       })
                                     }
-                                    className="inline-flex items-center gap-0.5 hover:underline"
+                                    className="inline-flex items-center gap-0.5 hover:text-amber-300 hover:underline"
                                   >
                                     <Flag className="h-2.5 w-2.5" />
                                     Report

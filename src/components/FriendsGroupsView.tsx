@@ -10,10 +10,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Bell,
-  Bot,
   Calendar,
   Compass,
+  Copy,
   Crown,
+  Flag,
   Flame,
   Gift,
   Hash,
@@ -21,6 +22,7 @@ import {
   Lock,
   Megaphone,
   MessageCircle,
+  Pencil,
   Pin,
   Plus,
   Radio,
@@ -31,6 +33,7 @@ import {
   ShieldAlert,
   SmilePlus,
   Sparkles,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -51,6 +54,7 @@ import type {
 import { formatCommentDateTime } from '../shared/videoPlayback';
 import { AvatarWithDecor } from './AvatarWithDecor';
 import { CommunityHubDrawer } from './CommunityHubDrawer';
+import { ServerRolesModal } from './ServerRolesModal';
 import { CustomSelect } from './ui/CustomSelect';
 
 interface RoomMemberSummary {
@@ -59,6 +63,8 @@ interface RoomMemberSummary {
   displayName: string;
   avatarUrl: string;
   role: GroupRole;
+  customRoleIds?: string[];
+  mutedUntil?: string | null;
 }
 
 interface FriendsGroupsViewProps {
@@ -69,7 +75,12 @@ interface FriendsGroupsViewProps {
   onOpenDirectChat?: (target: { userId: string; username: string; displayName: string }) => void;
   onOpenLiveStream?: (streamId?: string) => void;
   onStartGroupCall?: (opts: { roomId: string; title: string; mode: 'audio' | 'video' }) => void;
-  onOpenReportModal: (target: { targetType: 'group'; targetId: string; targetLabel: string }) => void;
+  onOpenDevPortal?: () => void;
+  onOpenReportModal: (target: {
+    targetType: 'group' | 'message';
+    targetId: string;
+    targetLabel: string;
+  }) => void;
 }
 
 const DEFAULT_CHANNELS: CommunityChannelRecord[] = [
@@ -114,12 +125,19 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   onOpenDirectChat,
   onOpenLiveStream,
   onStartGroupCall,
+  onOpenDevPortal,
   onOpenReportModal,
 }) => {
   const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>(
     mode === 'friends' ? 'mutual' : 'communities',
   );
   const [hubDrawerTab, setHubDrawerTab] = useState<'perks' | 'bots' | 'giveaways' | 'settings' | null>(null);
+  const [rolesModalOpen, setRolesModalOpen] = useState(false);
+  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
+  const [msgSearchQuery, setMsgSearchQuery] = useState('');
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingMsgBody, setEditingMsgBody] = useState('');
+  const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     if (mode === 'friends') setSectionTab('mutual');
@@ -277,16 +295,35 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const activeEvents = events.filter((e) => e.groupId === activeGroup?.id);
 
   const channelMessages = useMemo(() => {
+    const q = msgSearchQuery.trim().toLowerCase();
     return roomMessages.filter((m) => {
-      if (!m.channelId) return activeChannel?.id === 'general';
-      return m.channelId === activeChannel?.id;
+      const matchesChannel = !m.channelId ? activeChannel?.id === 'general' : m.channelId === activeChannel?.id;
+      if (!matchesChannel) return false;
+      if (!q) return true;
+      return (
+        m.body.toLowerCase().includes(q) ||
+        m.senderUsername.toLowerCase().includes(q) ||
+        (m.senderDisplayName || '').toLowerCase().includes(q)
+      );
     });
-  }, [roomMessages, activeChannel?.id]);
+  }, [roomMessages, activeChannel?.id, msgSearchQuery]);
 
   const pinnedMessages = useMemo(
     () => channelMessages.filter((m) => m.pinned),
     [channelMessages],
   );
+
+  const customRolesById = useMemo(() => {
+    const map = new Map<string, NonNullable<CommunityGroupRecord['customRoles']>[number]>();
+    for (const r of activeGroup?.customRoles || []) map.set(r.id, r);
+    return map;
+  }, [activeGroup?.customRoles]);
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, RoomMemberSummary>();
+    for (const m of roomMembers) map.set(m.userId, m);
+    return map;
+  }, [roomMembers]);
 
   const membersByRole = useMemo(() => {
     const map = new Map<GroupRole, RoomMemberSummary[]>();
@@ -1172,11 +1209,22 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      title="Bots & API"
-                      onClick={() => setHubDrawerTab('bots')}
-                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68]"
+                      title="Search Messages"
+                      onClick={() => setMsgSearchOpen((v) => !v)}
+                      className={`flex h-8 w-8 items-center justify-center rounded ${
+                        msgSearchOpen ? 'bg-[#123B68] text-white' : 'text-[#B8E7FF] hover:bg-[#123B68]'
+                      }`}
                     >
-                      <Bot className="h-4 w-4" />
+                      <Search className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Roles & Moderation"
+                      onClick={() => setRolesModalOpen(true)}
+                      className="inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                    >
+                      <Shield className="h-4 w-4 text-[#00CFFF]" />
+                      <span className="hidden sm:inline">Roles</span>
                     </button>
                     <button
                       type="button"
@@ -1398,6 +1446,29 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   </div>
                 ) : (
                   <>
+                    {/* Optional Channel Message Search Bar */}
+                    {msgSearchOpen && (
+                      <div className="flex items-center gap-2 border-b border-white/10 bg-[#050f1e] px-4 py-2">
+                        <Search className="h-4 w-4 shrink-0 text-[#75AFFF]" />
+                        <input
+                          type="text"
+                          value={msgSearchQuery}
+                          onChange={(e) => setMsgSearchQuery(e.target.value)}
+                          placeholder={`Search messages in #${activeChannel?.name || 'general'}...`}
+                          className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-[#75AFFF] focus:outline-none"
+                        />
+                        {msgSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setMsgSearchQuery('')}
+                            className="text-[11px] font-semibold text-[#75AFFF] hover:text-white"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Messages Stream */}
                     <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
                       <div className="mb-5 border-b border-white/10 pb-4">
@@ -1430,14 +1501,30 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       ) : channelMessages.length === 0 ? (
                         <p className="text-xs text-[#75AFFF]">Quiet in here… send the first message in #{activeChannel?.name}!</p>
                       ) : (
-                        channelMessages.map((m) => (
+                        channelMessages.map((m) => {
+                          const senderMem = memberById.get(m.senderId);
+                          const senderCustomRoles = (senderMem?.customRoleIds || [])
+                            .map((rid) => customRolesById.get(rid))
+                            .filter((r): r is NonNullable<typeof r> => Boolean(r));
+                          const primaryColor = senderCustomRoles[0]?.color;
+                          const isOwn = Boolean(currentUser && currentUser.id === m.senderId);
+                          const canDeleteMsg =
+                            isOwn ||
+                            canManageServer ||
+                            Boolean(currentUser && ['admin', 'founder', 'super_admin', 'moderator'].includes(currentUser.role));
+                          const actionsOpen = activeActionMsgId === m.id;
+                          return (
                           <div
                             key={m.id}
+                            onClick={() => setActiveActionMsgId((cur) => (cur === m.id ? null : m.id))}
                             className="group relative flex gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-[#0d223e]"
                           >
                             <button
                               type="button"
-                              onClick={() => onOpenCreatorProfile?.(m.senderId)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenCreatorProfile?.(m.senderId);
+                              }}
                               className="mt-0.5 shrink-0"
                             >
                               <AvatarWithDecor
@@ -1456,21 +1543,86 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                   <span className="truncate max-w-xs opacity-80">{m.replyPreview.body}</span>
                                 </div>
                               )}
-                              <div className="flex flex-wrap items-baseline gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => onOpenCreatorProfile?.(m.senderId)}
-                                  className={`text-sm font-bold hover:underline ${ROLE_COLOR[m.senderRole] || 'text-white'}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenCreatorProfile?.(m.senderId);
+                                  }}
+                                  className={`text-sm font-bold hover:underline ${!primaryColor ? ROLE_COLOR[m.senderRole] || 'text-white' : ''}`}
+                                  style={primaryColor ? { color: primaryColor } : undefined}
                                 >
                                   {m.senderDisplayName || m.senderUsername}
                                 </button>
                                 <span className="rounded bg-white/10 px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#ECF6FF]">
                                   {m.senderRole}
                                 </span>
+                                {senderCustomRoles.slice(0, 2).map((r) => (
+                                  <span
+                                    key={r.id}
+                                    className="rounded-full px-1.5 py-0.5 text-[9px] font-bold"
+                                    style={{
+                                      backgroundColor: `${r.color}25`,
+                                      color: r.color,
+                                      border: `1px solid ${r.color}55`,
+                                    }}
+                                  >
+                                    {r.name}
+                                  </span>
+                                ))}
                                 {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
-                                <span className="text-[10px] text-[#75AFFF]">{formatCommentDateTime(m.createdAt)}</span>
+                                <span className="text-[10px] text-[#75AFFF]">
+                                  {formatCommentDateTime(m.createdAt)}
+                                  {m.editedAt ? ' (edited)' : ''}
+                                </span>
                               </div>
-                              <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#ECF6FF]">{m.body}</p>
+
+                              {editingMsgId === m.id ? (
+                                <form
+                                  onClick={(e) => e.stopPropagation()}
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    if (!activeGroup || !editingMsgBody.trim()) return;
+                                    try {
+                                      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+                                        `/api/groups/${activeGroup.id}/messages/${m.id}`,
+                                        {
+                                          method: 'PATCH',
+                                          body: JSON.stringify({ body: editingMsgBody.trim() }),
+                                        },
+                                      );
+                                      setRoomMessages((prev) =>
+                                        prev.map((x) => (x.id === m.id ? { ...x, ...res.message } : x)),
+                                      );
+                                      setEditingMsgId(null);
+                                      setFeedback('Message updated.');
+                                    } catch (err2) {
+                                      setError(err2 instanceof Error ? err2.message : 'Failed to edit message.');
+                                    }
+                                  }}
+                                  className="mt-1.5 flex items-center gap-2"
+                                >
+                                  <input
+                                    value={editingMsgBody}
+                                    onChange={(e) => setEditingMsgBody(e.target.value)}
+                                    className="min-w-0 flex-1 rounded-lg border border-[#00CFFF]/50 bg-[#050f1e] px-2.5 py-1.5 text-xs text-white"
+                                    autoFocus
+                                  />
+                                  <button type="submit" className="rounded-lg bg-[#1677FF] px-3 py-1.5 text-[11px] font-bold text-white">
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingMsgId(null)}
+                                    className="rounded-lg px-2 py-1.5 text-[11px] text-[#75AFFF]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </form>
+                              ) : (
+                                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#ECF6FF]">{m.body}</p>
+                              )}
 
                               {/* Reactions row */}
                               {m.reactions && Object.keys(m.reactions).length > 0 && (
@@ -1481,7 +1633,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                       <button
                                         key={emoji}
                                         type="button"
-                                        onClick={() => void handleToggleReaction(m.id, emoji)}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void handleToggleReaction(m.id, emoji);
+                                        }}
                                         className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
                                           reacted
                                             ? 'border-[#1677FF] bg-[#1677FF]/25 text-white'
@@ -1497,8 +1652,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                               )}
                             </div>
 
-                            {/* Discord Hover Action Bar */}
-                            <div className="absolute right-2 -top-3 hidden items-center gap-0.5 rounded-lg border border-white/10 bg-[#091b33] p-0.5 shadow-lg group-hover:flex">
+                            {/* Full Message Action Bar (desktop hover + mobile tap) */}
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className={`absolute right-2 -top-3 z-10 items-center gap-0.5 rounded-lg border border-white/15 bg-[#091b33] p-0.5 shadow-lg ${
+                                actionsOpen ? 'flex' : 'hidden group-hover:flex'
+                              }`}
+                            >
                               <button
                                 type="button"
                                 title="React"
@@ -1515,6 +1675,30 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                               >
                                 <Reply className="h-3.5 w-3.5" />
                               </button>
+                              <button
+                                type="button"
+                                title="Copy text"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(m.body);
+                                  setFeedback('Message copied.');
+                                }}
+                                className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+                              {isOwn && (
+                                <button
+                                  type="button"
+                                  title="Edit message"
+                                  onClick={() => {
+                                    setEditingMsgId(m.id);
+                                    setEditingMsgBody(m.body);
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               {canManageServer && (
                                 <button
                                   type="button"
@@ -1525,6 +1709,41 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                   <Pin className="h-3.5 w-3.5" />
                                 </button>
                               )}
+                              {canDeleteMsg && (
+                                <button
+                                  type="button"
+                                  title="Delete message"
+                                  onClick={async () => {
+                                    if (!activeGroup) return;
+                                    try {
+                                      await apiRequest(`/api/groups/${activeGroup.id}/messages/${m.id}`, {
+                                        method: 'DELETE',
+                                      });
+                                      setRoomMessages((prev) => prev.filter((x) => x.id !== m.id));
+                                      setFeedback('Message deleted.');
+                                    } catch (err2) {
+                                      setError(err2 instanceof Error ? err2.message : 'Unable to delete message.');
+                                    }
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded text-rose-300 hover:bg-rose-500/20"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                title="Report message"
+                                onClick={() =>
+                                  onOpenReportModal({
+                                    targetType: 'message',
+                                    targetId: m.id,
+                                    targetLabel: `Server #${activeChannel?.name || 'general'}: "${m.body.slice(0, 60)}"`,
+                                  })
+                                }
+                                className="flex h-7 w-7 items-center justify-center rounded text-amber-300 hover:bg-amber-500/20"
+                              >
+                                <Flag className="h-3.5 w-3.5" />
+                              </button>
                             </div>
 
                             {reactPickerMsgId === m.id && (
@@ -1542,7 +1761,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                               </div>
                             )}
                           </div>
-                        ))
+                          );
+                        })
                       )}
                     </div>
 
@@ -1624,9 +1844,28 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 />
                                 <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#091b33] bg-[#10b981]" />
                               </div>
-                              <span className={`truncate text-xs font-semibold ${ROLE_COLOR[m.role]}`}>
-                                {m.displayName || m.username}
-                              </span>
+                              <div className="min-w-0">
+                                <span
+                                  className={`block truncate text-xs font-semibold ${
+                                    !(m.customRoleIds || []).length ? ROLE_COLOR[m.role] : ''
+                                  }`}
+                                  style={
+                                    (m.customRoleIds || []).length && customRolesById.get(m.customRoleIds![0])
+                                      ? { color: customRolesById.get(m.customRoleIds![0])!.color }
+                                      : undefined
+                                  }
+                                >
+                                  {m.displayName || m.username}
+                                </span>
+                                {(m.customRoleIds || []).length > 0 && customRolesById.get(m.customRoleIds![0]) && (
+                                  <span
+                                    className="block truncate text-[9px] font-bold opacity-85"
+                                    style={{ color: customRolesById.get(m.customRoleIds![0])!.color }}
+                                  >
+                                    {customRolesById.get(m.customRoleIds![0])!.name}
+                                  </span>
+                                )}
+                              </div>
                             </button>
                             {canManageServer && m.role !== 'Owner' && (
                               <select
@@ -1796,6 +2035,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           onGroupUpdated={(updated) => {
             setGroups((prev) => prev.map((g) => (g.id === updated.id ? { ...g, ...updated } : g)));
           }}
+        />
+      )}
+      {activeGroup && rolesModalOpen && (
+        <ServerRolesModal
+          open={rolesModalOpen}
+          group={activeGroup}
+          members={roomMembers}
+          canManage={canManageServer}
+          onClose={() => setRolesModalOpen(false)}
+          onUpdated={() => loadActiveRoom(activeGroup.id)}
+          onOpenDevPortal={onOpenDevPortal}
         />
       )}
     </div>
