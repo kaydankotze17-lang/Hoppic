@@ -592,7 +592,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     });
 
   return (
-    <div className="flex h-[calc(100dvh-56px)] lg:h-dvh flex-col bg-[var(--hp-bg)] text-[var(--hp-text)] overflow-hidden">
+    <div className="hp-below-nav flex flex-col bg-[var(--hp-bg)] text-[var(--hp-text)] overflow-hidden">
       {/* Compact Top Switcher Bar (hidden in dedicated Communities mode unless feedback/error shows) */}
       {(mode !== 'communities' || feedback || error) && (
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 sm:px-4">

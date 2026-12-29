@@ -1192,7 +1192,7 @@ export default function App() {
   ];
 
   return (
-    <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
+    <div className="hp-app-shell flex w-full overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
       {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
       <aside className="hp-glass hidden lg:flex w-60 shrink-0 flex-col overflow-hidden border-r border-[var(--hp-border)] p-3.5">
         <div className="shrink-0 px-1.5 pb-2">
@@ -1406,10 +1406,12 @@ export default function App() {
 
       {/* MAIN WORKSPACE VIEWPORT */}
       <main
-        className={`relative flex-1 overflow-y-auto overflow-x-hidden ${
-          (!soundLibraryOpen && activeTab === 'home') || (activeTab === 'inbox' && mobileInConversation)
-            ? ''
-            : 'pb-16 lg:pb-0'
+        className={`relative h-full min-h-0 flex-1 overflow-x-hidden ${
+          !soundLibraryOpen && activeTab === 'home'
+            ? 'overflow-hidden'
+            : activeTab === 'inbox' && mobileInConversation
+            ? 'overflow-y-auto'
+            : 'overflow-y-auto pb-16 lg:pb-0'
         }`}
       >
         {!isOnline && (
@@ -1461,7 +1463,7 @@ export default function App() {
           </div>
         )}
 
-        {regionStatus?.primaryNotice && activeTab !== 'legal' && activeTab !== 'support' && (
+        {regionStatus?.primaryNotice && activeTab !== 'home' && activeTab !== 'legal' && activeTab !== 'support' && (
           <div className="mx-auto max-w-5xl px-4 pt-3 sm:px-6">
             <RegionalNoticeCard
               countryCode={regionStatus.countryCode}

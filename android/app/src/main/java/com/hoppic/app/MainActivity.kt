@@ -107,7 +107,6 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(bgDark)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.apply {
                 javaScriptEnabled = true
                 javaScriptCanOpenWindowsAutomatically = true
@@ -268,6 +267,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         offlineView = buildOfflineRetryView()
+        swipeRefresh.isEnabled = false
         swipeRefresh.addView(webView)
         swipeRefresh.setOnRefreshListener {
             checkForWebOtaSync(force = true)

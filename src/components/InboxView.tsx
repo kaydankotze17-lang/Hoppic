@@ -630,8 +630,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
   return (
     <div
-      className={`mx-auto flex max-w-7xl flex-col overflow-hidden bg-[var(--hp-bg)] lg:h-[100dvh] lg:px-6 lg:py-5 ${
-        mobileThreadOpen ? 'h-[100dvh]' : 'h-[calc(100dvh-3.6rem)]'
+      className={`mx-auto flex max-w-7xl flex-col overflow-hidden bg-[var(--hp-bg)] lg:px-6 lg:py-5 ${
+        mobileThreadOpen ? 'hp-app-shell' : 'hp-below-nav'
       }`}
     >
       {/* Main Messaging Shell */}

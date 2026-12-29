@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>2</string>
 	<key>HOPPIC_BASE_URL</key>
-	<string>https://hoppic.pages.dev</string>
+	<string>https://hoppic.kaydankotze17.workers.dev</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>

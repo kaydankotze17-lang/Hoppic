@@ -499,7 +499,7 @@ export function SupportAiPanel({
   }
 
   const containerClass = fullPage
-    ? 'mx-auto flex h-[calc(100dvh-150px)] min-h-[440px] w-full max-w-6xl overflow-hidden lg:h-[calc(100dvh-120px)]'
+    ? 'mx-auto flex h-[calc(100vh-150px)] min-h-[440px] w-full max-w-6xl overflow-hidden lg:h-[calc(100vh-120px)]'
     : 'flex h-[560px] flex-col overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]';
 
   return (

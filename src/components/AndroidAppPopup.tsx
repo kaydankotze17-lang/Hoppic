@@ -36,14 +36,19 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
     return detectVisitorPlatform(navigator.userAgent);
   }, []);
 
-  // Wait 12 seconds after landing before offering the app-promotion popup
+  const isNativeWrapper = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /HopPicAndroid|HopPicIOS|\bElectron\//i.test(navigator.userAgent || '');
+  }, []);
+
+  // Wait before offering the app-promotion popup (skip when already inside a native/desktop app)
   useEffect(() => {
-    if (dismissed || isInstalled) return;
+    if (dismissed || isInstalled || isNativeWrapper) return;
     const timer = window.setTimeout(() => {
       setDelayElapsed(true);
     }, POPUP_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [dismissed, isInstalled]);
+  }, [dismissed, isInstalled, isNativeWrapper]);
 
   useEffect(() => {
     if (!modalOpen && (!delayElapsed || dismissed)) return;
@@ -119,7 +124,7 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
     };
   }, [appInfo, visitorPlatform]);
 
-  const showTimedPopup = delayElapsed && !dismissed && !isInstalled && !modalOpen;
+  const showTimedPopup = delayElapsed && !dismissed && !isInstalled && !isNativeWrapper && !modalOpen;
 
   return (
     <>

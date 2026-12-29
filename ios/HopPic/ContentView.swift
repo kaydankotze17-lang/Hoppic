@@ -4,7 +4,7 @@ import WebKit
 final class HopPicSyncModel: ObservableObject {
     // Set to your live deployed HopPic URL before signing & archiving
     static let baseUrlString = Bundle.main.object(forInfoDictionaryKey: "HOPPIC_BASE_URL") as? String
-        ?? "https://hoppic.pages.dev"
+        ?? "https://hoppic.kaydankotze17.workers.dev"
 
     @Published var reloadNonce: UUID = UUID()
     private var lastCheckedAt: Date = .distantPast
@@ -65,7 +65,7 @@ struct ContentView: View {
             url: URL(string: HopPicSyncModel.baseUrlString)!,
             reloadNonce: syncModel.reloadNonce
         )
-        .background(Color(red: 32/255, green: 33/255, blue: 36/255))
+        .background(Color(red: 7/255, green: 20/255, blue: 38/255))
         .ignoresSafeArea(.container, edges: .bottom)
         .onAppear {
             syncModel.checkWebOtaSync(force: true)
@@ -89,7 +89,7 @@ struct HopPicWebView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 HopPicIOS/1.1.0"
-        webView.backgroundColor = UIColor(red: 32/255, green: 33/255, blue: 36/255, alpha: 1)
+        webView.backgroundColor = UIColor(red: 7/255, green: 20/255, blue: 38/255, alpha: 1)
         webView.isOpaque = false
         webView.scrollView.bounces = true
         webView.navigationDelegate = context.coordinator
