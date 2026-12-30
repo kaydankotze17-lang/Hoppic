@@ -1,0 +1,523 @@
+/**
+ * @file src/shared/featureCatalog.ts
+ * @description Single source of truth for the complete HopPic Feature Catalog (downloadable inside
+ * Dev Station by core HopPic developers) and user-facing Patch Notes (shown inside What's New &
+ * Updates). Keep both updated whenever new features ship.
+ */
+
+export type FeatureStatus = 'live' | 'beta' | 'internal';
+export type PatchChangeType = 'new' | 'improved' | 'fixed';
+
+export interface FeatureItem {
+  id: string;
+  name: string;
+  summary: string;
+  status: FeatureStatus;
+}
+
+export interface FeatureCategory {
+  id: string;
+  title: string;
+  description: string;
+  items: FeatureItem[];
+}
+
+export interface PatchNoteEntry {
+  id: string;
+  version: string;
+  releasedAt: string;
+  title: string;
+  summary: string;
+  changes: Array<{
+    type: PatchChangeType;
+    text: string;
+  }>;
+}
+
+export const PLATFORM_VERSION = '2.4.0';
+export const FEATURE_CATALOG_UPDATED_AT = '2026-12-30';
+
+export const FEATURE_CATEGORIES: FeatureCategory[] = [
+  {
+    id: 'video-feed',
+    title: 'Video Feed & Discovery',
+    description: 'Full-screen short-form & landscape video playback with smart framing and algorithmic discovery.',
+    items: [
+      {
+        id: 'feed-vertical',
+        name: 'Full-Screen Vertical Feed',
+        summary: 'Smooth snap-scrolling For You and Following video streams with flush seek bar, captions, double-tap likes, and creator controls.',
+        status: 'live',
+      },
+      {
+        id: 'feed-landscape-framing',
+        name: 'Smart Landscape Video Framing',
+        summary: 'YouTube and widescreen videos play centered at full 16:9 ratio over a blurred ambient backdrop instead of awkward cropping.',
+        status: 'live',
+      },
+      {
+        id: 'feed-search',
+        name: 'Full-Screen Search & Trending',
+        summary: 'Search videos, creators, hashtags, sounds, Pulse posts, and Communities with trending discovery shelves.',
+        status: 'live',
+      },
+      {
+        id: 'feed-interactions',
+        name: 'Likes, Saves, Collections, Comments & Kudos',
+        summary: 'Threaded comments, bookmarking into custom Collections, share links, and 5 free Creator Kudos appreciation badges.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'pulse',
+    title: 'Pulse Microblog',
+    description: 'Fast text, media, and conversation posts built natively into HopPic.',
+    items: [
+      {
+        id: 'pulse-stream',
+        name: 'Pulse Post Composer & Feed',
+        summary: 'Publish quick updates, thoughts, polls, and photo attachments with replies, reposts, likes, and clean edge-to-edge layout.',
+        status: 'live',
+      },
+      {
+        id: 'pulse-topics',
+        name: 'Hashtags & Creator Mentions',
+        summary: 'Filter conversations by tag and jump directly to creator profiles or shared clips from any post.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'communities',
+    title: 'HopPic Communities',
+    description: 'Original HopPic community hubs built around hero banners, topic rooms, live lounges, events, giveaways, and perks.',
+    items: [
+      {
+        id: 'comm-explore',
+        name: 'Communities Explore Hub',
+        summary: 'Full-width discovery experience with search, category filters, Popular/New/Recommended sorting, and quick My Communities strip.',
+        status: 'live',
+      },
+      {
+        id: 'comm-hero',
+        name: 'Banner-Led Community Spaces',
+        summary: 'Each community opens to a full-width hero header with member count, level & hype meter, Join/Leave, Invite, and horizontal tabs.',
+        status: 'live',
+      },
+      {
+        id: 'comm-rooms',
+        name: 'Topic Rooms & Real-Time Chat',
+        summary: 'Real-time SSE messaging across discussion, announcement, and showcase rooms with replies, reactions, edits, deletes, pins, search, and reports.',
+        status: 'live',
+      },
+      {
+        id: 'comm-voice',
+        name: 'Live Voice & Video Lounges',
+        summary: 'One-tap in-app WebRTC group audio and video lounges directly inside each community.',
+        status: 'live',
+      },
+      {
+        id: 'comm-events',
+        name: 'Community Events Board',
+        summary: 'Schedule community watch parties, creator jams, and live sessions with quick creation and direct LIVE entry.',
+        status: 'live',
+      },
+      {
+        id: 'comm-giveaways',
+        name: 'Giveaways & Entry Draws',
+        summary: 'Launch timed giveaways, collect member entries, and draw random winners right inside the community.',
+        status: 'live',
+      },
+      {
+        id: 'comm-members-roles',
+        name: 'Member Directory & Custom Roles',
+        summary: 'Searchable member list with custom colored roles, permissions, role assignments, and moderation controls.',
+        status: 'live',
+      },
+      {
+        id: 'comm-perks-hype',
+        name: 'Community Levels, Perks & Hype Boosts',
+        summary: 'Track XP/level progression, unlock community perks, redeem Hype boost codes, and customize community settings & ownership.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'messaging-calls',
+    title: 'Messaging, Friends & Calling',
+    description: 'Direct messages, mutual friends, and real-time voice/video calls.',
+    items: [
+      {
+        id: 'dm-inbox',
+        name: 'Inbox & Direct Messages',
+        summary: 'Clean Primary, Online, and Requests tabs with instant search, GIFs, video shares, read states, and Trust & Safety notices.',
+        status: 'live',
+      },
+      {
+        id: 'dm-friends',
+        name: 'Mutual Friends Directory',
+        summary: 'Discover creators you mutually follow with online indicators, search, profile links, and quick DM buttons.',
+        status: 'live',
+      },
+      {
+        id: 'dm-calls',
+        name: '1:1 & Group Voice/Video Calls',
+        summary: 'In-app WebRTC calling overlay with mute, camera toggle, speaker controls, and theme-matched controls.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'creator-live',
+    title: 'Creator Studio & HopPic LIVE',
+    description: 'Upload tools, live broadcasting, and yearly recaps.',
+    items: [
+      {
+        id: 'studio-upload',
+        name: 'Video Upload & Publishing',
+        summary: 'Upload short-form or widescreen videos with thumbnails, titles, descriptions, categories, and direct publishing.',
+        status: 'live',
+      },
+      {
+        id: 'studio-live',
+        name: 'HopPic LIVE Streaming',
+        summary: 'Vertical live streams with real-time chat, audience counters, studio mic enhancement, and automatic cleanup.',
+        status: 'live',
+      },
+      {
+        id: 'studio-wrapped',
+        name: 'Yearly Wrapped & Creator Analytics',
+        summary: 'Annual recap stories showing watches, top topics, streaks, Kudos, and Creator Archetypes.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'profiles-progression',
+    title: 'Profiles, Themes & Progression',
+    description: 'Edge-to-edge creator profiles, buyable themes, quests, and XP leveling.',
+    items: [
+      {
+        id: 'profile-showcase',
+        name: 'Edge-to-Edge Creator Profiles',
+        summary: 'Full-bleed crisp banners with drag-to-reposition & zoom, 24h status rings, bio, stats, videos, saved clips, and collections.',
+        status: 'live',
+      },
+      {
+        id: 'profile-themes',
+        name: 'Unified Dynamic Theme Engine',
+        summary: 'Switch between Electric Sapphire, Nitro Crimson, Light, and custom themes with synchronized surfaces, borders, and browser theme-color.',
+        status: 'live',
+      },
+      {
+        id: 'profile-hopstore',
+        name: 'HopStore & Avatar Cosmetics',
+        summary: 'Earn and spend HopCoins on animated avatar frames, banners, profile effects, and themes with transparent PayPal checkout receipts.',
+        status: 'live',
+      },
+      {
+        id: 'profile-quests',
+        name: 'Daily HopQuests & Leaderboards',
+        summary: 'Free daily and weekly quests, invite rewards, login streaks, HopXP leveling, and community leaderboards.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'settings-bot-portal',
+    title: 'Settings & Bot Developer Portal',
+    description: 'Streamlined mobile-first Settings hub and public Bot Developer Portal for third-party builders.',
+    items: [
+      {
+        id: 'settings-hub',
+        name: 'Mobile-First Settings Hub',
+        summary: 'Clean full-width hairline rows across Account, Appearance, Privacy, Notifications, Safety, Legal, and Developer links.',
+        status: 'live',
+      },
+      {
+        id: 'bot-portal',
+        name: 'Public Bot Developer Portal',
+        summary: 'Create community bots, manage tokens, test commands, and inspect webhooks — strictly separated from internal HopPic engineering tools.',
+        status: 'live',
+      },
+      {
+        id: 'bot-docs',
+        name: 'Searchable Bot API Documentation',
+        summary: 'Complete endpoint reference, authentication guides, rate limits, event payloads, and starter code examples browsable signed out.',
+        status: 'live',
+      },
+    ],
+  },
+  {
+    id: 'safety-legal',
+    title: 'Safety, Moderation & Legal',
+    description: 'Trust & Safety workflows, user reporting, and 15 transparent policy documents.',
+    items: [
+      {
+        id: 'safety-reports',
+        name: 'Full-Coverage Reporting & Appeals',
+        summary: 'Report profiles, videos, Pulse posts, community messages, or entire communities with staff triage and appeal routing.',
+        status: 'live',
+      },
+      {
+        id: 'safety-legal-docs',
+        name: 'Legal & Policy Center',
+        summary: '15 published policy documents including Privacy, Community Guidelines, Copyright/DMCA, Security, Youth Safety, and Changelog.',
+        status: 'live',
+      },
+      {
+        id: 'safety-staff-dashboard',
+        name: 'Staff Moderation & Operations Console',
+        summary: 'Role-gated moderation queues, user actions, platform configuration, training resources, and audit tracking.',
+        status: 'internal',
+      },
+    ],
+  },
+  {
+    id: 'dev-station',
+    title: 'Engineering Dev Station (Internal)',
+    description: 'Internal console strictly for core HopPic developers and engineering staff.',
+    items: [
+      {
+        id: 'dev-puter',
+        name: 'Server-Side Puter AI Proxy & Sandbox',
+        summary: 'Store masked Puter AI tokens strictly server-side, choose default models, toggle fallback AI, and run test prompts.',
+        status: 'internal',
+      },
+      {
+        id: 'dev-health',
+        name: 'System Health & Diagnostics',
+        summary: 'Live runtime info, database schema version, storage provider, queue counts, and cache hit rate metrics.',
+        status: 'internal',
+      },
+      {
+        id: 'dev-seo',
+        name: 'SEO & Search Indexing Studio',
+        summary: 'Manage metadata, verification tags, sitemaps, and search engine indexing settings.',
+        status: 'internal',
+      },
+      {
+        id: 'dev-feature-export',
+        name: 'Downloadable Feature List & Patch Notes',
+        summary: 'Browse, copy, and download the complete live HopPic feature catalog in Markdown, Plain Text, or JSON formats.',
+        status: 'internal',
+      },
+    ],
+  },
+  {
+    id: 'cross-platform',
+    title: 'Cross-Platform Apps & PWA',
+    description: 'Installable web app plus native wrappers across mobile and desktop.',
+    items: [
+      {
+        id: 'app-pwa',
+        name: 'Progressive Web App & Offline Shell',
+        summary: 'Installable PWA with service worker caching, safe-area layout, and opaque mobile bottom navigation.',
+        status: 'live',
+      },
+      {
+        id: 'app-native-wrappers',
+        name: 'Android, iOS & Desktop Wrappers',
+        summary: 'Automated release workflows targeting Android APK, iOS IPA, Windows, macOS, and Linux builds.',
+        status: 'beta',
+      },
+      {
+        id: 'app-updates',
+        name: 'In-App Patch Notes & Release Alerts',
+        summary: 'Structured release history inside What’s New with New, Improved, and Fixed tags plus policy acknowledgement.',
+        status: 'live',
+      },
+    ],
+  },
+];
+
+export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_4_0',
+    version: '2.4.0',
+    releasedAt: '2026-12-30',
+    title: 'Original HopPic Communities, Cleaner Profiles & Patch Notes',
+    summary:
+      'Communities now feature HopPic’s own full-width banner design instead of a cloned server sidebar, profiles render crisp edge-to-edge banners, and release notes are now built right into the app.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Redesigned Communities hub with Explore cards, hero banners, horizontal tabs (Feed, Voice, Events, Giveaways, Members, Perks), and quick room switchers.',
+      },
+      {
+        type: 'new',
+        text: 'Added structured Patch Notes in What’s New and a downloadable Feature List (Markdown, TXT, JSON) inside Dev Station for core developers.',
+      },
+      {
+        type: 'improved',
+        text: 'Removed the redundant top-left @username and top banner fade/line on Profile pages so banners look sharp and clean.',
+      },
+      {
+        type: 'improved',
+        text: 'Unified mobile nav wording to Communities and ensured theme colors flow seamlessly across every screen and dialog.',
+      },
+      {
+        type: 'fixed',
+        text: 'Cleared leftover hardcoded navy backgrounds in Dev Station and Communities that clashed with custom themes like Nitro Crimson.',
+      },
+    ],
+  },
+  {
+    id: 'patch_2_3_0',
+    version: '2.3.0',
+    releasedAt: '2026-12-29',
+    title: 'Unified Themes, Landscape Video Framing & Settings Overhaul',
+    summary:
+      'Major visual polish across mobile and desktop with real theme propagation, proper 16:9 YouTube framing, cleaner Settings and Inbox layouts, and separated Dev Station vs Bot Developer Portal.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Separated internal Dev Station (Puter AI, Health, SEO) from the public Bot Developer Portal and full searchable Bot API documentation — both organized inside Settings.',
+      },
+      {
+        type: 'improved',
+        text: 'Rebuilt Settings into clean full-width rows and refreshed Messages with pill search and underline tabs.',
+      },
+      {
+        type: 'fixed',
+        text: 'Landscape YouTube embeds now keep their full 16:9 frame over a blurred backdrop instead of cropping.',
+      },
+      {
+        type: 'fixed',
+        text: 'Fixed mobile bottom nav transparency bleed-through, seek bar spacing, and dynamic theme-color sync.',
+      },
+    ],
+  },
+  {
+    id: 'patch_2_2_0',
+    version: '2.2.0',
+    releasedAt: '2026-12-28',
+    title: 'Pulse Microblog, LIVE Streams & Community Giveaways',
+    summary:
+      'Launched Pulse posts, redesigned vertical LIVE streams, community giveaways, ownership transfer, and expanded legal transparency.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Launched Pulse feed with quick posts, media attachments, likes, and replies.',
+      },
+      {
+        type: 'new',
+        text: 'Added Community Giveaways, custom roles, hype boost codes, and Studio Voice rooms.',
+      },
+      {
+        type: 'improved',
+        text: 'Published 15 full Legal & Policy documents inside the dedicated Legal portal.',
+      },
+    ],
+  },
+];
+
+export function countTotalFeatures(categories: FeatureCategory[] = FEATURE_CATEGORIES): number {
+  return categories.reduce((sum, cat) => sum + cat.items.length, 0);
+}
+
+export function formatFeatureListMarkdown(
+  categories: FeatureCategory[] = FEATURE_CATEGORIES,
+  version: string = PLATFORM_VERSION,
+  updatedAt: string = FEATURE_CATALOG_UPDATED_AT,
+): string {
+  const total = countTotalFeatures(categories);
+  const lines: string[] = [
+    `# HopPic Feature List (v${version})`,
+    '',
+    `- **Updated:** ${updatedAt}`,
+    `- **Categories:** ${categories.length}`,
+    `- **Total Features:** ${total}`,
+    '',
+    '---',
+    '',
+  ];
+
+  for (const cat of categories) {
+    lines.push(`## ${cat.title}`);
+    lines.push('');
+    lines.push(cat.description);
+    lines.push('');
+    for (const item of cat.items) {
+      const badge = item.status === 'live' ? '[LIVE]' : item.status === 'beta' ? '[BETA]' : '[INTERNAL]';
+      lines.push(`- **${item.name}** ${badge} — ${item.summary}`);
+    }
+    lines.push('');
+  }
+
+  lines.push('---');
+  lines.push('');
+  lines.push('## Recent Patch Notes');
+  lines.push('');
+  for (const note of PATCH_NOTES) {
+    lines.push(`### v${note.version} — ${note.title} (${note.releasedAt})`);
+    lines.push('');
+    lines.push(note.summary);
+    lines.push('');
+    for (const c of note.changes) {
+      lines.push(`- [${c.type.toUpperCase()}] ${c.text}`);
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n').trim() + '\n';
+}
+
+export function formatFeatureListText(
+  categories: FeatureCategory[] = FEATURE_CATEGORIES,
+  version: string = PLATFORM_VERSION,
+  updatedAt: string = FEATURE_CATALOG_UPDATED_AT,
+): string {
+  const total = countTotalFeatures(categories);
+  const lines: string[] = [
+    `HOPPIC FEATURE LIST (v${version})`,
+    `Updated: ${updatedAt} | Categories: ${categories.length} | Features: ${total}`,
+    '='.repeat(64),
+    '',
+  ];
+
+  for (const cat of categories) {
+    lines.push(`${cat.title.toUpperCase()}`);
+    lines.push('-'.repeat(cat.title.length));
+    lines.push(cat.description);
+    for (const item of cat.items) {
+      lines.push(`  * ${item.name} [${item.status.toUpperCase()}]: ${item.summary}`);
+    }
+    lines.push('');
+  }
+
+  lines.push('RECENT PATCH NOTES');
+  lines.push('='.repeat(18));
+  for (const note of PATCH_NOTES) {
+    lines.push(`v${note.version} (${note.releasedAt}) - ${note.title}`);
+    for (const c of note.changes) {
+      lines.push(`  [${c.type.toUpperCase()}] ${c.text}`);
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n').trim() + '\n';
+}
+
+export function formatFeatureListJson(
+  categories: FeatureCategory[] = FEATURE_CATEGORIES,
+  version: string = PLATFORM_VERSION,
+  updatedAt: string = FEATURE_CATALOG_UPDATED_AT,
+): string {
+  return (
+    JSON.stringify(
+      {
+        platform: 'HopPic',
+        version,
+        updatedAt,
+        totalCategories: categories.length,
+        totalFeatures: countTotalFeatures(categories),
+        categories,
+        patchNotes: PATCH_NOTES,
+      },
+      null,
+      2,
+    ) + '\n'
+  );
+}

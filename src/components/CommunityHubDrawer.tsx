@@ -270,22 +270,21 @@ export function CommunityHubDrawer({
 
   return (
     <div className="hp-backdrop-enter fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="hp-modal-enter flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#75AFFF]/30 bg-[#08172b] text-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+      <div className="hp-modal-enter flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--hp-border)] px-5 py-4">
           <div className="min-w-0">
-            <h2 className="truncate text-base font-extrabold">{group.name} · Server Hub</h2>
-            <p className="text-[11px] text-[#75AFFF]">Level {group.level} · {group.hypePoints} Hype</p>
+            <h2 className="truncate text-base font-extrabold">{group.name} · Community Hub</h2>
+            <p className="text-[11px] text-[var(--hp-cyan)]">Level {group.level} · {group.hypePoints} Hype</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-[#B8E7FF] hover:bg-white/10">
+          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto border-b border-white/10 bg-[#061121] px-4 py-2 text-xs font-bold">
+        <div className="flex gap-1 overflow-x-auto border-b border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-4 py-2 text-xs font-bold">
           {(
             [
-              { id: 'perks', label: 'Server Perks', icon: Sparkles },
-              { id: 'bots', label: 'Bots & API', icon: Bot },
+              { id: 'perks', label: 'Perks', icon: Sparkles },
               { id: 'giveaways', label: 'Giveaways', icon: Gift },
               { id: 'settings', label: 'Settings & Owner', icon: Settings },
             ] as const
@@ -297,7 +296,9 @@ export function CommunityHubDrawer({
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  tab === item.id ? 'bg-[#1677FF] text-white' : 'text-[#9CC5FF] hover:bg-white/5'
+                  tab === item.id
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -320,21 +321,21 @@ export function CommunityHubDrawer({
                     key={tier.level}
                     className={`rounded-2xl border p-4 ${
                       unlocked
-                        ? 'border-[#00CFFF]/50 bg-[#10294a]'
-                        : 'border-white/10 bg-white/5 opacity-75'
+                        ? 'border-[var(--hp-cyan)]/45 bg-[var(--hp-surface-2)]'
+                        : 'border-[var(--hp-border)] bg-[var(--hp-bg)] opacity-75'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-white">{tier.title}</span>
+                      <span className="font-extrabold text-[var(--hp-text)]">{tier.title}</span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                          unlocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-300'
+                          unlocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[var(--hp-surface)] text-[var(--hp-muted)]'
                         }`}
                       >
                         {unlocked ? 'Unlocked' : `Unlocks Lv.${tier.level}`}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-[#B8E7FF]">{tier.perks}</p>
+                    <p className="mt-1.5 text-[var(--hp-muted)]">{tier.perks}</p>
                   </div>
                 );
               })}

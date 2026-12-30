@@ -1140,7 +1140,7 @@ export default function App() {
 
   const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'communities', label: 'Servers', icon: Hash },
+    { id: 'communities', label: 'Communities', icon: Hash },
     { id: 'pulse', label: 'Pulse', icon: Sparkles },
     { id: 'upload', label: 'Create', icon: PlusSquare },
     { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge },

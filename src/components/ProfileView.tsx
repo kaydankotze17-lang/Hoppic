@@ -32,7 +32,6 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { copyTextToClipboard, getSavedPublicShareOrigin } from '../lib/share';
-import { formatRoleLabel } from '../lib/themes';
 import { HOP_EVOLUTION_COSMETICS } from '../shared/engagement';
 import { buildHopPicShareUrl } from '../shared/shareUrl';
 import { getStoreItemById } from '../shared/storeCatalog';
@@ -301,8 +300,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {profile && (
         <>
           <div className="overflow-hidden border-b sm:rounded-2xl sm:border border-[var(--hp-border)] bg-[var(--hp-surface)]">
-            {/* Minimal Top Bar: Handle + Share + Gear (Settings Page) */}
-            <div className="flex items-center justify-between border-b border-[var(--hp-border)] px-4 py-2.5">
+            {/* Minimal Top Bar: Back button (when viewing others) + Share + Gear (Settings Page) */}
+            <div className="flex items-center justify-between px-4 py-2">
               <div className="flex min-w-0 items-center gap-2">
                 {viewingUserId && currentUser && viewingUserId !== currentUser.id && (
                   <button
@@ -314,12 +313,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <ArrowLeft className="h-4 w-4" />
                     <span className="hidden sm:inline">My Profile</span>
                   </button>
-                )}
-                <span className="truncate text-sm font-bold tracking-tight">@{profile.username}</span>
-                {isOwnProfile && currentUser && (
-                  <span className="hidden sm:inline-block rounded-md bg-[var(--hp-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--hp-muted)]">
-                    {formatRoleLabel(currentUser.role)}
-                  </span>
                 )}
               </div>
 
@@ -408,19 +401,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
 
-            {/* Upgraded Banner Header with TOP + BOTTOM seamless fade & Drag-to-Reposition */}
+            {/* Crisp Edge-to-Edge Banner Header with Bottom Fade & Drag-to-Reposition */}
             {(() => {
               const effectId = profile.hopEvolution?.equippedEffectId;
               const storeBanner = getStoreItemById(profile.equippedStoreBannerId);
               const storeEffect = getStoreItemById(profile.equippedStoreEffectId);
               const effectClass =
                 effectId === 'cos_effect_starlight_drift'
-                  ? 'ring-1 ring-[#00CFFF]/40 bg-gradient-to-br from-[#071426] via-[#123B68] to-[#00CFFF]/35'
+                  ? 'ring-1 ring-[var(--hp-cyan)]/40 bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-surface)] to-[var(--hp-cyan)]/35'
                   : effectId === 'cos_effect_aurora_shimmer'
-                  ? 'bg-gradient-to-br from-[#0D223E] via-[#1677FF]/45 to-[#123B68]'
+                  ? 'bg-gradient-to-br from-[var(--hp-surface)] via-[var(--hp-accent)]/45 to-[var(--hp-surface-2)]'
                   : effectId === 'cos_effect_rising_glow'
-                  ? 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#1677FF]/30'
-                  : 'bg-gradient-to-br from-[#071426] via-[#123B68] to-[#0D223E]';
+                  ? 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-surface)] to-[var(--hp-accent)]/30'
+                  : 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-accent)]/25 to-[var(--hp-bg-deep)]';
               async function saveBannerPosition() {
                 setSavingBannerPos(true);
                 try {
@@ -509,15 +502,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }}
                     />
                   )}
-                  {/* Top seamless fade-out so the banner never looks harshly cut off */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[var(--hp-surface)] via-[var(--hp-surface)]/45 to-transparent"
-                  />
                   {/* Bottom seamless fade-out */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/55 to-[var(--hp-surface)]"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/50 to-[var(--hp-surface)]"
                   />
                   {/* Banner Reposition Controls for Owner */}
                   {isOwnProfile && profile.bannerUrl && (

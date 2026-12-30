@@ -1,31 +1,26 @@
 /**
  * @file src/components/FriendsGroupsView.tsx
- * @description Mutual Friends directory plus a full Discord-style Communities workspace:
- * vertical server rail, categorized text/announcement/showcase/voice channels, live message
- * feed with replies, emoji reactions, pinned messages, events drawer, invite & Hype promo
- * redemption, and role-grouped right member sidebar.
+ * @description Mutual Friends directory plus HopPic's original banner-led Communities hub:
+ * Explore discovery cards, My Communities strip, hero banner header, and clean horizontal
+ * underline tabs (Feed, Voice, Events, Giveaways, Members, Perks).
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   Bell,
   Calendar,
-  ChevronDown,
-  Compass,
   Copy,
   Crown,
   Flag,
   Flame,
   Gift,
   Hash,
-  Headphones,
   Loader2,
   Lock,
   Megaphone,
-  MessageCircle,
-  Mic,
-  MicOff,
+  MessageSquare,
   Pencil,
   Pin,
   Plus,
@@ -42,6 +37,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Video,
   Volume2,
   X,
 } from 'lucide-react';
@@ -49,6 +45,7 @@ import { apiRequest, getStoredSessionToken } from '../lib/api';
 import type {
   AgeCategory,
   CommunityChannelRecord,
+  CommunityGiveawayRecord,
   CommunityGroupRecord,
   CommunityRoomMessageRecord,
   GroupEventRecord,
@@ -72,6 +69,8 @@ interface RoomMemberSummary {
   mutedUntil?: string | null;
 }
 
+type CommunityTab = 'feed' | 'voice' | 'events' | 'giveaways' | 'members' | 'perks';
+
 interface FriendsGroupsViewProps {
   currentUser: PrivateAccountDetails | null;
   mode?: 'friends' | 'communities' | 'all';
@@ -88,13 +87,13 @@ interface FriendsGroupsViewProps {
 }
 
 const DEFAULT_CHANNELS: CommunityChannelRecord[] = [
-  { id: 'announcements', name: 'announcements', category: 'Information', kind: 'announcement', description: 'Server news, rules & updates' },
-  { id: 'general', name: 'general', category: 'Text Channels', kind: 'text', description: 'Hang out and talk with everyone' },
-  { id: 'edits-showcase', name: 'edits-showcase', category: 'Creative', kind: 'showcase', description: 'Drop your best clips, edits & previews' },
-  { id: 'voice-lounge', name: 'voice-lounge', category: 'Voice Lounges', kind: 'voice', description: 'Live watch parties & voice sessions' },
+  { id: 'general', name: 'general', category: 'Rooms', kind: 'text', description: 'Hang out and chat with the community' },
+  { id: 'announcements', name: 'announcements', category: 'Updates', kind: 'announcement', description: 'Community news, milestones & rules' },
+  { id: 'edits-showcase', name: 'edits-showcase', category: 'Creative', kind: 'showcase', description: 'Share clips, edits & creative previews' },
+  { id: 'voice-lounge', name: 'voice-lounge', category: 'Lounges', kind: 'voice', description: 'Drop-in voice & video hangouts' },
 ];
 
-const QUICK_EMOJIS = ['🔥', '❤️', '😂', '👏', '💀', '🎄'];
+const QUICK_EMOJIS = ['🔥', '❤️', '😂', '👏', '💀', '✨'];
 
 const ROLE_COLOR: Record<GroupRole, string> = {
   Owner: 'text-amber-300',
@@ -102,23 +101,42 @@ const ROLE_COLOR: Record<GroupRole, string> = {
   Moderator: 'text-sky-300',
   Helper: 'text-emerald-300',
   VIP: 'text-fuchsia-300',
-  Member: 'text-[#ECF6FF]',
+  Member: 'text-[var(--hp-text)]',
 };
 
 const ROLE_ORDER: GroupRole[] = ['Owner', 'Admin', 'Moderator', 'Helper', 'VIP', 'Member'];
 
-function serverGradient(id: string): string {
+const PERK_TIERS = [
+  { level: 1, title: 'Level 1 · Starter Hub', perks: 'Custom welcome message, showcase room & pinned posts.' },
+  { level: 2, title: 'Level 2 · Hype Crew', perks: 'Vanity invite code, member giveaways & slowmode controls.' },
+  { level: 3, title: 'Level 3 · Verified Circle', perks: 'Custom accent color & featured placement in Explore.' },
+  { level: 5, title: 'Level 5 · Sovereign Community', perks: 'Unlimited giveaways, Studio Voice priority & glowing crest.' },
+];
+
+function communityGradient(id: string): string {
   const grads = [
-    'from-indigo-500 to-purple-600',
-    'from-sky-500 to-blue-600',
-    'from-emerald-500 to-teal-600',
-    'from-rose-500 to-pink-600',
-    'from-amber-500 to-orange-600',
-    'from-violet-500 to-fuchsia-600',
+    'from-indigo-500/80 via-sky-500/60 to-purple-600/80',
+    'from-sky-500/80 via-cyan-500/60 to-blue-600/80',
+    'from-emerald-500/80 via-teal-500/60 to-cyan-600/80',
+    'from-rose-500/80 via-pink-500/60 to-orange-500/80',
+    'from-amber-500/80 via-orange-500/60 to-rose-600/80',
+    'from-violet-500/80 via-fuchsia-500/60 to-pink-600/80',
   ];
   let sum = 0;
   for (let i = 0; i < id.length; i += 1) sum += id.charCodeAt(i);
   return grads[sum % grads.length];
+}
+
+function getInitials(name: string): string {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'HP'
+  );
 }
 
 export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
@@ -134,13 +152,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>(
     mode === 'friends' ? 'mutual' : 'communities',
   );
-  const [hubDrawerTab, setHubDrawerTab] = useState<'perks' | 'bots' | 'giveaways' | 'settings' | null>(null);
+  const [hubDrawerTab, setHubDrawerTab] = useState<'perks' | 'giveaways' | 'settings' | null>(null);
   const [rolesModalOpen, setRolesModalOpen] = useState(false);
-  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
-  const [msgSearchQuery, setMsgSearchQuery] = useState('');
-  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
-  const [editingMsgBody, setEditingMsgBody] = useState('');
-  const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     if (mode === 'friends') setSectionTab('mutual');
@@ -156,20 +169,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [loadingMoreMutual, setLoadingMoreMutual] = useState(false);
   const [mutualError, setMutualError] = useState<string | null>(null);
 
-  // Communities / Discord server state
+  // Communities state — defaults to HopPic's Explore hub instead of a Discord rail
   const [groups, setGroups] = useState<CommunityGroupRecord[]>([]);
   const [events, setEvents] = useState<GroupEventRecord[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [serverView, setServerView] = useState<'server' | 'discover'>('server');
+  const [serverView, setServerView] = useState<'discover' | 'community'>('discover');
+  const [communityTab, setCommunityTab] = useState<CommunityTab>('feed');
   const [activeChannelId, setActiveChannelId] = useState<string>('general');
-  const [showMembersRail, setShowMembersRail] = useState(true);
   const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
-  const [showEventsDrawer, setShowEventsDrawer] = useState(false);
-  const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
-  const [serverMenuOpen, setServerMenuOpen] = useState(false);
-  const [serverBoostExpanded, setServerBoostExpanded] = useState(false);
-  const [vcMuted, setVcMuted] = useState(false);
-  const [vcDeafened, setVcDeafened] = useState(false);
+  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
+  const [msgSearchQuery, setMsgSearchQuery] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
 
   const [filter, setFilter] = useState<'recommended' | 'popular' | 'new'>('recommended');
   const [communitySearch, setCommunitySearch] = useState('');
@@ -179,35 +189,51 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Create Server modal
+  // Giveaways inline state
+  const [giveaways, setGiveaways] = useState<CommunityGiveawayRecord[]>([]);
+  const [loadingGiveaways, setLoadingGiveaways] = useState(false);
+  const [gwTitle, setGwTitle] = useState('');
+  const [gwPrize, setGwPrize] = useState('');
+  const [gwWinners, setGwWinners] = useState('1');
+  const [gwHours, setGwHours] = useState('24');
+  const [gwFormOpen, setGwFormOpen] = useState(false);
+
+  // Modals & forms
   const [createOpen, setCreateOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupCategory, setNewGroupCategory] = useState('Creators');
   const [newGroupDesc, setNewGroupDesc] = useState('');
   const [newGroupAge, setNewGroupAge] = useState<AgeCategory>('teen');
 
-  // Create Channel modal
   const [createChannelOpen, setCreateChannelOpen] = useState(false);
   const [newChannelName, setNewChannelName] = useState('');
-  const [newChannelCategory, setNewChannelCategory] = useState('Text Channels');
+  const [newChannelCategory, setNewChannelCategory] = useState('Rooms');
   const [newChannelKind, setNewChannelKind] = useState<CommunityChannelRecord['kind']>('text');
   const [newChannelDesc, setNewChannelDesc] = useState('');
 
-  // Create Event modal
   const [eventOpen, setEventOpen] = useState(false);
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newEventDesc, setNewEventDesc] = useState('');
 
-  // Room detail, chat & replies
+  // Room detail, messages & actions
   const [roomMembers, setRoomMembers] = useState<RoomMemberSummary[]>([]);
   const [roomMessages, setRoomMessages] = useState<CommunityRoomMessageRecord[]>([]);
   const [roomMessageInput, setRoomMessageInput] = useState('');
   const [replyingTo, setReplyingTo] = useState<CommunityRoomMessageRecord | null>(null);
   const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingMsgBody, setEditingMsgBody] = useState('');
+  const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
   const [sendingRoomMsg, setSendingRoomMsg] = useState(false);
   const [inviteUsername, setInviteUsername] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [loadingRoom, setLoadingRoom] = useState(false);
+
+  const flashFeedback = (msg: string) => {
+    setFeedback(msg);
+    setError(null);
+    window.setTimeout(() => setFeedback((cur) => (cur === msg ? null : cur)), 3200);
+  };
 
   const loadMutualFriends = useCallback(
     async (opts: { q?: string; append?: boolean; offset?: number } = {}) => {
@@ -284,22 +310,25 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     return DEFAULT_CHANNELS;
   }, [activeGroup?.channels]);
 
-  const groupedChannels = useMemo(() => {
-    const map = new Map<string, CommunityChannelRecord[]>();
-    for (const ch of serverChannels) {
-      const list = map.get(ch.category) || [];
-      list.push(ch);
-      map.set(ch.category, list);
-    }
-    return Array.from(map.entries());
-  }, [serverChannels]);
+  const textRooms = useMemo(
+    () => serverChannels.filter((c) => c.kind !== 'voice'),
+    [serverChannels],
+  );
+  const voiceRooms = useMemo(
+    () => serverChannels.filter((c) => c.kind === 'voice'),
+    [serverChannels],
+  );
 
   const activeChannel =
-    serverChannels.find((c) => c.id === activeChannelId) ||
-    serverChannels.find((c) => c.id === 'general') ||
+    textRooms.find((c) => c.id === activeChannelId) ||
+    textRooms.find((c) => c.id === 'general') ||
+    textRooms[0] ||
     serverChannels[0];
 
-  const activeEvents = events.filter((e) => e.groupId === activeGroup?.id);
+  const activeEvents = useMemo(
+    () => events.filter((e) => e.groupId === activeGroup?.id),
+    [events, activeGroup?.id],
+  );
 
   const channelMessages = useMemo(() => {
     const q = msgSearchQuery.trim().toLowerCase();
@@ -332,10 +361,12 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     return map;
   }, [roomMembers]);
 
-  const membersByRole = useMemo(() => {
+  const filteredMembersByRole = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
     const map = new Map<GroupRole, RoomMemberSummary[]>();
     for (const r of ROLE_ORDER) map.set(r, []);
     for (const m of roomMembers) {
+      if (q && !`${m.displayName} ${m.username} ${m.role}`.toLowerCase().includes(q)) continue;
       const list = map.get(m.role) || [];
       list.push(m);
       map.set(m.role, list);
@@ -343,11 +374,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     return ROLE_ORDER.map((role) => ({ role, members: map.get(role) || [] })).filter(
       (g) => g.members.length > 0,
     );
-  }, [roomMembers]);
+  }, [roomMembers, memberSearch]);
 
   const canManageServer = Boolean(
     activeGroup?.viewerRole && ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole),
   );
+
+  const joinedGroups = useMemo(() => groups.filter((g) => g.viewerJoined), [groups]);
 
   const loadActiveRoom = useCallback(async (groupId: string) => {
     setLoadingRoom(true);
@@ -375,15 +408,41 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     }
   }, []);
 
+  const loadGiveaways = useCallback(async (groupId: string) => {
+    setLoadingGiveaways(true);
+    try {
+      const res = await apiRequest<{ giveaways: CommunityGiveawayRecord[] }>(
+        `/api/groups/${encodeURIComponent(groupId)}/giveaways`,
+      );
+      setGiveaways(res.giveaways || []);
+    } catch {
+      setGiveaways([]);
+    } finally {
+      setLoadingGiveaways(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (sectionTab === 'communities' && activeGroup?.id) {
+    if (sectionTab === 'communities' && serverView === 'community' && activeGroup?.id) {
       void loadActiveRoom(activeGroup.id);
     }
-  }, [sectionTab, activeGroup?.id, activeGroup?.viewerJoined, currentUser?.id, loadActiveRoom]);
+  }, [sectionTab, serverView, activeGroup?.id, activeGroup?.viewerJoined, currentUser?.id, loadActiveRoom]);
+
+  useEffect(() => {
+    if (sectionTab === 'communities' && serverView === 'community' && communityTab === 'giveaways' && activeGroup?.id) {
+      void loadGiveaways(activeGroup.id);
+    }
+  }, [sectionTab, serverView, communityTab, activeGroup?.id, loadGiveaways]);
 
   // Live SSE room updates
   useEffect(() => {
-    if (!currentUser || sectionTab !== 'communities' || !activeGroup?.id || typeof EventSource === 'undefined') {
+    if (
+      !currentUser ||
+      sectionTab !== 'communities' ||
+      serverView !== 'community' ||
+      !activeGroup?.id ||
+      typeof EventSource === 'undefined'
+    ) {
       return;
     }
     const token = getStoredSessionToken();
@@ -407,7 +466,18 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     return () => {
       sse.close();
     };
-  }, [currentUser?.id, sectionTab, activeGroup?.id]);
+  }, [currentUser?.id, sectionTab, serverView, activeGroup?.id]);
+
+  function openCommunity(groupId: string) {
+    setSelectedGroupId(groupId);
+    setServerView('community');
+    setCommunityTab('feed');
+    setActiveChannelId('general');
+    setReplyingTo(null);
+    setMsgSearchQuery('');
+    setMsgSearchOpen(false);
+    setShowPinnedDrawer(false);
+  }
 
   async function handleCreateGroup(e: React.FormEvent) {
     e.preventDefault();
@@ -416,7 +486,6 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       return;
     }
     setError(null);
-    setFeedback(null);
     try {
       const res = await apiRequest<{ group: CommunityGroupRecord }>('/api/groups', {
         method: 'POST',
@@ -430,12 +499,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       setNewGroupName('');
       setNewGroupDesc('');
       setCreateOpen(false);
-      setSelectedGroupId(res.group.id);
-      setServerView('server');
-      setFeedback(`Server "${res.group.name}" created!`);
+      openCommunity(res.group.id);
+      flashFeedback(`Community "${res.group.name}" created!`);
       await loadGroups();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create server.');
+      setError(err instanceof Error ? err.message : 'Unable to create community.');
     }
   }
 
@@ -459,12 +527,18 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       setGroups((prev) =>
         prev.map((g) => (g.id === activeGroup.id ? { ...g, channels: res.channels } : g)),
       );
-      setActiveChannelId(res.channel.id);
+      if (res.channel.kind === 'voice') {
+        setCommunityTab('voice');
+      } else {
+        setActiveChannelId(res.channel.id);
+        setCommunityTab('feed');
+      }
       setNewChannelName('');
       setNewChannelDesc('');
       setCreateChannelOpen(false);
+      flashFeedback(`Created ${res.channel.kind === 'voice' ? 'lounge' : 'room'} "${res.channel.name}".`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create channel.');
+      setError(err instanceof Error ? err.message : 'Unable to create room.');
     }
   }
 
@@ -474,16 +548,15 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       return;
     }
     setError(null);
-    setFeedback(null);
     try {
       const res = await apiRequest<{ joined: boolean }>(`/api/groups/${groupId}/join`, {
         method: 'POST',
       });
-      setFeedback(res.joined ? 'Joined server!' : 'Left server.');
+      flashFeedback(res.joined ? 'Joined community!' : 'Left community.');
       await loadGroups();
       await loadActiveRoom(groupId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update server membership.');
+      setError(err instanceof Error ? err.message : 'Unable to update membership.');
     }
   }
 
@@ -564,7 +637,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       );
       setInviteUsername('');
       setInviteOpen(false);
-      setFeedback(`Invited @${res.invitedUsername} to ${activeGroup.name}.`);
+      flashFeedback(`Invited @${res.invitedUsername} to ${activeGroup.name}.`);
       await loadActiveRoom(activeGroup.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not invite member.');
@@ -579,6 +652,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
         body: JSON.stringify({ role }),
       });
       await loadActiveRoom(activeGroup.id);
+      flashFeedback('Member role updated.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update member role.');
     }
@@ -595,30 +669,92 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       setNewEventTitle('');
       setNewEventDesc('');
       setEventOpen(false);
+      flashFeedback('Event scheduled!');
       await loadActiveRoom(activeGroup.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create event.');
     }
   }
 
-  async function handleRedeemPromo() {
+  async function handleRedeemPromo(e: React.FormEvent) {
+    e.preventDefault();
     if (!activeGroup || !currentUser || !promoInput.trim()) return;
     try {
       await apiRequest(`/api/groups/${activeGroup.id}/hype-redeem`, {
         method: 'POST',
-        body: JSON.stringify({ code: promoInput }),
+        body: JSON.stringify({ code: promoInput.trim() }),
       });
       setPromoInput('');
-      setFeedback('Hype promo redeemed! Server level boosted.');
+      flashFeedback('Hype code redeemed! Community boosted.');
       await loadGroups();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid promo code.');
+      setError(err instanceof Error ? err.message : 'Invalid hype code.');
+    }
+  }
+
+  async function handleCreateGiveaway(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeGroup || !currentUser) return;
+    try {
+      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/giveaways`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: gwTitle.trim(),
+            prize: gwPrize.trim(),
+            winnerCount: Number(gwWinners) || 1,
+            durationHours: Number(gwHours) || 24,
+          }),
+        },
+      );
+      setGiveaways((prev) => [res.giveaway, ...prev]);
+      setGwTitle('');
+      setGwPrize('');
+      setGwFormOpen(false);
+      flashFeedback('Giveaway launched!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not launch giveaway.');
+    }
+  }
+
+  async function handleEnterGiveaway(gid: string) {
+    if (!activeGroup) return;
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    try {
+      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/giveaways/${encodeURIComponent(gid)}/enter`,
+        { method: 'POST' },
+      );
+      setGiveaways((prev) => prev.map((g) => (g.id === gid ? res.giveaway : g)));
+      flashFeedback('You entered the giveaway!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not enter giveaway.');
+    }
+  }
+
+  async function handleDrawWinner(gid: string) {
+    if (!activeGroup) return;
+    try {
+      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/giveaways/${encodeURIComponent(gid)}/draw`,
+        { method: 'POST' },
+      );
+      setGiveaways((prev) => prev.map((g) => (g.id === gid ? res.giveaway : g)));
+      const winnersLabel = (res.giveaway.winnerUsernames || []).map((u) => `@${u}`).join(', ');
+      flashFeedback(winnersLabel ? `Winner drawn: ${winnersLabel}` : 'Winner drawn!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not draw winner.');
     }
   }
 
   const communityCategories = Array.from(
     new Set(['All', 'Joined', ...groups.map((g) => g.category).filter(Boolean)]),
   );
+
   const filteredGroups = [...groups]
     .filter((g) => {
       if (communityCategory === 'Joined' && !g.viewerJoined) return false;
@@ -635,59 +771,63 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       return b.hypePoints - a.hypePoints;
     });
 
+  const hypeProgressPct = activeGroup
+    ? Math.min(100, Math.round(((activeGroup.hypePoints % 250) / 250) * 100))
+    : 0;
+
   return (
     <div className="hp-below-nav flex flex-col bg-[var(--hp-bg)] text-[var(--hp-text)] overflow-hidden">
-      {/* Compact Top Switcher Bar (hidden in dedicated Communities mode unless feedback/error shows) */}
-      {(mode !== 'communities' || feedback || error) && (
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2 sm:px-4">
-        <div className="flex items-center gap-2">
-          {mode !== 'friends' && (
-            <button
-              type="button"
-              onClick={() => setSectionTab('communities')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-                sectionTab === 'communities'
-                  ? 'bg-[#1677FF] text-white'
-                  : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
-              }`}
-            >
-              <Hash className="h-3.5 w-3.5" />
-              <span>Communities ({groups.length})</span>
-            </button>
+      {/* Compact top switcher in combined mode OR transient feedback toast bar */}
+      {(mode === 'all' || feedback || error) && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-2">
+          {mode === 'all' ? (
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setSectionTab('communities')}
+                className={`relative py-1 text-xs font-bold transition-colors ${
+                  sectionTab === 'communities' ? 'text-[var(--hp-text)]' : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                Communities ({groups.length})
+                {sectionTab === 'communities' && (
+                  <span className="absolute inset-x-0 -bottom-2 h-0.5 rounded-full bg-[var(--hp-accent)]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSectionTab('mutual')}
+                className={`relative py-1 text-xs font-bold transition-colors ${
+                  sectionTab === 'mutual' ? 'text-[var(--hp-text)]' : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                }`}
+              >
+                Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}
+                {sectionTab === 'mutual' && (
+                  <span className="absolute inset-x-0 -bottom-2 h-0.5 rounded-full bg-[var(--hp-accent)]" />
+                )}
+              </button>
+            </div>
+          ) : (
+            <div />
           )}
-          {mode !== 'communities' && (
-            <button
-              type="button"
-              onClick={() => setSectionTab('mutual')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-                sectionTab === 'mutual'
-                  ? 'bg-[#1677FF] text-white'
-                  : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-white'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>Mutual Friends{currentUser ? ` (${mutualTotalCount})` : ''}</span>
-            </button>
+
+          {feedback && (
+            <div className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
+              {feedback}
+            </div>
+          )}
+          {error && (
+            <div className="flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200">
+              <ShieldAlert className="h-3 w-3 shrink-0" />
+              <span className="truncate max-w-[260px]">{error}</span>
+            </div>
           )}
         </div>
-
-        {feedback && (
-          <div className="rounded-md bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
-            {feedback}
-          </div>
-        )}
-        {error && (
-          <div className="flex items-center gap-1 rounded-md bg-red-500/20 px-2.5 py-1 text-[11px] font-semibold text-red-200">
-            <ShieldAlert className="h-3 w-3" />
-            <span className="truncate max-w-[260px]">{error}</span>
-          </div>
-        )}
-      </div>
       )}
 
       {/* === MUTUAL FRIENDS TAB === */}
       {sectionTab === 'mutual' ? (
-        <div className="flex-1 overflow-y-auto px-4 py-6 pb-24 lg:px-8">
+        <div className="flex-1 overflow-y-auto px-4 py-6 pb-20 lg:px-8">
           <div className="mx-auto max-w-5xl space-y-5">
             {!currentUser ? (
               <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center">
@@ -699,27 +839,27 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                 <button
                   type="button"
                   onClick={onRequireAuth}
-                  className="mt-5 min-h-[42px] rounded-xl bg-[#1677FF] px-6 text-sm font-semibold text-white"
+                  className="mt-5 min-h-[42px] rounded-xl bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
                 >
                   Sign In
                 </button>
               </div>
             ) : (
               <>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
-                    <input
-                      type="search"
-                      value={mutualSearch}
-                      onChange={(e) => setMutualSearch(e.target.value)}
-                      placeholder="Search mutual friends..."
-                      className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-4 text-sm"
-                    />
-                  </div>
+                <div className="relative max-w-md">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+                  <input
+                    type="search"
+                    value={mutualSearch}
+                    onChange={(e) => setMutualSearch(e.target.value)}
+                    placeholder="Search mutual friends..."
+                    className="min-h-[42px] w-full rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-4 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:border-[var(--hp-cyan)] focus:outline-none"
+                  />
                 </div>
                 {mutualError && (
-                  <p className="rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-xs text-red-200">{mutualError}</p>
+                  <p className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+                    {mutualError}
+                  </p>
                 )}
                 {loadingMutual ? (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -737,7 +877,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     {mutualFriends.map((friend) => (
                       <div
                         key={friend.id}
-                        className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 hover:border-[#1677FF]/60"
+                        className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 transition-colors hover:border-[var(--hp-accent)]/60"
                       >
                         <div className="flex items-center gap-3">
                           <div className="relative">
@@ -765,7 +905,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenCreatorProfile?.(friend.id)}
-                            className="flex-1 min-h-[34px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] text-xs font-semibold"
+                            className="flex-1 min-h-[34px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
                           >
                             Profile
                           </button>
@@ -778,7 +918,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 displayName: friend.displayName,
                               })
                             }
-                            className="flex-1 min-h-[34px] rounded-lg bg-[#1677FF] text-xs font-semibold text-white"
+                            className="flex-1 min-h-[34px] rounded-lg bg-[var(--hp-accent)] text-xs font-semibold text-[var(--hp-accent-text)] hover:brightness-110"
                           >
                             Message
                           </button>
@@ -805,1297 +945,1320 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             )}
           </div>
         </div>
-      ) : (
-        /* === DISCORD-STYLE WORKSPACE === */
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          {/* 1. Far-Left Vertical Server Rail */}
-          <aside
-            aria-label="Community servers rail"
-            className="flex w-[64px] shrink-0 flex-col items-center gap-2.5 overflow-y-auto no-scrollbar border-r border-[var(--hp-border)] bg-[var(--hp-bg-deep)] py-3"
-          >
-            {/* Discover Servers Button */}
-            <button
-              type="button"
-              title="Discover Servers"
-              onClick={() => setServerView('discover')}
-              className={`group relative flex h-11 w-11 items-center justify-center transition-all ${
-                serverView === 'discover'
-                  ? 'rounded-2xl bg-[#10b981] text-white'
-                  : 'rounded-[22px] bg-[var(--hp-bg)] text-[#10b981] hover:rounded-2xl hover:bg-[#10b981] hover:text-white'
-              }`}
-            >
-              {serverView === 'discover' && (
-                <span className="absolute -left-2.5 h-8 w-1 rounded-r-full bg-white" />
-              )}
-              <Compass className="h-5 w-5" />
-            </button>
+      ) : serverView === 'discover' || (!loading && !activeGroup) ? (
+        /* === ORIGINAL HOPPIC COMMUNITIES EXPLORE HUB === */
+        <div className="flex-1 overflow-y-auto bg-[var(--hp-bg)] pb-10">
+          <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 lg:px-8 space-y-6">
+            {/* Sleek Header */}
+            <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h1 className="text-2xl font-black tracking-tight text-[var(--hp-text)] sm:text-3xl">
+                  Communities
+                </h1>
+                <p className="mt-1 text-xs text-[var(--hp-muted)] sm:text-sm">
+                  Creator circles for topic rooms, live voice hangouts, watch events, giveaways &amp; perks.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) {
+                    onRequireAuth();
+                    return;
+                  }
+                  setCreateOpen(true);
+                }}
+                className="inline-flex min-h-[42px] w-fit items-center gap-2 rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-bold text-[var(--hp-accent-text)] shadow-sm transition hover:brightness-110"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Create Community</span>
+              </button>
+            </header>
 
-            <div className="h-px w-8 bg-white/10" />
-
-            {/* Server Icons */}
-            {groups.map((g) => {
-              const isSelected = serverView === 'server' && activeGroup?.id === g.id;
-              const abbr = g.name
-                .split(/\s+/)
-                .map((w) => w[0])
-                .join('')
-                .slice(0, 2)
-                .toUpperCase();
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  title={`${g.name} (${g.memberCount} members)`}
-                  onClick={() => {
-                    setSelectedGroupId(g.id);
-                    setServerView('server');
-                    setActiveChannelId('general');
-                    setMobileChannelsOpen(false);
-                  }}
-                  className={`group relative flex h-11 w-11 shrink-0 items-center justify-center overflow-visible font-bold text-xs text-white transition-all ${
-                    isSelected
-                      ? 'rounded-2xl'
-                      : 'rounded-[22px] hover:rounded-2xl'
-                  }`}
-                >
-                  {isSelected && (
-                    <span className="absolute -left-2.5 h-8 w-1 rounded-r-full bg-white" />
-                  )}
-                  <div
-                    className={`flex h-full w-full items-center justify-center overflow-hidden transition-all ${
-                      isSelected ? 'rounded-2xl ring-2 ring-[#1677FF]' : 'rounded-[22px] group-hover:rounded-2xl'
-                    } bg-gradient-to-br ${serverGradient(g.id)}`}
-                  >
-                    {g.coverUrl || g.bannerUrl ? (
-                      <img src={g.coverUrl || g.bannerUrl} alt={g.name} className="h-full w-full object-cover" />
-                    ) : (
-                      <span>{abbr || 'HP'}</span>
-                    )}
-                  </div>
-                  {g.viewerJoined && (
-                    <span className="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[var(--hp-bg-deep)] bg-[#10b981]" />
-                  )}
-                </button>
-              );
-            })}
-
-            {/* Add Server Button */}
-            <button
-              type="button"
-              title="Create a Server"
-              onClick={() => {
-                if (!currentUser) {
-                  onRequireAuth();
-                  return;
-                }
-                setCreateOpen(true);
-              }}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[22px] bg-[var(--hp-bg)] text-[#10b981] transition-all hover:rounded-2xl hover:bg-[#10b981] hover:text-white"
-            >
-              <Plus className="h-5 w-5" />
-            </button>
-          </aside>
-
-          {/* 2. Server Discovery View OR Active Discord Server Workspace */}
-          {serverView === 'discover' || (!loading && !activeGroup) ? (
-            <div className="flex-1 overflow-y-auto bg-[var(--hp-bg)] p-4 sm:p-6 pb-8">
-              <div className="mx-auto max-w-5xl space-y-5">
-                <div
-                  className="rounded-2xl p-6 text-white shadow-xl"
-                  style={{
-                    background: 'linear-gradient(135deg, var(--hp-accent) 0%, var(--hp-surface-2) 100%)',
-                  }}
-                >
-                  <h1 className="text-2xl font-black tracking-tight">Find Your Community on HopPic</h1>
-                  <p className="mt-1 text-sm text-white/85">
-                    Join Discord-style creator servers with categorized channels, pinned clips, emoji reactions &amp; voice hangouts.
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <div className="relative flex-1 min-w-[220px] max-w-md">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70" />
-                      <input
-                        type="search"
-                        value={communitySearch}
-                        onChange={(e) => setCommunitySearch(e.target.value)}
-                        placeholder="Explore servers..."
-                        className="min-h-[40px] w-full rounded-xl bg-black/30 pl-9 pr-3 text-sm text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-white/40"
-                      />
-                    </div>
+            {/* My Communities Horizontal Strip */}
+            {joinedGroups.length > 0 && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--hp-muted)]">
+                    Your Communities
+                  </h2>
+                  <span className="text-[11px] text-[var(--hp-muted)]">{joinedGroups.length} joined</span>
+                </div>
+                <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                  {joinedGroups.map((g) => (
                     <button
+                      key={`mine-${g.id}`}
                       type="button"
-                      onClick={() => {
-                        if (!currentUser) {
-                          onRequireAuth();
-                          return;
-                        }
-                        setCreateOpen(true);
-                      }}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-bold text-[var(--hp-bg)] hover:bg-white/90"
+                      onClick={() => openCommunity(g.id)}
+                      className="flex w-56 shrink-0 items-center gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-2.5 text-left transition hover:border-[var(--hp-accent)]/70"
                     >
-                      <Plus className="h-4 w-4" />
-                      <span>Create Server</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {communityCategories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setCommunityCategory(cat)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                          communityCategory === cat
-                            ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                            : 'bg-[var(--hp-surface)] text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white'
-                        }`}
+                      <div
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br text-sm font-black text-white ${communityGradient(g.id)}`}
                       >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-1 rounded-lg bg-[var(--hp-surface)] p-1">
-                    {(['recommended', 'popular', 'new'] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setFilter(t)}
-                        className={`rounded px-2.5 py-1 text-[11px] font-semibold capitalize ${
-                          filter === t ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredGroups.map((g) => (
-                    <div
-                      key={g.id}
-                      onClick={() => {
-                        setSelectedGroupId(g.id);
-                        setServerView('server');
-                      }}
-                      className="group cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[var(--hp-surface)] transition-all hover:-translate-y-0.5 hover:border-[#1677FF]/70 hover:shadow-xl"
-                    >
-                      <div className={`relative h-24 bg-gradient-to-br ${serverGradient(g.id)}`}>
-                        {(g.coverUrl || g.bannerUrl) && (
+                        {g.coverUrl || g.bannerUrl ? (
                           <img src={g.coverUrl || g.bannerUrl} alt={g.name} className="h-full w-full object-cover" />
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-[var(--hp-surface)] via-transparent to-transparent" />
-                        <span className="absolute left-3 top-2.5 rounded-md bg-black/55 px-2 py-0.5 text-[10px] font-bold uppercase text-white backdrop-blur-sm">
-                          {g.category}
-                        </span>
-                        {g.ageCategory === 'adult' && (
-                          <span className="absolute right-3 top-2.5 inline-flex items-center gap-1 rounded-md bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-bold text-black">
-                            <Lock className="h-2.5 w-2.5" /> 18+
-                          </span>
+                        ) : (
+                          getInitials(g.name)
                         )}
                       </div>
-                      <div className="space-y-2 p-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="truncate text-base font-bold text-white">{g.name}</h2>
-                          <span className="rounded bg-[#1677FF]/20 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-[#a5b4fc]">
-                            Lv.{g.level}
-                          </span>
-                        </div>
-                        <p className="line-clamp-2 text-xs text-[var(--hp-ice)]">{g.description || 'Active creator community server.'}</p>
-                        <div className="flex items-center justify-between pt-1 text-[11px] text-[var(--hp-muted)]">
-                          <span className="inline-flex items-center gap-1">
-                            <span className="h-2 w-2 rounded-full bg-[#10b981]" />
-                            {g.memberCount} Members
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-amber-300">
-                            <Flame className="h-3 w-3" />
-                            {g.hypePoints} Hype
-                          </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-[var(--hp-text)]">{g.name}</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                          {g.memberCount} members · Lv.{g.level}
                         </div>
                       </div>
-                    </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Search + Category Filter Strip */}
+            <div className="space-y-3 border-b border-[var(--hp-border)] pb-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+                  <input
+                    type="search"
+                    value={communitySearch}
+                    onChange={(e) => setCommunitySearch(e.target.value)}
+                    placeholder="Search communities..."
+                    className="h-10 w-full rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-4 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:border-[var(--hp-cyan)] focus:outline-none"
+                  />
+                </div>
+                <div className="flex gap-1 self-start rounded-xl bg-[var(--hp-surface)] p-1">
+                  {(['recommended', 'popular', 'new'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setFilter(t)}
+                      className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition ${
+                        filter === t
+                          ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                          : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                      }`}
+                    >
+                      {t}
+                    </button>
                   ))}
                 </div>
               </div>
+
+              <div className="flex gap-5 overflow-x-auto no-scrollbar pt-1">
+                {communityCategories.map((cat) => {
+                  const active = communityCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCommunityCategory(cat)}
+                      className={`relative shrink-0 pb-2 text-xs font-semibold transition-colors ${
+                        active ? 'text-[var(--hp-text)]' : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                      }`}
+                    >
+                      {cat}
+                      {active && (
+                        <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[var(--hp-accent)]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          ) : activeGroup && (
-            <>
-              {/* 2. Channel Sidebar (Discord-style layered midnight slate) */}
-              {mobileChannelsOpen && (
-                <div
-                  aria-hidden="true"
-                  onClick={() => setMobileChannelsOpen(false)}
-                  className="absolute inset-0 z-20 bg-black/55 md:hidden"
+
+            {/* Community Discovery Cards */}
+            {loading && groups.length === 0 ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {[1, 2, 3].map((k) => (
+                  <div key={k} className="h-60 animate-pulse rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]" />
+                ))}
+              </div>
+            ) : filteredGroups.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-12 text-center space-y-3">
+                <Users className="mx-auto h-9 w-9 text-[var(--hp-muted)]" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[var(--hp-text)]">
+                    {groups.length === 0 ? 'No communities yet' : 'No matching communities'}
+                  </p>
+                  <p className="text-xs text-[var(--hp-muted)]">
+                    {groups.length === 0
+                      ? 'Start the first creator community for discussions, voice hangouts, events & giveaways.'
+                      : 'Try a different search or launch a brand new community.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!currentUser) {
+                      onRequireAuth();
+                      return;
+                    }
+                    setCreateOpen(true);
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-bold text-[var(--hp-accent-text)] hover:brightness-110"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Create Community</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {filteredGroups.map((g) => (
+                  <article
+                    key={g.id}
+                    onClick={() => openCommunity(g.id)}
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] transition hover:-translate-y-0.5 hover:border-[var(--hp-accent)]/70"
+                  >
+                    {/* Crisp edge-to-edge card banner */}
+                    <div className={`relative h-28 bg-gradient-to-br ${communityGradient(g.id)}`}>
+                      {(g.coverUrl || g.bannerUrl) && (
+                        <img
+                          src={g.coverUrl || g.bannerUrl}
+                          alt={g.name}
+                          className="h-full w-full object-cover"
+                        />
+                      )}
+                      <span className="absolute left-3 top-3 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+                        {g.category}
+                      </span>
+                      {g.ageCategory === 'adult' && (
+                        <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[10px] font-bold text-black">
+                          <Lock className="h-2.5 w-2.5" /> 18+
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-1 flex-col gap-3 p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h2 className="truncate text-base font-bold text-[var(--hp-text)] group-hover:text-[var(--hp-cyan)] transition-colors">
+                            {g.name}
+                          </h2>
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--hp-muted)]">
+                            <span>{g.memberCount} members</span>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 text-amber-300">
+                              <Flame className="h-3 w-3" /> {g.hypePoints} Hype
+                            </span>
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-md bg-[var(--hp-accent)]/15 px-2 py-0.5 font-mono-nums text-[10px] font-bold text-[var(--hp-cyan)]">
+                          Lv.{g.level}
+                        </span>
+                      </div>
+
+                      <p className="line-clamp-2 flex-1 text-xs leading-relaxed text-[var(--hp-muted)]">
+                        {g.description || 'An active HopPic creator community.'}
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-[var(--hp-border)] pt-3">
+                        <span className="text-[11px] font-semibold text-[var(--hp-muted)]">
+                          {g.viewerJoined ? `Joined${g.viewerRole ? ` · ${g.viewerRole}` : ''}` : 'Open to join'}
+                        </span>
+                        <span
+                          className={`rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+                            g.viewerJoined
+                              ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                              : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                          }`}
+                        >
+                          {g.viewerJoined ? 'Open' : 'Explore'}
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : activeGroup ? (
+        /* === INSIDE A HOPPIC COMMUNITY (Banner Hero + Horizontal Underline Tabs) === */
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--hp-bg)]">
+          {/* Hero Header (crisp edge-to-edge banner, no top fade/line) */}
+          <div className="shrink-0 border-b border-[var(--hp-border)] bg-[var(--hp-surface)]">
+            <div className={`relative h-28 sm:h-36 w-full overflow-hidden bg-gradient-to-br ${communityGradient(activeGroup.id)}`}>
+              {(activeGroup.bannerUrl || activeGroup.coverUrl) && (
+                <img
+                  src={activeGroup.bannerUrl || activeGroup.coverUrl}
+                  alt={activeGroup.name}
+                  className="h-full w-full object-cover"
                 />
               )}
-              <aside
-                className={`${
-                  mobileChannelsOpen ? 'absolute inset-y-0 left-[64px] z-30 flex shadow-2xl' : 'hidden md:flex'
-                } w-60 max-w-[calc(100%-64px)] shrink-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-surface)]`}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--hp-surface)] to-transparent"
+              />
+              <button
+                type="button"
+                onClick={() => setServerView('discover')}
+                className="absolute left-3 top-3 inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-black/55 px-3 text-xs font-semibold text-white backdrop-blur-sm hover:bg-black/75"
               >
-                {/* Clean Discord-style Server Header with Dropdown Menu */}
-                <div className="relative border-b border-[var(--hp-border)] bg-[var(--hp-surface)]">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Communities</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Report community"
+                onClick={() =>
+                  onOpenReportModal({
+                    targetType: 'group',
+                    targetId: activeGroup.id,
+                    targetLabel: activeGroup.name,
+                  })
+                }
+                className="absolute right-3 top-3 inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl bg-black/55 text-white/90 backdrop-blur-sm hover:bg-black/75"
+                title="Report Community"
+              >
+                <Flag className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+              <div className="-mt-7 flex flex-col gap-3 pb-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex min-w-0 items-end gap-3.5">
+                  <div
+                    className={`relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-[var(--hp-surface)] bg-gradient-to-br text-lg font-black text-white shadow-lg ${communityGradient(activeGroup.id)}`}
+                  >
+                    {activeGroup.coverUrl || activeGroup.bannerUrl ? (
+                      <img src={activeGroup.coverUrl || activeGroup.bannerUrl} alt={activeGroup.name} className="h-full w-full object-cover" />
+                    ) : (
+                      getInitials(activeGroup.name)
+                    )}
+                  </div>
+                  <div className="min-w-0 pb-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="truncate text-lg font-black tracking-tight text-[var(--hp-text)] sm:text-xl">
+                        {activeGroup.name}
+                      </h1>
+                      <span className="rounded-md bg-[var(--hp-accent)]/15 px-2 py-0.5 font-mono-nums text-[10px] font-bold text-[var(--hp-cyan)]">
+                        Lv.{activeGroup.level}
+                      </span>
+                      {activeGroup.ageCategory === 'adult' && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          <Lock className="h-2.5 w-2.5" /> 18+
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-[var(--hp-muted)]">
+                      {activeGroup.memberCount} members · {activeGroup.hypePoints} Hype · {activeGroup.category}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setServerMenuOpen((v) => !v)}
-                    className="flex h-12 w-full items-center justify-between gap-2 px-3.5 text-left transition-colors hover:bg-white/[0.05]"
+                    onClick={() => void handleJoinToggle(activeGroup.id)}
+                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-4 text-xs font-bold transition ${
+                      activeGroup.viewerJoined
+                        ? 'border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-rose-500/15 hover:text-rose-200 hover:border-rose-400/40'
+                        : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] hover:brightness-110'
+                    }`}
                   >
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <h2 className="truncate text-[14px] font-bold tracking-tight text-white">
-                        {activeGroup.name}
-                      </h2>
-                      {activeGroup.ageCategory === 'adult' && (
-                        <Lock className="h-3 w-3 shrink-0 text-amber-300" />
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <ChevronDown
-                        className={`h-4 w-4 text-[var(--hp-muted)] transition-transform ${
-                          serverMenuOpen ? 'rotate-180 text-white' : ''
-                        }`}
-                      />
-                      {mobileChannelsOpen && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setMobileChannelsOpen(false);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.stopPropagation();
-                              setMobileChannelsOpen(false);
-                            }
-                          }}
-                          className="ml-1 rounded p-0.5 text-[var(--hp-muted)] hover:text-white md:hidden"
-                        >
-                          <X className="h-4 w-4" />
-                        </span>
-                      )}
-                    </div>
+                    {activeGroup.viewerJoined ? 'Joined' : 'Join Community'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setInviteOpen((v) => !v)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Invite</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHubDrawerTab('settings')}
+                    title="Community Settings"
+                    className="inline-flex h-[36px] w-[36px] items-center justify-center rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
 
-                  {/* Server Dropdown Menu (all actions live cleanly here instead of cluttering headers) */}
-                  {serverMenuOpen && (
-                    <div className="absolute inset-x-2 top-[52px] z-50 rounded-xl border border-white/10 bg-[var(--hp-surface-elevated)] p-1.5 text-xs shadow-[0_18px_42px_rgba(0,0,0,0.65)] backdrop-blur-xl">
-                      <div className="px-2.5 py-1.5 text-[10px] font-medium text-[var(--hp-muted)] border-b border-[var(--hp-border)] mb-1 flex items-center justify-between">
-                        <span>{activeGroup.memberCount} members</span>
-                        <span className="font-mono-nums text-[#00CFFF]">Lv.{activeGroup.level} · {activeGroup.hypePoints} Hype</span>
-                      </div>
-
-                      {activeGroup.viewerJoined && (
-                        <button
-                          type="button"
-                          onClick={() => setServerBoostExpanded((v) => !v)}
-                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left font-semibold text-amber-300 hover:bg-amber-500/15"
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            <Flame className="h-3.5 w-3.5" />
-                            Boost Server
-                          </span>
-                          <span className="text-[10px] opacity-80">Code</span>
-                        </button>
+              {/* Clean Horizontal Underline Tabs */}
+              <nav className="flex gap-5 overflow-x-auto no-scrollbar pt-1">
+                {(
+                  [
+                    { id: 'feed' as CommunityTab, label: 'Feed', icon: MessageSquare },
+                    { id: 'voice' as CommunityTab, label: 'Voice', icon: Volume2, count: voiceRooms.length },
+                    { id: 'events' as CommunityTab, label: 'Events', icon: Calendar, count: activeEvents.length },
+                    { id: 'giveaways' as CommunityTab, label: 'Giveaways', icon: Gift },
+                    { id: 'members' as CommunityTab, label: 'Members', icon: Users, count: roomMembers.length || activeGroup.memberCount },
+                    { id: 'perks' as CommunityTab, label: 'Perks', icon: Sparkles },
+                  ]
+                ).map((t) => {
+                  const Icon = t.icon;
+                  const active = communityTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setCommunityTab(t.id)}
+                      className={`relative inline-flex shrink-0 items-center gap-1.5 pb-2.5 text-xs font-semibold transition-colors ${
+                        active ? 'text-[var(--hp-text)]' : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{t.label}</span>
+                      {typeof t.count === 'number' && t.count > 0 && (
+                        <span className="font-mono-nums text-[10px] opacity-70">{t.count}</span>
                       )}
-                      {serverBoostExpanded && activeGroup.viewerJoined && (
-                        <div className="mx-1 mb-1 flex gap-1 rounded-lg bg-[var(--hp-bg-deep)] p-1.5">
-                          <input
-                            type="text"
-                            value={promoInput}
-                            onChange={(e) => setPromoInput(e.target.value)}
-                            placeholder="Hype code..."
-                            className="min-w-0 flex-1 rounded bg-transparent px-1.5 text-[11px] text-white placeholder:text-[var(--hp-muted)] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void handleRedeemPromo();
-                              setServerBoostExpanded(false);
-                              setServerMenuOpen(false);
-                            }}
-                            className="rounded bg-amber-500 px-2 py-1 text-[10px] font-bold text-black"
-                          >
-                            Apply
-                          </button>
-                        </div>
+                      {active && (
+                        <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[var(--hp-accent)]" />
                       )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
 
+          {/* Inline Invite Bar */}
+          {inviteOpen && (
+            <form
+              onSubmit={(e) => void handleInviteToRoom(e)}
+              className="mx-auto flex w-full max-w-6xl items-center gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-4 py-2.5 sm:px-6 lg:px-8"
+            >
+              <input
+                type="text"
+                value={inviteUsername}
+                onChange={(e) => setInviteUsername(e.target.value)}
+                placeholder="Invite creator by @username..."
+                className="min-h-[36px] flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs text-[var(--hp-text)] focus:border-[var(--hp-cyan)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="min-h-[36px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-bold text-[var(--hp-accent-text)]"
+              >
+                Send Invite
+              </button>
+              <button type="button" onClick={() => setInviteOpen(false)} className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]">
+                <X className="h-4 w-4" />
+              </button>
+            </form>
+          )}
+
+          {/* === TAB 1: FEED (Topic Rooms + Live Stream) === */}
+          {communityTab === 'feed' && (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {/* Room Switcher Strip */}
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-4 py-2 sm:px-6 lg:px-8">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {textRooms.map((ch) => {
+                    const active = activeChannel?.id === ch.id;
+                    const Icon = ch.kind === 'announcement' ? Megaphone : ch.kind === 'showcase' ? Sparkles : Hash;
+                    return (
                       <button
+                        key={ch.id}
                         type="button"
                         onClick={() => {
-                          setInviteOpen(true);
-                          setServerMenuOpen(false);
+                          setActiveChannelId(ch.id);
+                          setReplyingTo(null);
                         }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[var(--hp-muted)] hover:bg-[#1677FF] hover:text-white"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <UserPlus className="h-3.5 w-3.5" />
-                          Invite People
-                        </span>
-                      </button>
-
-                      {canManageServer && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCreateChannelOpen(true);
-                            setServerMenuOpen(false);
-                          }}
-                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            <Plus className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
-                            Create Channel
-                          </span>
-                        </button>
-                      )}
-
-                      <div className="my-1 border-t border-[var(--hp-border)]" />
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowEventsDrawer(true);
-                          setServerMenuOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Calendar className="h-3.5 w-3.5 text-emerald-400" />
-                          Server Events
-                        </span>
-                        {activeEvents.length > 0 && (
-                          <span className="rounded bg-[#1677FF]/30 px-1.5 text-[10px] font-bold text-[#C8EBFF]">
-                            {activeEvents.length}
-                          </span>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHubDrawerTab('giveaways');
-                          setServerMenuOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Gift className="h-3.5 w-3.5 text-pink-400" />
-                          Giveaways
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHubDrawerTab('perks');
-                          setServerMenuOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Sparkles className="h-3.5 w-3.5 text-[#00CFFF]" />
-                          Server Perks
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRolesModalOpen(true);
-                          setServerMenuOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Settings className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
-                          Server Settings & Roles
-                        </span>
-                      </button>
-
-                      <div className="my-1 border-t border-[var(--hp-border)]" />
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void handleJoinToggle(activeGroup.id);
-                          setServerMenuOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-semibold ${
-                          activeGroup.viewerJoined
-                            ? 'text-rose-300 hover:bg-rose-500/15'
-                            : 'text-emerald-300 hover:bg-emerald-500/15'
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                            : 'bg-[var(--hp-surface)] text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]'
                         }`}
                       >
-                        <span>
-                          {activeGroup.viewerJoined
-                            ? `Leave Server (${activeGroup.viewerRole || 'Member'})`
-                            : 'Join Server'}
-                        </span>
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{ch.name}</span>
                       </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServerMenuOpen(false);
-                          onOpenReportModal({
-                            targetType: 'group',
-                            targetId: activeGroup.id,
-                            targetLabel: activeGroup.name,
-                          });
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 font-medium text-rose-300/90 hover:bg-rose-500/15"
-                      >
-                        <ShieldAlert className="h-3.5 w-3.5" />
-                        <span>Report Server</span>
-                      </button>
-                    </div>
+                    );
+                  })}
+                  {canManageServer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewChannelKind('text');
+                        setCreateChannelOpen(true);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-[var(--hp-border-strong)] px-2.5 py-1.5 text-xs font-semibold text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Room</span>
+                    </button>
                   )}
                 </div>
 
-                {/* Categorized Channels */}
-                <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
-                  {!activeGroup.viewerJoined && (
-                    <button
-                      type="button"
-                      onClick={() => void handleJoinToggle(activeGroup.id)}
-                      className="w-full rounded-lg bg-[#1677FF] py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1e80ff]"
-                    >
-                      Join Server
-                    </button>
-                  )}
-
-                  {groupedChannels.map(([categoryName, chans]) => (
-                    <div key={categoryName} className="space-y-0.5">
-                      <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
-                        <span>{categoryName}</span>
-                        {canManageServer && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNewChannelCategory(categoryName);
-                              setCreateChannelOpen(true);
-                            }}
-                            title={`Create channel in ${categoryName}`}
-                            className="hover:text-white"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      {chans.map((ch) => {
-                        const active = activeChannel?.id === ch.id;
-                        const Icon =
-                          ch.kind === 'announcement'
-                            ? Megaphone
-                            : ch.kind === 'voice'
-                            ? Volume2
-                            : ch.kind === 'showcase'
-                            ? Sparkles
-                            : Hash;
-                        return (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveChannelId(ch.id);
-                              setMobileChannelsOpen(false);
-                              setReplyingTo(null);
-                              setServerMenuOpen(false);
-                            }}
-                            className={`group flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px] font-medium transition-colors ${
-                              active
-                                ? 'bg-[var(--hp-surface-2)] text-white'
-                                : 'text-[var(--hp-muted)] hover:bg-white/[0.05] hover:text-[#EEF6FF]'
-                            }`}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <Icon
-                                className={`h-4 w-4 shrink-0 ${
-                                  active
-                                    ? ch.kind === 'voice'
-                                      ? 'text-emerald-400'
-                                      : 'text-[#00CFFF]'
-                                    : 'opacity-70 group-hover:opacity-100'
-                                }`}
-                              />
-                              <span className="truncate">{ch.name}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Bottom User Panel (authentic Discord voice/settings dock) */}
-                <div className="flex h-[54px] shrink-0 items-center gap-2 border-t border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-2.5">
-                  <div className="relative shrink-0">
-                    <AvatarWithDecor
-                      avatarUrl={currentUser?.avatarUrl}
-                      displayName={currentUser?.displayName || 'Guest'}
-                      username={currentUser?.username || 'guest'}
-                      decorId={currentUser?.equippedAvatarDecorId}
-                      size="xs"
-                    />
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#040a14] ${
-                        currentUser ? 'bg-emerald-400' : 'bg-slate-500'
-                      }`}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-white leading-tight">
-                      {currentUser?.displayName || 'Guest'}
-                    </div>
-                    <div className="truncate text-[10px] text-[var(--hp-muted)] leading-tight">
-                      {currentUser ? (vcDeafened ? 'Deafened' : vcMuted ? 'Muted' : 'Online') : 'Viewing'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      title={vcMuted ? 'Unmute Mic' : 'Mute Mic'}
-                      onClick={() => setVcMuted((v) => !v)}
-                      className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-                        vcMuted || vcDeafened
-                          ? 'bg-rose-500/20 text-rose-400'
-                          : 'text-[var(--hp-muted)] hover:bg-white/[0.08] hover:text-white'
-                      }`}
-                    >
-                      {vcMuted || vcDeafened ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                    </button>
-                    <button
-                      type="button"
-                      title={vcDeafened ? 'Undeafen' : 'Deafen'}
-                      onClick={() => setVcDeafened((v) => !v)}
-                      className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-                        vcDeafened
-                          ? 'bg-rose-500/20 text-rose-400'
-                          : 'text-[var(--hp-muted)] hover:bg-white/[0.08] hover:text-white'
-                      }`}
-                    >
-                      <Headphones className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Server Settings & Roles"
-                      onClick={() => setRolesModalOpen(true)}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--hp-muted)] transition-colors hover:bg-white/[0.08] hover:text-white"
-                    >
-                      <Settings className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </aside>
-
-              {/* 3. Main Message Stage (authentic Discord calm slate-sapphire surface) */}
-              <section className="flex min-w-0 flex-1 flex-col bg-[var(--hp-bg)]">
-                {/* Minimal Discord Channel Top Bar */}
-                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 sm:px-4">
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setMobileChannelsOpen(true)}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-[#EEF6FF] md:hidden"
-                      aria-label="Open channels"
-                    >
-                      <Hash className="h-4 w-4" />
-                    </button>
-                    {activeChannel?.kind === 'announcement' ? (
-                      <Megaphone className="hidden h-4 w-4 shrink-0 text-[var(--hp-muted)] md:block" />
-                    ) : activeChannel?.kind === 'voice' ? (
-                      <Volume2 className="hidden h-4 w-4 shrink-0 text-emerald-400 md:block" />
-                    ) : (
-                      <Hash className="hidden h-4 w-4 shrink-0 text-[var(--hp-muted)] md:block" />
-                    )}
-                    <h3 className="min-w-0 truncate text-[14px] font-bold text-white">{activeChannel?.name || 'general'}</h3>
-                    {activeChannel?.description && (
-                      <>
-                        <span className="hidden h-4 w-px bg-white/10 sm:block" />
-                        <p className="hidden truncate text-xs text-[var(--hp-muted)] sm:block">{activeChannel.description}</p>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-                    <button
-                      type="button"
-                      title="Pinned Messages"
-                      onClick={() => setShowPinnedDrawer((v) => !v)}
-                      className={`inline-flex h-8 items-center gap-1 rounded-md px-1.5 sm:px-2 text-xs font-semibold transition-colors ${
-                        showPinnedDrawer ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)] hover:bg-white/[0.06] hover:text-white'
-                      }`}
-                    >
-                      <Pin className="h-4 w-4" />
-                      {pinnedMessages.length > 0 && <span className="text-[10px]">{pinnedMessages.length}</span>}
-                    </button>
-                    <button
-                      type="button"
-                      title="Search Messages"
-                      onClick={() => setMsgSearchOpen((v) => !v)}
-                      className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
-                        msgSearchOpen ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)] hover:bg-white/[0.06] hover:text-white'
-                      }`}
-                    >
-                      <Search className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Member List"
-                      onClick={() => setShowMembersRail((v) => !v)}
-                      className={`hidden h-8 w-8 items-center justify-center rounded-md transition-colors lg:flex ${
-                        showMembersRail ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)] hover:bg-white/[0.06] hover:text-white'
-                      }`}
-                    >
-                      <Users className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Server Settings & Roles"
-                      onClick={() => setRolesModalOpen(true)}
-                      className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--hp-muted)] transition-colors hover:bg-white/[0.06] hover:text-white"
-                    >
-                      <Settings className="h-4 w-4" />
-                    </button>
-                  </div>
-                </header>
-
-                {/* Inline Invite Bar */}
-                {inviteOpen && (
-                  <form
-                    onSubmit={(e) => void handleInviteToRoom(e)}
-                    className="flex items-center gap-2 border-b border-white/10 bg-[var(--hp-surface)] px-4 py-2"
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    title="Pinned Posts"
+                    onClick={() => setShowPinnedDrawer((v) => !v)}
+                    className={`inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold transition ${
+                      showPinnedDrawer
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface)] hover:text-[var(--hp-text)]'
+                    }`}
                   >
-                    <input
-                      type="text"
-                      value={inviteUsername}
-                      onChange={(e) => setInviteUsername(e.target.value)}
-                      placeholder="Invite creator by @username..."
-                      className="min-h-[34px] flex-1 rounded-md bg-[var(--hp-bg-deep)] px-3 text-xs text-white"
-                    />
-                    <button type="submit" className="min-h-[34px] rounded-md bg-[#1677FF] px-3 text-xs font-bold text-white">
-                      Send Invite
-                    </button>
-                    <button type="button" onClick={() => setInviteOpen(false)} className="text-[var(--hp-muted)]">
-                      <X className="h-4 w-4" />
-                    </button>
-                  </form>
-                )}
+                    <Pin className="h-3.5 w-3.5" />
+                    {pinnedMessages.length > 0 && <span className="font-mono-nums text-[10px]">{pinnedMessages.length}</span>}
+                  </button>
+                  <button
+                    type="button"
+                    title="Search Room"
+                    onClick={() => setMsgSearchOpen((v) => !v)}
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                      msgSearchOpen
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
 
-                {/* Pinned Messages Panel */}
-                {showPinnedDrawer && (
-                  <div className="border-b border-white/10 bg-[var(--hp-surface)] px-4 py-3 space-y-2 max-h-44 overflow-y-auto">
-                    <div className="flex items-center justify-between text-xs font-bold text-white">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Pin className="h-3.5 w-3.5 text-amber-300" />
-                        Pinned in #{activeChannel?.name}
-                      </span>
-                      <button type="button" onClick={() => setShowPinnedDrawer(false)} className="text-[var(--hp-muted)]">
-                        <X className="h-3.5 w-3.5" />
+              {msgSearchOpen && (
+                <div className="flex shrink-0 items-center gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-2 sm:px-6 lg:px-8">
+                  <Search className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                  <input
+                    type="text"
+                    value={msgSearchQuery}
+                    onChange={(e) => setMsgSearchQuery(e.target.value)}
+                    placeholder={`Search posts in ${activeChannel?.name || 'general'}...`}
+                    className="min-w-0 flex-1 bg-transparent text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none"
+                  />
+                  {msgSearchQuery && (
+                    <button type="button" onClick={() => setMsgSearchQuery('')} className="text-[11px] font-semibold text-[var(--hp-muted)]">
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showPinnedDrawer && (
+                <div className="shrink-0 max-h-44 overflow-y-auto border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 sm:px-6 lg:px-8 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-[var(--hp-text)]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Pin className="h-3.5 w-3.5 text-amber-300" />
+                      Pinned in {activeChannel?.name}
+                    </span>
+                    <button type="button" onClick={() => setShowPinnedDrawer(false)} className="text-[var(--hp-muted)]">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {pinnedMessages.length === 0 ? (
+                    <p className="text-xs text-[var(--hp-muted)]">No pinned posts in this room yet.</p>
+                  ) : (
+                    pinnedMessages.map((pm) => (
+                      <div key={`pin-${pm.id}`} className="rounded-xl bg-[var(--hp-bg-deep)] px-3 py-2 text-xs">
+                        <span className={`font-bold ${ROLE_COLOR[pm.senderRole]}`}>@{pm.senderUsername}</span>
+                        <p className="mt-0.5 text-[var(--hp-text)]">{pm.body}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* Messages Stream */}
+              <div className="flex-1 overflow-y-auto">
+                <div className="mx-auto max-w-4xl px-4 py-4 sm:px-6 space-y-1.5">
+                  {!activeGroup.viewerJoined ? (
+                    <div className="rounded-2xl border border-[var(--hp-accent)]/40 bg-[var(--hp-surface)] p-6 text-center space-y-3">
+                      <Bell className="mx-auto h-7 w-7 text-[var(--hp-cyan)]" />
+                      <p className="text-sm font-bold text-[var(--hp-text)]">
+                        Join {activeGroup.name} to read and post in #{activeChannel?.name}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleJoinToggle(activeGroup.id)}
+                        className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-6 text-xs font-bold text-[var(--hp-accent-text)] hover:brightness-110"
+                      >
+                        Join Community
                       </button>
                     </div>
-                    {pinnedMessages.length === 0 ? (
-                      <p className="text-xs text-[var(--hp-muted)]">No pinned messages yet. Mods can pin important messages.</p>
-                    ) : (
-                      pinnedMessages.map((pm) => (
-                        <div key={`pin-${pm.id}`} className="rounded-lg bg-[var(--hp-bg-deep)] px-3 py-2 text-xs">
-                          <span className={`font-bold ${ROLE_COLOR[pm.senderRole]}`}>@{pm.senderUsername}</span>
-                          <p className="mt-0.5 text-[#ECF6FF]">{pm.body}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {/* Events Drawer */}
-                {showEventsDrawer && (
-                  <div className="border-b border-white/10 bg-[var(--hp-surface)] px-4 py-3 space-y-2 max-h-56 overflow-y-auto">
-                    <div className="flex items-center justify-between text-xs font-bold text-white">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-emerald-400" />
-                        Server Events ({activeEvents.length})
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {canManageServer && (
-                          <button
-                            type="button"
-                            onClick={() => setEventOpen((v) => !v)}
-                            className="rounded bg-[#1677FF] px-2 py-0.5 text-[10px] font-bold text-white"
-                          >
-                            + Event
-                          </button>
-                        )}
-                        <button type="button" onClick={() => setShowEventsDrawer(false)} className="text-[var(--hp-muted)]">
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                  ) : loadingRoom && channelMessages.length === 0 ? (
+                    <div className="flex items-center gap-2 py-8 text-xs text-[var(--hp-muted)]">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading feed...
                     </div>
-                    {eventOpen && (
-                      <form onSubmit={(e) => void handleCreateEvent(e)} className="flex flex-col gap-1.5 sm:flex-row">
-                        <input
-                          required
-                          value={newEventTitle}
-                          onChange={(e) => setNewEventTitle(e.target.value)}
-                          placeholder="Event title..."
-                          className="min-h-[32px] flex-1 rounded bg-[var(--hp-bg-deep)] px-2.5 text-xs text-white"
-                        />
-                        <input
-                          value={newEventDesc}
-                          onChange={(e) => setNewEventDesc(e.target.value)}
-                          placeholder="Details..."
-                          className="min-h-[32px] flex-1 rounded bg-[var(--hp-bg-deep)] px-2.5 text-xs text-white"
-                        />
-                        <button type="submit" className="min-h-[32px] rounded bg-emerald-600 px-3 text-xs font-bold text-white">
-                          Save
-                        </button>
-                      </form>
-                    )}
-                    {activeEvents.map((ev) => (
-                      <div key={ev.id} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--hp-bg-deep)] px-3 py-2 text-xs">
-                        <div className="min-w-0">
-                          <div className="font-bold text-white truncate">{ev.title}</div>
-                          <div className="text-[11px] text-[var(--hp-muted)] truncate">{ev.description}</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onOpenLiveStream?.()}
-                          className="shrink-0 inline-flex items-center gap-1 rounded bg-[#1677FF] px-2.5 py-1 text-[10px] font-bold text-white"
+                  ) : channelMessages.length === 0 ? (
+                    <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 text-center space-y-1">
+                      <p className="text-sm font-bold text-[var(--hp-text)]">Welcome to #{activeChannel?.name}</p>
+                      <p className="text-xs text-[var(--hp-muted)]">
+                        {activeChannel?.description || 'Start the conversation with a post below.'}
+                      </p>
+                    </div>
+                  ) : (
+                    channelMessages.map((m) => {
+                      const senderMem = memberById.get(m.senderId);
+                      const senderCustomRoles = (senderMem?.customRoleIds || [])
+                        .map((rid) => customRolesById.get(rid))
+                        .filter((r): r is NonNullable<typeof r> => Boolean(r));
+                      const primaryColor = senderCustomRoles[0]?.color;
+                      const isOwn = Boolean(currentUser && currentUser.id === m.senderId);
+                      const canDeleteMsg =
+                        isOwn ||
+                        canManageServer ||
+                        Boolean(currentUser && ['admin', 'founder', 'super_admin', 'moderator'].includes(currentUser.role));
+                      const actionsOpen = activeActionMsgId === m.id;
+                      return (
+                        <article
+                          key={m.id}
+                          onClick={() => setActiveActionMsgId((cur) => (cur === m.id ? null : m.id))}
+                          className="group relative flex gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5 transition-colors hover:border-[var(--hp-border-strong)]"
                         >
-                          <Radio className="h-3 w-3" />
-                          Join
-                        </button>
-                      </div>
-                    ))}
-                    {activeEvents.length === 0 && (
-                      <p className="text-xs text-[var(--hp-muted)]">No scheduled server events yet.</p>
-                    )}
-                  </div>
-                )}
-
-                {/* Voice Channel Banner — Joins In-App WebRTC Group Call (no LIVE redirect!) */}
-                {activeChannel?.kind === 'voice' ? (
-                  <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[#1677FF]/25 text-[#00CFFF] ring-4 ring-[#00CFFF]/20">
-                      <Volume2 className="h-10 w-10" />
-                    </div>
-                    <h3 className="mt-4 text-xl font-bold text-white">{activeChannel.name}</h3>
-                    <p className="mt-1 max-w-sm text-sm text-[#9CC5FF]">
-                      Jump directly into the group voice or video call with members of {activeGroup.name} — right here inside HopPic.
-                    </p>
-                    <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!currentUser) {
-                            onRequireAuth();
-                            return;
-                          }
-                          if (onStartGroupCall) {
-                            onStartGroupCall({
-                              roomId: `grp_${activeGroup.id}_${activeChannel.id}`,
-                              title: `${activeGroup.name} · #${activeChannel.name}`,
-                              mode: 'audio',
-                            });
-                          }
-                        }}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1677FF] px-6 text-sm font-bold text-white shadow-lg transition hover:bg-[#00CFFF] hover:text-[var(--hp-bg)]"
-                      >
-                        <Volume2 className="h-4 w-4" />
-                        <span>Join Voice Call</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!currentUser) {
-                            onRequireAuth();
-                            return;
-                          }
-                          if (onStartGroupCall) {
-                            onStartGroupCall({
-                              roomId: `grp_${activeGroup.id}_${activeChannel.id}`,
-                              title: `${activeGroup.name} · #${activeChannel.name}`,
-                              mode: 'video',
-                            });
-                          }
-                        }}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#00CFFF]/45 bg-[#0D223E] px-5 text-sm font-bold text-[var(--hp-ice)] transition hover:bg-[var(--hp-surface-2)]"
-                      >
-                        <Radio className="h-4 w-4 text-[#00CFFF]" />
-                        <span>Join with Video</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    {/* Optional Channel Message Search Bar */}
-                    {msgSearchOpen && (
-                      <div className="flex items-center gap-2 border-b border-white/10 bg-[var(--hp-bg-deep)] px-4 py-2">
-                        <Search className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
-                        <input
-                          type="text"
-                          value={msgSearchQuery}
-                          onChange={(e) => setMsgSearchQuery(e.target.value)}
-                          placeholder={`Search messages in #${activeChannel?.name || 'general'}...`}
-                          className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-[var(--hp-muted)] focus:outline-none"
-                        />
-                        {msgSearchQuery && (
                           <button
                             type="button"
-                            onClick={() => setMsgSearchQuery('')}
-                            className="text-[11px] font-semibold text-[var(--hp-muted)] hover:text-white"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenCreatorProfile?.(m.senderId);
+                            }}
+                            className="mt-0.5 shrink-0"
                           >
-                            Clear
+                            <AvatarWithDecor
+                              avatarUrl={m.senderAvatarUrl}
+                              displayName={m.senderDisplayName}
+                              username={m.senderUsername}
+                              size="xs"
+                            />
                           </button>
-                        )}
-                      </div>
-                    )}
 
-                    {/* Messages Stream */}
-                    <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
-                      <div className="mb-5 border-b border-white/10 pb-4">
-                        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--hp-surface-2)] text-white">
-                          <Hash className="h-7 w-7" />
-                        </div>
-                        <h3 className="mt-3 text-xl font-black text-white">Welcome to #{activeChannel?.name}!</h3>
-                        <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                          {activeChannel?.description || `This is the start of #${activeChannel?.name} in ${activeGroup.name}.`}
-                        </p>
-                      </div>
+                          <div className="min-w-0 flex-1">
+                            {m.replyPreview && (
+                              <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[var(--hp-muted)]">
+                                <Reply className="h-3 w-3 rotate-180" />
+                                <span className="font-semibold text-[var(--hp-text)]">@{m.replyPreview.senderUsername}</span>
+                                <span className="truncate max-w-xs opacity-80">{m.replyPreview.body}</span>
+                              </div>
+                            )}
 
-                      {!activeGroup.viewerJoined ? (
-                        <div className="rounded-xl border border-[#1677FF]/40 bg-[#1677FF]/15 p-5 text-center space-y-3">
-                          <Bell className="mx-auto h-7 w-7 text-[#a5b4fc]" />
-                          <p className="text-sm font-semibold text-white">Join {activeGroup.name} to view &amp; send messages</p>
-                          <button
-                            type="button"
-                            onClick={() => void handleJoinToggle(activeGroup.id)}
-                            className="min-h-[40px] rounded-xl bg-[#1677FF] px-6 text-xs font-bold text-white hover:bg-[#125ecc]"
-                          >
-                            Join Server Now
-                          </button>
-                        </div>
-                      ) : loadingRoom && channelMessages.length === 0 ? (
-                        <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Loading messages...
-                        </div>
-                      ) : channelMessages.length === 0 ? (
-                        <p className="text-xs text-[var(--hp-muted)]">Quiet in here… send the first message in #{activeChannel?.name}!</p>
-                      ) : (
-                        channelMessages.map((m, msgIdx) => {
-                          const prevMsg = msgIdx > 0 ? channelMessages[msgIdx - 1] : null;
-                          const isGrouped =
-                            Boolean(prevMsg) &&
-                            !m.replyPreview &&
-                            prevMsg!.senderId === m.senderId &&
-                            Math.abs(Date.parse(m.createdAt) - Date.parse(prevMsg!.createdAt)) < 5 * 60 * 1000;
-                          const senderMem = memberById.get(m.senderId);
-                          const senderCustomRoles = (senderMem?.customRoleIds || [])
-                            .map((rid) => customRolesById.get(rid))
-                            .filter((r): r is NonNullable<typeof r> => Boolean(r));
-                          const primaryColor = senderCustomRoles[0]?.color;
-                          const isOwn = Boolean(currentUser && currentUser.id === m.senderId);
-                          const canDeleteMsg =
-                            isOwn ||
-                            canManageServer ||
-                            Boolean(currentUser && ['admin', 'founder', 'super_admin', 'moderator'].includes(currentUser.role));
-                          const actionsOpen = activeActionMsgId === m.id;
-                          return (
-                          <div
-                            key={m.id}
-                            onClick={() => setActiveActionMsgId((cur) => (cur === m.id ? null : m.id))}
-                            className={`group relative flex gap-3 rounded-md px-2 transition-colors hover:bg-white/[0.035] ${
-                              isGrouped ? 'py-0.5' : 'mt-2.5 pt-1 pb-0.5'
-                            }`}
-                          >
-                            {isGrouped ? (
-                              <span className="w-8 shrink-0 text-right font-mono-nums text-[9px] text-transparent transition-colors group-hover:text-[var(--hp-muted)]/70 pt-0.5 select-none">
-                                {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            ) : (
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onOpenCreatorProfile?.(m.senderId);
                                 }}
-                                className="mt-0.5 shrink-0"
+                                className={`text-xs font-bold hover:underline ${!primaryColor ? ROLE_COLOR[m.senderRole] : ''}`}
+                                style={primaryColor ? { color: primaryColor } : undefined}
                               >
-                                <AvatarWithDecor
-                                  avatarUrl={m.senderAvatarUrl}
-                                  displayName={m.senderDisplayName}
-                                  username={m.senderUsername}
-                                  size="xs"
-                                />
+                                {m.senderDisplayName || m.senderUsername}
                               </button>
+                              <span className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--hp-muted)]">
+                                {m.senderRole}
+                              </span>
+                              {senderCustomRoles.slice(0, 2).map((r) => (
+                                <span
+                                  key={r.id}
+                                  className="rounded-md px-1.5 py-0.5 text-[9px] font-bold"
+                                  style={{
+                                    backgroundColor: `${r.color}25`,
+                                    color: r.color,
+                                    border: `1px solid ${r.color}55`,
+                                  }}
+                                >
+                                  {r.name}
+                                </span>
+                              ))}
+                              {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
+                              <span className="text-[10px] text-[var(--hp-muted)]">
+                                {formatCommentDateTime(m.createdAt)}
+                                {m.editedAt ? ' · edited' : ''}
+                              </span>
+                            </div>
+
+                            {editingMsgId === m.id ? (
+                              <form
+                                onClick={(e) => e.stopPropagation()}
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  if (!activeGroup || !editingMsgBody.trim()) return;
+                                  try {
+                                    const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+                                      `/api/groups/${activeGroup.id}/messages/${m.id}`,
+                                      {
+                                        method: 'PATCH',
+                                        body: JSON.stringify({ body: editingMsgBody.trim() }),
+                                      },
+                                    );
+                                    setRoomMessages((prev) =>
+                                      prev.map((x) => (x.id === m.id ? { ...x, ...res.message } : x)),
+                                    );
+                                    setEditingMsgId(null);
+                                    flashFeedback('Post updated.');
+                                  } catch (err2) {
+                                    setError(err2 instanceof Error ? err2.message : 'Failed to edit post.');
+                                  }
+                                }}
+                                className="mt-2 flex items-center gap-2"
+                              >
+                                <input
+                                  value={editingMsgBody}
+                                  onChange={(e) => setEditingMsgBody(e.target.value)}
+                                  className="min-w-0 flex-1 rounded-xl border border-[var(--hp-cyan)]/50 bg-[var(--hp-bg-deep)] px-3 py-1.5 text-xs text-[var(--hp-text)]"
+                                  autoFocus
+                                />
+                                <button type="submit" className="rounded-lg bg-[var(--hp-accent)] px-3 py-1.5 text-[11px] font-bold text-[var(--hp-accent-text)]">
+                                  Save
+                                </button>
+                                <button type="button" onClick={() => setEditingMsgId(null)} className="px-2 py-1.5 text-[11px] text-[var(--hp-muted)]">
+                                  Cancel
+                                </button>
+                              </form>
+                            ) : (
+                              <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--hp-text)]">
+                                {m.body}
+                              </p>
                             )}
 
-                            <div className="min-w-0 flex-1">
-                              {m.replyPreview && (
-                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[var(--hp-muted)]">
-                                  <Reply className="h-3 w-3 rotate-180" />
-                                  <span className="font-semibold text-[#EEF6FF]">@{m.replyPreview.senderUsername}</span>
-                                  <span className="truncate max-w-xs opacity-80">{m.replyPreview.body}</span>
-                                </div>
-                              )}
-                              {!isGrouped && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onOpenCreatorProfile?.(m.senderId);
-                                    }}
-                                    className={`text-sm font-bold hover:underline ${!primaryColor ? ROLE_COLOR[m.senderRole] || 'text-white' : ''}`}
-                                    style={primaryColor ? { color: primaryColor } : undefined}
-                                  >
-                                    {m.senderDisplayName || m.senderUsername}
-                                  </button>
-                                  <span className="rounded bg-white/[0.08] px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#C8EBFF]">
-                                    {m.senderRole}
-                                  </span>
-                                  {senderCustomRoles.slice(0, 2).map((r) => (
-                                    <span
-                                      key={r.id}
-                                      className="rounded-full px-1.5 py-0.5 text-[9px] font-bold"
-                                      style={{
-                                        backgroundColor: `${r.color}25`,
-                                        color: r.color,
-                                        border: `1px solid ${r.color}55`,
+                            {m.reactions && Object.keys(m.reactions).length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {Object.entries(m.reactions).map(([emoji, userIds]) => {
+                                  const reacted = Boolean(currentUser && userIds.includes(currentUser.id));
+                                  return (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleToggleReaction(m.id, emoji);
                                       }}
+                                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs ${
+                                        reacted
+                                          ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)]/20 text-[var(--hp-text)]'
+                                          : 'border-[var(--hp-border)] bg-[var(--hp-bg-deep)] text-[var(--hp-text)] hover:border-[var(--hp-border-strong)]'
+                                      }`}
                                     >
-                                      {r.name}
-                                    </span>
-                                  ))}
-                                  {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
-                                  <span className="text-[10px] text-[var(--hp-muted)]/75">
-                                    {formatCommentDateTime(m.createdAt)}
-                                    {m.editedAt ? ' (edited)' : ''}
-                                  </span>
-                                </div>
-                              )}
-
-                              {editingMsgId === m.id ? (
-                                <form
-                                  onClick={(e) => e.stopPropagation()}
-                                  onSubmit={async (e) => {
-                                    e.preventDefault();
-                                    if (!activeGroup || !editingMsgBody.trim()) return;
-                                    try {
-                                      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
-                                        `/api/groups/${activeGroup.id}/messages/${m.id}`,
-                                        {
-                                          method: 'PATCH',
-                                          body: JSON.stringify({ body: editingMsgBody.trim() }),
-                                        },
-                                      );
-                                      setRoomMessages((prev) =>
-                                        prev.map((x) => (x.id === m.id ? { ...x, ...res.message } : x)),
-                                      );
-                                      setEditingMsgId(null);
-                                      setFeedback('Message updated.');
-                                    } catch (err2) {
-                                      setError(err2 instanceof Error ? err2.message : 'Failed to edit message.');
-                                    }
-                                  }}
-                                  className="mt-1.5 flex items-center gap-2"
-                                >
-                                  <input
-                                    value={editingMsgBody}
-                                    onChange={(e) => setEditingMsgBody(e.target.value)}
-                                    className="min-w-0 flex-1 rounded-lg border border-[#00CFFF]/50 bg-[var(--hp-bg-deep)] px-2.5 py-1.5 text-xs text-white"
-                                    autoFocus
-                                  />
-                                  <button type="submit" className="rounded-lg bg-[#1677FF] px-3 py-1.5 text-[11px] font-bold text-white">
-                                    Save
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingMsgId(null)}
-                                    className="rounded-lg px-2 py-1.5 text-[11px] text-[var(--hp-muted)]"
-                                  >
-                                    Cancel
-                                  </button>
-                                </form>
-                              ) : (
-                                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#ECF6FF]">{m.body}</p>
-                              )}
-
-                              {/* Reactions row */}
-                              {m.reactions && Object.keys(m.reactions).length > 0 && (
-                                <div className="mt-1.5 flex flex-wrap gap-1">
-                                  {Object.entries(m.reactions).map(([emoji, userIds]) => {
-                                    const reacted = Boolean(currentUser && userIds.includes(currentUser.id));
-                                    return (
-                                      <button
-                                        key={emoji}
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          void handleToggleReaction(m.id, emoji);
-                                        }}
-                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
-                                          reacted
-                                            ? 'border-[#1677FF] bg-[#1677FF]/25 text-white'
-                                            : 'border-white/10 bg-[var(--hp-surface)] text-[#ECF6FF] hover:border-white/30'
-                                        }`}
-                                      >
-                                        <span>{emoji}</span>
-                                        <span className="font-mono-nums text-[10px] font-bold">{userIds.length}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Full Message Action Bar (desktop hover + mobile tap) */}
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className={`absolute right-2 -top-3 z-10 items-center gap-0.5 rounded-lg border border-white/15 bg-[var(--hp-surface)] p-0.5 shadow-lg ${
-                                actionsOpen ? 'flex' : 'hidden group-hover:flex'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                title="React"
-                                onClick={() => setReactPickerMsgId(reactPickerMsgId === m.id ? null : m.id)}
-                                className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
-                              >
-                                <SmilePlus className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Reply"
-                                onClick={() => setReplyingTo(m)}
-                                className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
-                              >
-                                <Reply className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Copy text"
-                                onClick={() => {
-                                  void navigator.clipboard?.writeText(m.body);
-                                  setFeedback('Message copied.');
-                                }}
-                                className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                              </button>
-                              {isOwn && (
-                                <button
-                                  type="button"
-                                  title="Edit message"
-                                  onClick={() => {
-                                    setEditingMsgId(m.id);
-                                    setEditingMsgBody(m.body);
-                                  }}
-                                  className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                              {canManageServer && (
-                                <button
-                                  type="button"
-                                  title={m.pinned ? 'Unpin' : 'Pin'}
-                                  onClick={() => void handleTogglePin(m.id)}
-                                  className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-amber-300"
-                                >
-                                  <Pin className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                              {canDeleteMsg && (
-                                <button
-                                  type="button"
-                                  title="Delete message"
-                                  onClick={async () => {
-                                    if (!activeGroup) return;
-                                    try {
-                                      await apiRequest(`/api/groups/${activeGroup.id}/messages/${m.id}`, {
-                                        method: 'DELETE',
-                                      });
-                                      setRoomMessages((prev) => prev.filter((x) => x.id !== m.id));
-                                      setFeedback('Message deleted.');
-                                    } catch (err2) {
-                                      setError(err2 instanceof Error ? err2.message : 'Unable to delete message.');
-                                    }
-                                  }}
-                                  className="flex h-7 w-7 items-center justify-center rounded text-rose-300 hover:bg-rose-500/20"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                title="Report message"
-                                onClick={() =>
-                                  onOpenReportModal({
-                                    targetType: 'message',
-                                    targetId: m.id,
-                                    targetLabel: `Server #${activeChannel?.name || 'general'}: "${m.body.slice(0, 60)}"`,
-                                  })
-                                }
-                                className="flex h-7 w-7 items-center justify-center rounded text-amber-300 hover:bg-amber-500/20"
-                              >
-                                <Flag className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-
-                            {reactPickerMsgId === m.id && (
-                              <div className="absolute right-2 top-5 z-20 flex items-center gap-1 rounded-xl border border-white/15 bg-[var(--hp-bg-deep)] px-2 py-1.5 shadow-2xl">
-                                {QUICK_EMOJIS.map((em) => (
-                                  <button
-                                    key={em}
-                                    type="button"
-                                    onClick={() => void handleToggleReaction(m.id, em)}
-                                    className="rounded p-1 text-base hover:bg-white/10"
-                                  >
-                                    {em}
-                                  </button>
-                                ))}
+                                      <span>{emoji}</span>
+                                      <span className="font-mono-nums text-[10px] font-bold">{userIds.length}</span>
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
-                          );
-                        })
-                      )}
-                    </div>
 
-                    {/* Composer */}
-                    <div className="shrink-0 px-3 pb-3 pt-1 sm:px-4">
-                      {replyingTo && (
-                        <div className="flex items-center justify-between rounded-t-lg border-x border-t border-white/10 bg-[var(--hp-surface)] px-3 py-1.5 text-xs text-[var(--hp-ice)]">
-                          <span className="truncate">
-                            Replying to <strong className="text-white">@{replyingTo.senderUsername}</strong>
-                          </span>
-                          <button type="button" onClick={() => setReplyingTo(null)} className="text-[var(--hp-muted)] hover:text-white">
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                      <form
-                        onSubmit={(e) => void handleSendRoomMessage(e)}
-                        className={`flex items-center gap-2 bg-[#383a40] px-3 py-2 ${
-                          replyingTo ? 'rounded-b-xl' : 'rounded-xl'
-                        }`}
-                      >
-                        <input
-                          type="text"
-                          disabled={!activeGroup.viewerJoined}
-                          value={roomMessageInput}
-                          onChange={(e) => setRoomMessageInput(e.target.value)}
-                          placeholder={
-                            activeGroup.viewerJoined
-                              ? `Message #${activeChannel?.name || 'general'}`
-                              : `Join ${activeGroup.name} to chat`
-                          }
-                          aria-label="Channel message"
-                          className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-[var(--hp-muted)] focus:outline-none disabled:opacity-50"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!activeGroup.viewerJoined || sendingRoomMsg || !roomMessageInput.trim()}
-                          aria-label="Send message"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#1677FF] text-white disabled:opacity-40"
-                        >
-                          <Send className="h-4 w-4" />
-                        </button>
-                      </form>
-                    </div>
-                  </>
-                )}
-              </section>
-
-              {/* 4. Right Role-Grouped Member Sidebar */}
-              {showMembersRail && (
-                <aside className="hidden w-56 shrink-0 overflow-y-auto border-l border-[var(--hp-border)] bg-[var(--hp-surface)] p-3 lg:block">
-                  <div className="space-y-4">
-                    {membersByRole.map(({ role, members }) => (
-                      <div key={role} className="space-y-1">
-                        <div className="flex items-center gap-1 px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
-                          {role === 'Owner' && <Crown className="h-3 w-3 text-amber-300" />}
-                          {role === 'Admin' && <Shield className="h-3 w-3 text-rose-300" />}
-                          {role === 'Moderator' && <Award className="h-3 w-3 text-sky-300" />}
-                          <span>
-                            {role} — {members.length}
-                          </span>
-                        </div>
-                        {members.map((m) => (
+                          {/* Contextual Action Bar */}
                           <div
-                            key={m.userId}
-                            className="group flex items-center justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-[#102b4d]"
+                            onClick={(e) => e.stopPropagation()}
+                            className={`absolute right-3 top-2 z-10 items-center gap-0.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] p-0.5 shadow-lg ${
+                              actionsOpen ? 'flex' : 'hidden group-hover:flex'
+                            }`}
                           >
                             <button
                               type="button"
-                              onClick={() => onOpenCreatorProfile?.(m.userId)}
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                              title="React"
+                              onClick={() => setReactPickerMsgId(reactPickerMsgId === m.id ? null : m.id)}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
                             >
-                              <div className="relative">
+                              <SmilePlus className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Reply"
+                              onClick={() => setReplyingTo(m)}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                            >
+                              <Reply className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Copy text"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(m.body);
+                                flashFeedback('Post copied.');
+                              }}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                            {isOwn && (
+                              <button
+                                type="button"
+                                title="Edit"
+                                onClick={() => {
+                                  setEditingMsgId(m.id);
+                                  setEditingMsgBody(m.body);
+                                }}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {canManageServer && (
+                              <button
+                                type="button"
+                                title={m.pinned ? 'Unpin' : 'Pin'}
+                                onClick={() => void handleTogglePin(m.id)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-amber-300"
+                              >
+                                <Pin className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {canDeleteMsg && (
+                              <button
+                                type="button"
+                                title="Delete"
+                                onClick={async () => {
+                                  if (!activeGroup) return;
+                                  try {
+                                    await apiRequest(`/api/groups/${activeGroup.id}/messages/${m.id}`, { method: 'DELETE' });
+                                    setRoomMessages((prev) => prev.filter((x) => x.id !== m.id));
+                                    flashFeedback('Post deleted.');
+                                  } catch (err2) {
+                                    setError(err2 instanceof Error ? err2.message : 'Unable to delete post.');
+                                  }
+                                }}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg text-rose-300 hover:bg-rose-500/20"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Report"
+                              onClick={() =>
+                                onOpenReportModal({
+                                  targetType: 'message',
+                                  targetId: m.id,
+                                  targetLabel: `${activeGroup.name} #${activeChannel?.name || 'general'}: "${m.body.slice(0, 60)}"`,
+                                })
+                              }
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-amber-300 hover:bg-amber-500/20"
+                            >
+                              <Flag className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {reactPickerMsgId === m.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-3 top-10 z-20 flex items-center gap-1 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg-deep)] px-2 py-1.5 shadow-2xl"
+                            >
+                              {QUICK_EMOJIS.map((em) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => void handleToggleReaction(m.id, em)}
+                                  className="rounded p-1 text-base hover:bg-[var(--hp-surface-2)]"
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Theme-Native Composer */}
+              <div className="shrink-0 border-t border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 sm:px-6">
+                <div className="mx-auto max-w-4xl">
+                  {replyingTo && (
+                    <div className="mb-1.5 flex items-center justify-between rounded-lg bg-[var(--hp-bg-deep)] px-3 py-1.5 text-xs text-[var(--hp-muted)]">
+                      <span className="truncate">
+                        Replying to <strong className="text-[var(--hp-text)]">@{replyingTo.senderUsername}</strong>
+                      </span>
+                      <button type="button" onClick={() => setReplyingTo(null)} className="hover:text-[var(--hp-text)]">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <form
+                    onSubmit={(e) => void handleSendRoomMessage(e)}
+                    className="flex items-center gap-2 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3.5 py-2 focus-within:border-[var(--hp-cyan)]"
+                  >
+                    <input
+                      type="text"
+                      disabled={!activeGroup.viewerJoined}
+                      value={roomMessageInput}
+                      onChange={(e) => setRoomMessageInput(e.target.value)}
+                      placeholder={
+                        activeGroup.viewerJoined
+                          ? `Share something in #${activeChannel?.name || 'general'}...`
+                          : `Join ${activeGroup.name} to post`
+                      }
+                      aria-label="Community message"
+                      className="min-w-0 flex-1 bg-transparent text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none disabled:opacity-50"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!activeGroup.viewerJoined || sendingRoomMsg || !roomMessageInput.trim()}
+                      aria-label="Send message"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] disabled:opacity-40"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* === TAB 2: VOICE & VIDEO LOUNGES === */}
+          {communityTab === 'voice' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="mx-auto max-w-5xl space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[var(--hp-text)]">Live Lounges</h2>
+                    <p className="text-xs text-[var(--hp-muted)]">
+                      Hop into real-time audio or video hangouts with members of {activeGroup.name}.
+                    </p>
+                  </div>
+                  {canManageServer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewChannelKind('voice');
+                        setNewChannelCategory('Lounges');
+                        setCreateChannelOpen(true);
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3.5 text-xs font-bold text-[var(--hp-accent-text)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> New Lounge
+                    </button>
+                  )}
+                </div>
+
+                {voiceRooms.length === 0 ? (
+                  <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center text-xs text-[var(--hp-muted)]">
+                    No voice lounges yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {voiceRooms.map((vr) => (
+                      <div
+                        key={vr.id}
+                        className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--hp-accent)]/20 text-[var(--hp-cyan)]">
+                            <Volume2 className="h-6 w-6" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-bold text-[var(--hp-text)]">{vr.name}</h3>
+                            <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                              {vr.description || 'Drop-in group voice & video lounge.'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!currentUser) return onRequireAuth();
+                              onStartGroupCall?.({
+                                roomId: `grp_${activeGroup.id}_${vr.id}`,
+                                title: `${activeGroup.name} · ${vr.name}`,
+                                mode: 'audio',
+                              });
+                            }}
+                            className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-bold text-[var(--hp-accent-text)] hover:brightness-110"
+                          >
+                            <Volume2 className="h-4 w-4" /> Join Audio
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!currentUser) return onRequireAuth();
+                              onStartGroupCall?.({
+                                roomId: `grp_${activeGroup.id}_${vr.id}`,
+                                title: `${activeGroup.name} · ${vr.name}`,
+                                mode: 'video',
+                              });
+                            }}
+                            className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg-deep)] px-4 text-xs font-bold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                          >
+                            <Video className="h-4 w-4 text-[var(--hp-cyan)]" /> Join Video
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* === TAB 3: EVENTS === */}
+          {communityTab === 'events' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="mx-auto max-w-5xl space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[var(--hp-text)]">Community Events</h2>
+                    <p className="text-xs text-[var(--hp-muted)]">Watch parties, creator sessions &amp; live drops.</p>
+                  </div>
+                  {canManageServer && (
+                    <button
+                      type="button"
+                      onClick={() => setEventOpen((v) => !v)}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3.5 text-xs font-bold text-[var(--hp-accent-text)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Schedule Event
+                    </button>
+                  )}
+                </div>
+
+                {eventOpen && (
+                  <form
+                    onSubmit={(e) => void handleCreateEvent(e)}
+                    className="grid grid-cols-1 gap-2 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 sm:grid-cols-[1fr_1fr_auto]"
+                  >
+                    <input
+                      required
+                      value={newEventTitle}
+                      onChange={(e) => setNewEventTitle(e.target.value)}
+                      placeholder="Event title..."
+                      className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                    <input
+                      value={newEventDesc}
+                      onChange={(e) => setNewEventDesc(e.target.value)}
+                      placeholder="Details or time..."
+                      className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[40px] rounded-xl bg-emerald-600 px-5 text-xs font-bold text-white"
+                    >
+                      Publish
+                    </button>
+                  </form>
+                )}
+
+                {activeEvents.length === 0 ? (
+                  <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center space-y-1">
+                    <Calendar className="mx-auto h-8 w-8 text-[var(--hp-muted)]" />
+                    <p className="text-sm font-semibold text-[var(--hp-text)]">No upcoming events yet</p>
+                    <p className="text-xs text-[var(--hp-muted)]">Mods can schedule watch parties and creator sessions anytime.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {activeEvents.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4"
+                      >
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-bold text-[var(--hp-text)]">{ev.title}</h3>
+                          <p className="mt-0.5 text-xs text-[var(--hp-muted)]">{ev.description || 'Community live event'}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenLiveStream?.()}
+                          className="shrink-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3.5 text-xs font-bold text-[var(--hp-accent-text)]"
+                        >
+                          <Radio className="h-3.5 w-3.5" /> Join Live
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* === TAB 4: GIVEAWAYS === */}
+          {communityTab === 'giveaways' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="mx-auto max-w-5xl space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[var(--hp-text)]">Giveaways</h2>
+                    <p className="text-xs text-[var(--hp-muted)]">Member drops and prize draws inside {activeGroup.name}.</p>
+                  </div>
+                  {canManageServer && (
+                    <button
+                      type="button"
+                      onClick={() => setGwFormOpen((v) => !v)}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-3.5 text-xs font-bold text-[var(--hp-accent-text)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Launch Giveaway
+                    </button>
+                  )}
+                </div>
+
+                {gwFormOpen && (
+                  <form
+                    onSubmit={(e) => void handleCreateGiveaway(e)}
+                    className="grid grid-cols-1 gap-2.5 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 sm:grid-cols-2"
+                  >
+                    <input
+                      required
+                      value={gwTitle}
+                      onChange={(e) => setGwTitle(e.target.value)}
+                      placeholder="Giveaway title..."
+                      className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                    <input
+                      required
+                      value={gwPrize}
+                      onChange={(e) => setGwPrize(e.target.value)}
+                      placeholder="Prize (e.g. 500 HopCoins)"
+                      className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={gwWinners}
+                      onChange={(e) => setGwWinners(e.target.value)}
+                      placeholder="Winners"
+                      className="min-h-[40px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={720}
+                        value={gwHours}
+                        onChange={(e) => setGwHours(e.target.value)}
+                        placeholder="Hours"
+                        className="min-h-[40px] flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[40px] rounded-xl bg-emerald-600 px-5 text-xs font-bold text-white"
+                      >
+                        Start
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {loadingGiveaways ? (
+                  <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Loading giveaways...
+                  </div>
+                ) : giveaways.length === 0 ? (
+                  <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-10 text-center space-y-1">
+                    <Gift className="mx-auto h-8 w-8 text-[var(--hp-muted)]" />
+                    <p className="text-sm font-semibold text-[var(--hp-text)]">No active giveaways</p>
+                    <p className="text-xs text-[var(--hp-muted)]">Check back soon for community drops.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {giveaways.map((gw) => {
+                      const entered = Boolean(currentUser && (gw.entrantIds || []).includes(currentUser.id));
+                      const drawn = gw.status === 'ended';
+                      return (
+                        <div
+                          key={gw.id}
+                          className="space-y-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-bold text-[var(--hp-text)]">{gw.title}</h3>
+                              <p className="mt-0.5 text-xs font-semibold text-[var(--hp-cyan)]">{gw.prize}</p>
+                            </div>
+                            <span className="rounded-md bg-[var(--hp-bg-deep)] px-2 py-0.5 font-mono-nums text-[10px] font-bold text-[var(--hp-muted)]">
+                              {(gw.entrantIds || []).length} entries
+                            </span>
+                          </div>
+                          {drawn && (gw.winnerUsernames || []).length > 0 && (
+                            <p className="text-xs text-emerald-300 font-semibold">
+                              Winners: {(gw.winnerUsernames || []).map((u) => `@${u}`).join(', ')}
+                            </p>
+                          )}
+                          <div className="flex gap-2">
+                            {!drawn && (
+                              <button
+                                type="button"
+                                disabled={entered}
+                                onClick={() => void handleEnterGiveaway(gw.id)}
+                                className="min-h-[36px] flex-1 rounded-xl bg-[var(--hp-accent)] text-xs font-bold text-[var(--hp-accent-text)] disabled:opacity-50"
+                              >
+                                {entered ? 'Entered' : 'Enter Giveaway'}
+                              </button>
+                            )}
+                            {canManageServer && !drawn && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDrawWinner(gw.id)}
+                                className="min-h-[36px] rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg-deep)] px-3.5 text-xs font-semibold text-[var(--hp-text)]"
+                              >
+                                Draw Winner
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* === TAB 5: MEMBERS & ROLES === */}
+          {communityTab === 'members' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="mx-auto max-w-5xl space-y-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
+                    <input
+                      type="search"
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      placeholder="Search members or roles..."
+                      className="h-10 w-full rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] pl-10 pr-4 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:border-[var(--hp-cyan)] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRolesModalOpen(true)}
+                    className="inline-flex min-h-[38px] w-fit items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 text-xs font-bold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-[var(--hp-cyan)]" />
+                    <span>{canManageServer ? 'Manage Roles & Mod' : 'View Roles'}</span>
+                  </button>
+                </div>
+
+                {filteredMembersByRole.length === 0 ? (
+                  <p className="text-xs text-[var(--hp-muted)]">No members match that search.</p>
+                ) : (
+                  <div className="space-y-5">
+                    {filteredMembersByRole.map(({ role, members }) => (
+                      <section key={role} className="space-y-2.5">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
+                          {role === 'Owner' && <Crown className="h-3.5 w-3.5 text-amber-300" />}
+                          {role === 'Admin' && <Shield className="h-3.5 w-3.5 text-rose-300" />}
+                          {role === 'Moderator' && <Award className="h-3.5 w-3.5 text-sky-300" />}
+                          <span>
+                            {role} · {members.length}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {members.map((m) => (
+                            <div
+                              key={m.userId}
+                              className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onOpenCreatorProfile?.(m.userId)}
+                                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                              >
                                 <AvatarWithDecor
                                   avatarUrl={m.avatarUrl}
                                   displayName={m.displayName}
                                   username={m.username}
                                   size="xs"
                                 />
-                                <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#091b33] bg-[#10b981]" />
-                              </div>
-                              <div className="min-w-0">
-                                <span
-                                  className={`block truncate text-xs font-semibold ${
-                                    !(m.customRoleIds || []).length ? ROLE_COLOR[m.role] : ''
-                                  }`}
-                                  style={
-                                    (m.customRoleIds || []).length && customRolesById.get(m.customRoleIds![0])
-                                      ? { color: customRolesById.get(m.customRoleIds![0])!.color }
-                                      : undefined
-                                  }
-                                >
-                                  {m.displayName || m.username}
-                                </span>
-                                {(m.customRoleIds || []).length > 0 && customRolesById.get(m.customRoleIds![0]) && (
+                                <div className="min-w-0">
                                   <span
-                                    className="block truncate text-[9px] font-bold opacity-85"
-                                    style={{ color: customRolesById.get(m.customRoleIds![0])!.color }}
+                                    className={`block truncate text-xs font-bold ${
+                                      !(m.customRoleIds || []).length ? ROLE_COLOR[m.role] : ''
+                                    }`}
+                                    style={
+                                      (m.customRoleIds || []).length && customRolesById.get(m.customRoleIds![0])
+                                        ? { color: customRolesById.get(m.customRoleIds![0])!.color }
+                                        : undefined
+                                    }
                                   >
-                                    {customRolesById.get(m.customRoleIds![0])!.name}
+                                    {m.displayName || m.username}
                                   </span>
-                                )}
-                              </div>
-                            </button>
-                            {canManageServer && m.role !== 'Owner' && (
-                              <select
-                                aria-label={`Set role for ${m.username}`}
-                                value={m.role}
-                                onChange={(e) => void handleRoleChange(m.userId, e.target.value as GroupRole)}
-                                className="hidden rounded bg-[var(--hp-bg-deep)] text-[10px] text-white group-hover:block"
-                              >
-                                {(['Admin', 'Moderator', 'Helper', 'VIP', 'Member'] as GroupRole[]).map((r) => (
-                                  <option key={r} value={r}>
-                                    {r}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </div>
-                        ))}
-                      </div>
+                                  <span className="block truncate text-[11px] text-[var(--hp-muted)]">@{m.username}</span>
+                                </div>
+                              </button>
+                              {canManageServer && m.role !== 'Owner' && (
+                                <select
+                                  aria-label={`Set role for ${m.username}`}
+                                  value={m.role}
+                                  onChange={(e) => void handleRoleChange(m.userId, e.target.value as GroupRole)}
+                                  className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-2 py-1 text-[10px] font-semibold text-[var(--hp-text)]"
+                                >
+                                  {(['Admin', 'Moderator', 'Helper', 'VIP', 'Member'] as GroupRole[]).map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
                     ))}
-                    {membersByRole.length === 0 && (
-                      <p className="px-1 text-xs text-[var(--hp-muted)]">No members loaded yet.</p>
-                    )}
                   </div>
-                </aside>
-              )}
-            </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* === TAB 6: PERKS & HYPE BOOST === */}
+          {communityTab === 'perks' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              <div className="mx-auto max-w-4xl space-y-5">
+                <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-[var(--hp-text)]">Level {activeGroup.level} Community</h2>
+                      <p className="text-xs text-[var(--hp-muted)]">{activeGroup.hypePoints} total Hype points earned</p>
+                    </div>
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300">
+                      <Flame className="h-3.5 w-3.5" /> {hypeProgressPct}% to Lv.{activeGroup.level + 1}
+                    </span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-[var(--hp-bg-deep)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--hp-accent)] transition-all"
+                      style={{ width: `${hypeProgressPct}%` }}
+                    />
+                  </div>
+                  {activeGroup.viewerJoined && (
+                    <form onSubmit={(e) => void handleRedeemPromo(e)} className="flex flex-col gap-2 pt-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => setPromoInput(e.target.value)}
+                        placeholder="Have a Hype boost code? Enter it here..."
+                        className="min-h-[38px] flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[38px] rounded-xl bg-amber-500 px-5 text-xs font-bold text-black"
+                      >
+                        Redeem Code
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {PERK_TIERS.map((tier) => {
+                    const unlocked = activeGroup.level >= tier.level;
+                    return (
+                      <div
+                        key={tier.level}
+                        className={`rounded-2xl border p-4 space-y-1.5 ${
+                          unlocked
+                            ? 'border-[var(--hp-cyan)]/45 bg-[var(--hp-surface-2)]'
+                            : 'border-[var(--hp-border)] bg-[var(--hp-surface)] opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[var(--hp-text)]">{tier.title}</span>
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              unlocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[var(--hp-bg-deep)] text-[var(--hp-muted)]'
+                            }`}
+                          >
+                            {unlocked ? 'Unlocked' : `Lv.${tier.level}`}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--hp-muted)]">{tier.perks}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
           )}
         </div>
-      )}
+      ) : null}
 
-      {/* CREATE SERVER MODAL */}
+      {/* CREATE COMMUNITY MODAL */}
       {createOpen && (
         <div
           role="dialog"
@@ -2106,11 +2269,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateGroup}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[var(--hp-bg)] p-6 text-white shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-black">Create a Community Server</h2>
-              <button type="button" onClick={() => setCreateOpen(false)} className="text-[var(--hp-muted)] hover:text-white">
+              <h2 className="text-lg font-black">Create a Community</h2>
+              <button type="button" onClick={() => setCreateOpen(false)} className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -2118,15 +2281,15 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               required
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
-              placeholder="Server name (e.g. Midnight Editors)"
-              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
+              placeholder="Community name (e.g. Midnight Editors)"
+              className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3.5 text-sm text-[var(--hp-text)]"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
                 value={newGroupCategory}
                 onChange={(e) => setNewGroupCategory(e.target.value)}
                 placeholder="Category"
-                className="min-h-[42px] rounded-xl bg-[var(--hp-bg-deep)] px-3 text-sm text-white"
+                className="min-h-[42px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-sm text-[var(--hp-text)]"
               />
               <CustomSelect
                 ariaLabel="Community age eligibility"
@@ -2142,22 +2305,22 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               rows={3}
               value={newGroupDesc}
               onChange={(e) => setNewGroupDesc(e.target.value)}
-              placeholder="What is this server about?"
-              className="w-full rounded-xl bg-[var(--hp-bg-deep)] p-3 text-sm text-white"
+              placeholder="What brings people together in this community?"
+              className="w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] p-3 text-sm text-[var(--hp-text)]"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCreateOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[var(--hp-ice)]">
+              <button type="button" onClick={() => setCreateOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[var(--hp-muted)]">
                 Cancel
               </button>
-              <button type="submit" className="min-h-[40px] rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white">
-                Create Server
+              <button type="submit" className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-bold text-[var(--hp-accent-text)]">
+                Create Community
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* CREATE CHANNEL MODAL */}
+      {/* CREATE ROOM / LOUNGE MODAL */}
       {createChannelOpen && (
         <div
           role="dialog"
@@ -2168,10 +2331,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateChannel}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[var(--hp-bg)] p-6 text-white shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-black">Create Channel</h2>
+              <h2 className="text-lg font-black">Create Room or Lounge</h2>
               <button type="button" onClick={() => setCreateChannelOpen(false)} className="text-[var(--hp-muted)]">
                 <X className="h-5 w-5" />
               </button>
@@ -2184,11 +2347,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   onClick={() => setNewChannelKind(k)}
                   className={`rounded-xl border px-3 py-2 text-xs font-bold capitalize ${
                     newChannelKind === k
-                      ? 'border-[#1677FF] bg-[#1677FF]/25 text-white'
-                      : 'border-white/10 bg-[var(--hp-surface)] text-[var(--hp-ice)]'
+                      ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)]/20 text-[var(--hp-text)]'
+                      : 'border-[var(--hp-border)] bg-[var(--hp-bg-deep)] text-[var(--hp-muted)]'
                   }`}
                 >
-                  {k}
+                  {k === 'voice' ? 'Voice Lounge' : k}
                 </button>
               ))}
             </div>
@@ -2196,32 +2359,33 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               required
               value={newChannelName}
               onChange={(e) => setNewChannelName(e.target.value)}
-              placeholder="channel-name"
-              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
+              placeholder="room-name"
+              className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3.5 text-sm text-[var(--hp-text)]"
             />
             <input
               value={newChannelCategory}
               onChange={(e) => setNewChannelCategory(e.target.value)}
-              placeholder="Category (e.g. Text Channels)"
-              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
+              placeholder="Group (e.g. Rooms, Creative, Lounges)"
+              className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3.5 text-sm text-[var(--hp-text)]"
             />
             <input
               value={newChannelDesc}
               onChange={(e) => setNewChannelDesc(e.target.value)}
-              placeholder="Short channel topic..."
-              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
+              placeholder="Short topic description..."
+              className="min-h-[42px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3.5 text-sm text-[var(--hp-text)]"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCreateChannelOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[var(--hp-ice)]">
+              <button type="button" onClick={() => setCreateChannelOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[var(--hp-muted)]">
                 Cancel
               </button>
-              <button type="submit" className="min-h-[40px] rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white">
-                Create Channel
+              <button type="submit" className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-bold text-[var(--hp-accent-text)]">
+                Create
               </button>
             </div>
           </form>
         </div>
       )}
+
       {activeGroup && hubDrawerTab && (
         <CommunityHubDrawer
           open={Boolean(hubDrawerTab)}
@@ -2236,6 +2400,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           }}
         />
       )}
+
       {activeGroup && rolesModalOpen && (
         <ServerRolesModal
           open={rolesModalOpen}
