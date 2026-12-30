@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Code2,
   Coins,
   Download,
   GraduationCap,
@@ -35,6 +36,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Terminal,
   Trash2,
   Trees,
   Type as TypeIcon,
@@ -53,7 +55,7 @@ import {
   normalizeThemeId,
 } from '../lib/themes';
 import { createDefaultNotificationPreferences } from '../shared/engagement';
-import { hasStaffConsoleAccess, TEAM_CATALOG } from '../shared/security';
+import { canTeamManageEngineering, hasStaffConsoleAccess, TEAM_CATALOG } from '../shared/security';
 import type {
   AgeVerificationSubmission,
   CreatorAnalyticsSummary,
@@ -115,6 +117,8 @@ interface SettingsViewProps {
   onOpenGuidelines: () => void;
   onOpenLegal: () => void;
   onOpenAndroidApp: () => void;
+  onOpenDevPortal?: () => void;
+  onOpenDevStation?: () => void;
 }
 
 const SETTINGS_GROUPS: Array<{
@@ -212,6 +216,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenGuidelines,
   onOpenLegal,
   onOpenAndroidApp,
+  onOpenDevPortal,
+  onOpenDevStation,
 }) => {
   const [category, setCategory] = useState<SettingsCategoryId | null>(initialCategory);
 
@@ -737,7 +743,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // HUB ROOT: Clean organized Settings sections menu — tapping any row opens its own full sub-page
   if (!category || !activeCategoryMeta) {
     return (
-      <div className="mx-auto max-w-3xl px-3 pt-3 pb-24 sm:px-6 lg:py-8 space-y-5">
+      <div className="mx-auto max-w-3xl px-3 pt-3 pb-8 sm:px-6 lg:py-8 space-y-5">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-4">
           <div className="flex items-center gap-3">
             <button
@@ -828,6 +834,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
           ))}
+
+          {/* Developer & Engineering Section (kept out of Servers, cleanly inside Settings) */}
+          {(onOpenDevPortal || (onOpenDevStation && canTeamManageEngineering(currentUser.role, currentUser.teams))) && (
+            <div className="space-y-1.5">
+              <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
+                Developer &amp; Engineering
+              </h2>
+              <div className="divide-y divide-[var(--hp-border)] overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+                {onOpenDevPortal && (
+                  <button
+                    type="button"
+                    onClick={onOpenDevPortal}
+                    className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hp-surface-2)]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-cyan)]">
+                        <Code2 className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-[var(--hp-text)]">Bot Developer Portal</div>
+                        <div className="truncate text-xs text-[var(--hp-muted)]">Server bots, tokens, slash commands &amp; full API docs</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                  </button>
+                )}
+                {onOpenDevStation && canTeamManageEngineering(currentUser.role, currentUser.teams) && (
+                  <button
+                    type="button"
+                    onClick={onOpenDevStation}
+                    className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hp-surface-2)]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#00CFFF]/40 bg-[#1677FF]/15 text-[#00CFFF]">
+                        <Terminal className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-[var(--hp-text)]">HopPic Dev Station</div>
+                        <div className="truncate text-xs text-[var(--hp-muted)]">Internal only: Puter AI, system health &amp; SEO indexing</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );

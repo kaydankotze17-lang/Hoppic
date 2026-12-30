@@ -297,10 +297,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const gridVideos = feedTab === 'videos' ? videos : savedVideos;
 
   return (
-    <div className="mx-auto max-w-4xl px-3 pt-3 pb-24 sm:px-6 lg:px-8 lg:py-8">
+    <div className="mx-auto max-w-4xl px-0 pt-0 pb-6 sm:px-6 sm:pt-4 lg:px-8 lg:py-6">
       {profile && (
         <>
-          <div className="overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+          <div className="overflow-hidden border-b sm:rounded-2xl sm:border border-[var(--hp-border)] bg-[var(--hp-surface)]">
             {/* Minimal Top Bar: Handle + Share + Gear (Settings Page) */}
             <div className="flex items-center justify-between border-b border-[var(--hp-border)] px-4 py-2.5">
               <div className="flex min-w-0 items-center gap-2">
@@ -471,7 +471,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   onPointerCancel={() => {
                     bannerDragRef.current.active = false;
                   }}
-                  className={`relative aspect-[3/1] min-h-[160px] max-h-56 sm:max-h-64 w-full overflow-hidden select-none ${
+                  className={`relative aspect-[3.4/1] min-h-[112px] max-h-44 sm:max-h-56 w-full overflow-hidden select-none ${
                     repositioningBanner ? 'cursor-grab active:cursor-grabbing touch-none ring-2 ring-inset ring-[var(--hp-cyan)]' : ''
                   } ${effectClass}`}
                   style={
@@ -582,10 +582,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               );
             })()}
 
-            {/* Focused Identity, Upgraded Animated Badges & Core Actions */}
-            <div className="px-4 py-5 sm:px-6">
+            {/* Focused Identity, Compact Badge Strip & Core Actions */}
+            <div className="px-4 py-3.5 sm:px-6 sm:py-4">
               <div className="flex flex-col items-center text-center">
-                <div className="relative -mt-14 sm:-mt-16">
+                <div className="relative -mt-12 sm:-mt-14">
                   {(() => {
                     const frameId = profile.hopEvolution?.equippedFrameId;
                     const frameCosmetic = frameId
@@ -676,14 +676,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
 
                 {/* Clean TikTok-style inline stats row */}
-                <div className="mt-4 flex items-center justify-center gap-6 sm:gap-8 tabular-nums">
+                <div className="mt-3 flex items-center justify-center gap-7 sm:gap-9 tabular-nums">
                   {[
                     { label: 'Following', value: profile.followingCount },
                     { label: 'Followers', value: profile.followersCount },
                     { label: 'Likes', value: profile.totalLikesReceived },
                   ].map((st) => (
                     <div key={st.label} className="flex flex-col items-center">
-                      <span className="font-mono-nums text-lg font-bold leading-tight text-[var(--hp-text)]">
+                      <span className="font-mono-nums text-base sm:text-lg font-bold leading-tight text-[var(--hp-text)]">
                         {st.value.toLocaleString()}
                       </span>
                       <span className="mt-0.5 text-[11px] font-medium text-[var(--hp-muted)]">
@@ -694,7 +694,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 {/* Compact TikTok-style action row */}
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                   {!isOwnProfile ? (
                     <>
                       <button

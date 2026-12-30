@@ -124,21 +124,21 @@ export const ProfileBadges: React.FC<ProfileBadgesProps> = ({
   const streakDays = profile.hopEvolution?.streakDays ?? 0;
 
   return (
-    <div className="mt-3 flex flex-col items-center gap-2.5 w-full max-w-md">
-      {/* Primary Badge Strip */}
-      <div className="flex flex-wrap items-center justify-center gap-2">
+    <div className="mt-2.5 flex w-full max-w-md flex-col items-center gap-2">
+      {/* Compact Single-Row Scrollable Badge Strip */}
+      <div className="flex w-full items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar px-1">
         {xp && (
           <button
             type="button"
             onClick={onSelectXp}
             title={`Level ${level} · ${tier.label} · ${xpTotal} HopXP`}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 font-mono-nums text-xs font-bold transition-transform hover:scale-[1.04] ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 font-mono-nums text-[11px] font-bold transition-colors ${
               tier.accentClass
-            } ${tier.shimmer ? 'hp-badge-shimmer' : ''} ${level >= 5 ? 'hp-xp-glow' : ''}`}
+            } ${level >= 5 ? 'hp-xp-glow' : ''}`}
           >
-            <LevelIcon className="h-3.5 w-3.5 shrink-0" />
-            <span>Lv. {level}</span>
-            <span className="text-[10px] font-semibold opacity-80">{tier.label}</span>
+            <LevelIcon className="h-3 w-3 shrink-0" />
+            <span>Lv.{level}</span>
+            <span className="text-[10px] font-medium opacity-80">{tier.label}</span>
           </button>
         )}
 
@@ -147,9 +147,9 @@ export const ProfileBadges: React.FC<ProfileBadgesProps> = ({
             type="button"
             onClick={onSelectEvolution}
             title={`HopEvolution Stage: ${profile.hopEvolution.stageName}`}
-            className="hp-badge-shimmer inline-flex items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-2.5 py-0.5 text-xs font-semibold text-[var(--hp-text)] transition-transform hover:scale-[1.04] hover:border-[var(--hp-cyan)]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface-2)]/70 px-2 py-0.5 text-[11px] font-medium text-[var(--hp-text)] hover:border-[var(--hp-cyan)]"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[var(--hp-cyan)]" />
+            <Sparkles className="h-3 w-3 text-[var(--hp-cyan)]" />
             <span>{profile.hopEvolution.stageName}</span>
           </button>
         )}
@@ -161,85 +161,82 @@ export const ProfileBadges: React.FC<ProfileBadgesProps> = ({
               if (isOwnProfile) onSelectStreaks?.();
             }}
             title={`${streakDays}-day active HopStreak`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 font-mono-nums text-xs font-bold text-amber-300 transition-transform hover:scale-[1.04]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 font-mono-nums text-[11px] font-bold text-amber-300"
           >
-            <Flame className="hp-flame-flicker h-3.5 w-3.5 text-amber-400" />
-            <span>{streakDays}d streak</span>
+            <Flame className="hp-flame-flicker h-3 w-3 text-amber-400" />
+            <span>{streakDays}d</span>
           </button>
         )}
 
         {profile.accountAgeBadge && (
-          <AccountAgeBadgePill badge={profile.accountAgeBadge} />
+          <span className="shrink-0">
+            <AccountAgeBadgePill badge={profile.accountAgeBadge} compact />
+          </span>
         )}
+
+        {profile.hopXp?.featuredAchievements.map((ach) => (
+          <span
+            key={ach.id}
+            title={`${ach.name} (${ach.rarity})`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+              ach.rarity === 'epic' || ach.rarity === 'rare'
+                ? 'border-amber-400/35 bg-amber-500/10 text-amber-200'
+                : 'border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)]'
+            }`}
+          >
+            <Trophy className="h-2.5 w-2.5 shrink-0 text-[var(--hp-cyan)]" />
+            <span>{ach.name}</span>
+          </span>
+        ))}
+
+        {profile.badges?.map((b) => (
+          <span
+            key={b.id}
+            title={b.description}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--hp-text)]"
+          >
+            <Star className="h-2.5 w-2.5 shrink-0 text-[var(--hp-brand)]" />
+            <span>{b.label}</span>
+          </span>
+        ))}
+
+        {profile.teams?.map((team) => (
+          <span
+            key={team}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface-2)]/60 px-2 py-0.5 text-[11px] text-[var(--hp-muted)]"
+          >
+            <Shield className="h-2.5 w-2.5 shrink-0" />
+            <span className="capitalize">{team.replace(/_/g, ' ')}</span>
+          </span>
+        ))}
       </div>
 
-      {/* Animated Level XP Progress Bar */}
+      {/* Slim Animated Level XP Bar */}
       {xp && (
         <button
           type="button"
           onClick={onSelectXp}
-          className="group w-full max-w-xs space-y-1 text-left"
+          className="group w-full max-w-[260px] space-y-1 text-left"
           title="View HopXP breakdown and milestones"
         >
           <div className="flex items-center justify-between text-[10px] font-medium text-[var(--hp-muted)]">
             <span className="inline-flex items-center gap-1">
-              <Zap className="h-3 w-3 text-[var(--hp-cyan)]" />
+              <Zap className="h-2.5 w-2.5 text-[var(--hp-cyan)]" />
               <span className="font-mono-nums font-semibold text-[var(--hp-text)]">
-                {xpTotal.toLocaleString()} HopXP
+                {xpTotal.toLocaleString()} XP
               </span>
             </span>
             <span className="font-mono-nums group-hover:text-[var(--hp-cyan)]">
-              Lv. {level + 1} next · {Math.round(progressPct)}%
+              Lv.{level + 1} · {Math.round(progressPct)}%
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full border border-[var(--hp-border)] bg-[var(--hp-bg)]">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
             <div
               className="hp-badge-shimmer h-full rounded-full bg-gradient-to-r from-[#1677FF] via-[#00CFFF] to-[#63E6FF] transition-all duration-500"
               style={{ width: `${progressPct}%` }}
             />
           </div>
         </button>
-      )}
-
-      {/* Featured Achievements, Staff & Team Badges */}
-      {((profile.badges && profile.badges.length > 0) ||
-        (profile.teams && profile.teams.length > 0) ||
-        (profile.hopXp?.featuredAchievements && profile.hopXp.featuredAchievements.length > 0)) && (
-        <div className="flex flex-wrap justify-center gap-1.5 text-[11px]">
-          {profile.hopXp?.featuredAchievements.map((ach) => (
-            <span
-              key={ach.id}
-              title={`${ach.name} (${ach.rarity})`}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 font-medium ${
-                ach.rarity === 'epic' || ach.rarity === 'rare'
-                  ? 'hp-badge-shimmer border-amber-400/45 bg-amber-500/12 text-amber-200'
-                  : 'border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)]/70 text-[var(--hp-text)]'
-              }`}
-            >
-              <Trophy className="h-3 w-3 shrink-0 text-[var(--hp-cyan)]" />
-              <span>{ach.name}</span>
-            </span>
-          ))}
-          {profile.badges?.map((b) => (
-            <span
-              key={b.id}
-              title={b.description}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-2.5 py-0.5 font-medium text-[var(--hp-text)]"
-            >
-              <Star className="h-3 w-3 shrink-0 text-[var(--hp-brand)]" />
-              <span>{b.label}</span>
-            </span>
-          ))}
-          {profile.teams?.map((team) => (
-            <span
-              key={team}
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface-2)] px-2.5 py-0.5 text-[var(--hp-muted)]"
-            >
-              <Shield className="h-3 w-3 shrink-0" />
-              <span className="capitalize">{team.replace(/_/g, ' ')}</span>
-            </span>
-          ))}
-        </div>
       )}
     </div>
   );

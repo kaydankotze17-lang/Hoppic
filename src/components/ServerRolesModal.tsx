@@ -9,7 +9,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
-  Code2,
   Crown,
   Plus,
   Search,
@@ -45,7 +44,6 @@ interface ServerRolesModalProps {
   canManage: boolean;
   onClose: () => void;
   onUpdated: () => Promise<void> | void;
-  onOpenDevPortal?: () => void;
 }
 
 const ROLE_COLORS = [
@@ -82,7 +80,6 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
   canManage,
   onClose,
   onUpdated,
-  onOpenDevPortal,
 }) => {
   const [tab, setTab] = useState<'roles' | 'members'>('roles');
   const [selectedRoleId, setSelectedRoleId] = useState<string>(group.customRoles?.[0]?.id || '');
@@ -248,49 +245,34 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/80 p-2 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#071426] text-white shadow-2xl"
+        className="flex h-[100dvh] sm:h-[min(90dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-none sm:rounded-2xl border-0 sm:border border-white/15 bg-[#071426] text-white shadow-2xl"
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#050f1e] px-5 py-3.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#050f1e] px-4 py-3.5 sm:px-5 pt-[max(14px,env(safe-area-inset-top,14px))]">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Shield className="h-5 w-5 shrink-0 text-[#00CFFF]" />
             <div className="min-w-0">
               <h2 className="truncate text-sm font-black sm:text-base">
                 {group.name} — Roles &amp; Moderation
               </h2>
-              <p className="text-[11px] text-[#75AFFF]">
+              <p className="truncate text-[11px] text-[#84B4EC]">
                 Create custom roles, assign permissions, and manage members.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {onOpenDevPortal && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenDevPortal();
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#00CFFF]/40 bg-[#0d223e] px-3 text-[11px] font-bold text-[#75AFFF] hover:text-white"
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Bots → Dev Portal</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close roles manager"
-              className="rounded-lg p-1.5 text-[#75AFFF] hover:bg-white/10 hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close roles manager"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#84B4EC] hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         {/* Subtabs */}

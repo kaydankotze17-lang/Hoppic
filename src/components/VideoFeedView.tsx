@@ -2741,7 +2741,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           el.currentTime = ratio * el.duration;
                           setProgressById((prev) => ({ ...prev, [video.id]: ratio * 100 }));
                         }}
-                        className="absolute inset-x-0 bottom-[56px] z-20 h-[6px] cursor-pointer bg-white/15 lg:bottom-0"
+                        className="absolute inset-x-0 bottom-0 z-20 h-[6px] cursor-pointer bg-white/15"
                       >
                         <div
                           className="h-full bg-gradient-to-r from-[#00CFFF] to-[#75AFFF] transition-[width] duration-150"

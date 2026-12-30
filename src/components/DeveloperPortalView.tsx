@@ -1,65 +1,49 @@
 /**
  * @file src/components/DeveloperPortalView.tsx
- * @description Standalone full-screen Discord-style HopPic Developer Portal.
- * Consolidates all bot creation, API tokens, slash command builders, live runner,
- * OAuth/invite generator, webhook tester, and API quickstart docs outside server chats.
+ * @description Dedicated HopPic Bot Developer Portal (public to bot builders & server owners).
+ * Completely separate from the internal HopPic Dev Station (which is for core HopPic engineers only).
+ * Includes Bot Applications, Command Editor, Live API Tester (matching real backend `{ input }` contract),
+ * Endpoint/Invite Builder, and FULL searchable Bot Developer Documentation.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
+  BookOpen,
   Bot,
   Check,
   Code2,
   Copy,
   Eye,
   EyeOff,
-  Globe2,
-  HeartPulse,
   KeyRound,
-  Layers,
+  Lock,
   Play,
   Plus,
   RefreshCw,
   Save,
-  Send,
+  Search,
   Server,
-  Sparkles,
+  ShieldCheck,
   Terminal,
   Trash2,
   Zap,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import { canTeamManageEngineering } from '../shared/security';
-import { formatRoleLabel } from '../lib/themes';
-import { StaffSeoStudioCard } from './StaffSeoStudioCard';
-import type {
-  CommunityBotCommand,
-  CommunityBotRecord,
-  PlatformConfigState,
-  PrivateAccountDetails,
-} from '../shared/types';
+import type { CommunityBotCommand, CommunityBotRecord, PrivateAccountDetails } from '../shared/types';
 
-type DevTab = 'apps' | 'commands' | 'runner' | 'oauth' | 'docs' | 'puter' | 'health' | 'seo';
-
-const PUTER_MODELS = [
-  { id: 'gpt-4o-mini', label: 'GPT-4o mini (Fast)' },
-  { id: 'gpt-4o', label: 'GPT-4o (Flagship)' },
-  { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet' },
-  { id: 'claude-3-7-sonnet', label: 'Claude 3.7 Sonnet' },
-  { id: 'deepseek-chat', label: 'DeepSeek Chat' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-  { id: 'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo', label: 'Llama 3.1 70B' },
-];
-
-interface DevSystemHealth {
-  status: string;
-  runtime: string;
-  database: { provider: string; schemaVersion: string };
-  objectStorage: { activeProvider: string; maxDirectUploadBytes: number };
-  cacheAndBandwidth: { hitRatePct: number; bandwidthServedBytes: number };
-  processingQueue: { readyCount: number; pendingCount: number; failedCount: number };
-}
+type PortalTab = 'apps' | 'commands' | 'runner' | 'oauth' | 'docs';
+type DocSectionId =
+  | 'quickstart'
+  | 'auth'
+  | 'endpoints'
+  | 'commands'
+  | 'variables'
+  | 'errors'
+  | 'limits'
+  | 'security';
+type DocLang = 'js' | 'curl' | 'python' | 'go';
 
 interface DevServerSummary {
   id: string;
@@ -72,29 +56,34 @@ interface DevServerSummary {
 interface DeveloperPortalViewProps {
   currentUser: PrivateAccountDetails | null;
   onRequireAuth: () => void;
+  onBackToSettings?: () => void;
   onOpenCommunities?: () => void;
 }
 
-const DEFAULT_SNIPPET = `// HopPic Bot Quickstart (Node.js / Fetch)
-const res = await fetch(ENDPOINT_URL, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    command: '!hello',
-    channelId: 'general',
-  }),
-});
-const data = await res.json();
-console.log(data.output);`;
-
 const EMOJI_CHOICES = ['🤖', '⚡', '🛡️', '🎵', '🔥', '🎮', '📦', '🧠', '🎯', '🚀'];
+
+const DEFAULT_SNIPPET = `// HopPic Bot Command Handler Example
+if (command === 'ping') return 'Pong! Bot is online.';
+if (command === 'welcome') return 'Welcome to {server}, {user}!';`;
+
+const DOC_SECTIONS: Array<{ id: DocSectionId; label: string; keywords: string }> = [
+  { id: 'quickstart', label: 'Quickstart Guide', keywords: 'start setup install first bot hello ping' },
+  { id: 'auth', label: 'Authentication & Tokens', keywords: 'token hpb bearer session header cookie auth secret' },
+  { id: 'endpoints', label: 'REST API Reference', keywords: 'get post patch delete endpoint overview bots run route' },
+  { id: 'commands', label: 'Commands & Triggers', keywords: 'slash prefix trigger bang command schema max length' },
+  { id: 'variables', label: 'Template Variables', keywords: 'user server args placeholder interpolation' },
+  { id: 'errors', label: 'Status & Error Codes', keywords: '400 401 403 404 429 500 error response json' },
+  { id: 'limits', label: 'Quotas & Rate Limits', keywords: 'limit max length size commands snippet bot' },
+  { id: 'security', label: 'Security Best Practices', keywords: 'security leak rotate permission admin owner' },
+];
 
 export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
   currentUser,
   onRequireAuth,
+  onBackToSettings,
   onOpenCommunities,
 }) => {
-  const [devTab, setDevTab] = useState<DevTab>('apps');
+  const [tab, setTab] = useState<PortalTab>('apps');
   const [servers, setServers] = useState<DevServerSummary[]>([]);
   const [totalBots, setTotalBots] = useState(0);
   const [totalInvocations, setTotalInvocations] = useState(0);
@@ -102,54 +91,35 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [selectedServerId, setSelectedServerId] = useState<string>('');
-  const [selectedBotId, setSelectedBotId] = useState<string>('');
+  const [selectedServerId, setSelectedServerId] = useState('');
+  const [selectedBotId, setSelectedBotId] = useState('');
 
-  // Create bot modal/inline state
+  // Create bot modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newBotName, setNewBotName] = useState('');
   const [newBotEmoji, setNewBotEmoji] = useState('🤖');
   const [newBotDesc, setNewBotDesc] = useState('');
   const [creating, setCreating] = useState(false);
+  const [freshTokenBanner, setFreshTokenBanner] = useState<{ botName: string; token: string } | null>(null);
 
-  // Command editor state
+  // Command editor
   const [editCommands, setEditCommands] = useState<CommunityBotCommand[]>([]);
   const [editEnabled, setEditEnabled] = useState(true);
   const [savingBot, setSavingBot] = useState(false);
 
-  // Token reveal state
+  // Token reveal / copy
   const [showToken, setShowToken] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Runner state
-  const [runCommand, setRunCommand] = useState('!hello');
-  const [runChannel, setRunChannel] = useState('general');
+  // Live runner
+  const [runInput, setRunInput] = useState('!ping');
   const [running, setRunning] = useState(false);
   const [runOutput, setRunOutput] = useState<string | null>(null);
 
-  // Docs language selector
-  const [docLang, setDocLang] = useState<'curl' | 'js' | 'python'>('js');
-
-  // Dev Station: Puter AI state (server-side token storage, strictly masked on read)
-  const hasDevClearance = Boolean(
-    currentUser && canTeamManageEngineering(currentUser.role, currentUser.teams),
-  );
-  const [puterConfigured, setPuterConfigured] = useState(false);
-  const [puterTokenMasked, setPuterTokenMasked] = useState('');
-  const [puterTokenDraft, setPuterTokenDraft] = useState('');
-  const [puterModel, setPuterModel] = useState('gpt-4o-mini');
-  const [puterEnabled, setPuterEnabled] = useState(false);
-  const [puterUpdatedBy, setPuterUpdatedBy] = useState<string | null>(null);
-  const [puterSaving, setPuterSaving] = useState(false);
-  const [puterPrompt, setPuterPrompt] = useState('Say hello from HopPic Dev Station in one crisp sentence.');
-  const [puterTesting, setPuterTesting] = useState(false);
-  const [puterReply, setPuterReply] = useState<string | null>(null);
-
-  // Dev Station: System Health & SEO config state (moved out of Staff Dashboard)
-  const [healthData, setHealthData] = useState<DevSystemHealth | null>(null);
-  const [healthLoading, setHealthLoading] = useState(false);
-  const [seoConfig, setSeoConfig] = useState<PlatformConfigState | null>(null);
-  const [seoLoading, setSeoLoading] = useState(false);
+  // Full Documentation state
+  const [docSection, setDocSection] = useState<DocSectionId>('quickstart');
+  const [docSearch, setDocSearch] = useState('');
+  const [docLang, setDocLang] = useState<DocLang>('js');
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -163,7 +133,7 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
       notify('Copied to clipboard');
       window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
-      notify('Unable to copy automatically.');
+      notify('Copy unavailable in this browser.');
     }
   };
 
@@ -186,7 +156,7 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
         setSelectedBotId(list[0].bots[0]?.id || '');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load Developer Portal.');
+      setError(err instanceof Error ? err.message : 'Unable to load Bot Developer Portal.');
     } finally {
       setLoading(false);
     }
@@ -195,120 +165,6 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
-
-  const loadPuterConfig = useCallback(async () => {
-    if (!currentUser || !hasDevClearance) return;
-    try {
-      const res = await apiRequest<{
-        configured: boolean;
-        tokenMasked: string;
-        model: string;
-        enabled: boolean;
-        updatedBy: string | null;
-      }>('/api/dev/puter');
-      setPuterConfigured(Boolean(res.configured));
-      setPuterTokenMasked(res.tokenMasked || '');
-      setPuterModel(res.model || 'gpt-4o-mini');
-      setPuterEnabled(Boolean(res.enabled));
-      setPuterUpdatedBy(res.updatedBy || null);
-    } catch {
-      // ignore if user lacks clearance
-    }
-  }, [currentUser, hasDevClearance]);
-
-  const loadDevHealth = useCallback(async () => {
-    if (!currentUser || !hasDevClearance) return;
-    setHealthLoading(true);
-    try {
-      const res = await apiRequest<{ health: DevSystemHealth }>('/api/staff/system-health');
-      setHealthData(res.health);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load system health.');
-    } finally {
-      setHealthLoading(false);
-    }
-  }, [currentUser, hasDevClearance]);
-
-  const loadSeoConfig = useCallback(async () => {
-    if (!currentUser || !hasDevClearance) return;
-    setSeoLoading(true);
-    try {
-      const res = await apiRequest<{ config: PlatformConfigState }>('/api/staff/overview');
-      if (res.config) setSeoConfig(res.config);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load SEO configuration.');
-    } finally {
-      setSeoLoading(false);
-    }
-  }, [currentUser, hasDevClearance]);
-
-  useEffect(() => {
-    if (hasDevClearance) {
-      void loadPuterConfig();
-    }
-  }, [hasDevClearance, loadPuterConfig]);
-
-  useEffect(() => {
-    if (devTab === 'health' && hasDevClearance) {
-      void loadDevHealth();
-    }
-    if (devTab === 'seo' && hasDevClearance && !seoConfig) {
-      void loadSeoConfig();
-    }
-  }, [devTab, hasDevClearance, loadDevHealth, loadSeoConfig, seoConfig]);
-
-  async function handleSavePuterConfig(clearToken = false) {
-    setPuterSaving(true);
-    setError(null);
-    try {
-      const res = await apiRequest<{
-        configured: boolean;
-        tokenMasked: string;
-        model: string;
-        enabled: boolean;
-        updatedBy: string | null;
-      }>('/api/dev/puter', {
-        method: 'PUT',
-        body: JSON.stringify({
-          token: clearToken ? '' : puterTokenDraft.trim(),
-          clearToken,
-          model: puterModel,
-          enabled: clearToken ? false : puterEnabled || Boolean(puterTokenDraft.trim()),
-        }),
-      });
-      setPuterConfigured(Boolean(res.configured));
-      setPuterTokenMasked(res.tokenMasked || '');
-      setPuterModel(res.model || 'gpt-4o-mini');
-      setPuterEnabled(Boolean(res.enabled));
-      setPuterUpdatedBy(res.updatedBy || null);
-      setPuterTokenDraft('');
-      notify(clearToken ? 'Puter AI token cleared' : 'Puter AI configuration saved securely');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save Puter AI settings.');
-    } finally {
-      setPuterSaving(false);
-    }
-  }
-
-  async function handleTestPuterPrompt(e: React.FormEvent) {
-    e.preventDefault();
-    if (!puterPrompt.trim()) return;
-    setPuterTesting(true);
-    setPuterReply(null);
-    setError(null);
-    try {
-      const res = await apiRequest<{ reply: string; model: string }>('/api/dev/puter/test', {
-        method: 'POST',
-        body: JSON.stringify({ prompt: puterPrompt.trim(), model: puterModel }),
-      });
-      setPuterReply(res.reply);
-      notify(`Puter AI responded (${res.model})`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Puter AI test failed.');
-    } finally {
-      setPuterTesting(false);
-    }
-  }
 
   const activeServer = useMemo(
     () => servers.find((s) => s.id === selectedServerId) || servers[0] || null,
@@ -325,21 +181,21 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
       setEditCommands(
         Array.isArray(activeBot.commands) && activeBot.commands.length > 0
           ? activeBot.commands.map((c) => ({ ...c }))
-          : [{ trigger: '!hello', description: 'Greet the channel', responseTemplate: 'Hey {{user}}! 👋' }],
+          : [{ trigger: 'ping', description: 'Check bot status', responseTemplate: 'Pong! {user}, {server} bot is online.' }],
       );
       setEditEnabled(activeBot.enabled !== false);
-      setRunCommand(activeBot.commands?.[0]?.trigger || '!hello');
+      setRunInput(`!${activeBot.commands?.[0]?.trigger || 'ping'}`);
       setShowToken(false);
       setRunOutput(null);
     }
   }, [activeBot]);
 
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://hoppic.kaydankotze17.workers.dev';
   const endpointUrl = useMemo(() => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://hoppic.kaydankotze17.workers.dev';
     const srvId = activeServer?.id || ':serverId';
     const bId = activeBot?.id || ':botId';
     return `${origin}/api/groups/${srvId}/bots/${bId}/run`;
-  }, [activeServer?.id, activeBot?.id]);
+  }, [origin, activeServer?.id, activeBot?.id]);
 
   async function handleCreateBot(e: React.FormEvent) {
     e.preventDefault();
@@ -347,7 +203,7 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
     setCreating(true);
     setError(null);
     try {
-      const res = await apiRequest<{ bot: CommunityBotRecord }>(
+      const res = await apiRequest<{ bot: CommunityBotRecord; revealedToken?: string }>(
         `/api/groups/${activeServer.id}/bots`,
         {
           method: 'POST',
@@ -356,8 +212,8 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
             avatarEmoji: newBotEmoji,
             description: newBotDesc.trim() || 'Custom HopPic community bot',
             commands: [
-              { trigger: '!hello', description: 'Say hi', responseTemplate: `Hey from ${newBotName.trim()}!` },
-              { trigger: '!info', description: 'Show server info', responseTemplate: `Welcome to ${activeServer.name}.` },
+              { trigger: 'ping', description: 'Check bot status', responseTemplate: `Pong! ${newBotName.trim()} is online.` },
+              { trigger: 'welcome', description: 'Greet members', responseTemplate: 'Welcome to {server}, {user}!' },
             ],
             codeSnippet: DEFAULT_SNIPPET,
           }),
@@ -366,6 +222,9 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
       setNewBotName('');
       setNewBotDesc('');
       setCreateOpen(false);
+      if (res.revealedToken) {
+        setFreshTokenBanner({ botName: res.bot.name, token: res.revealedToken });
+      }
       await loadOverview();
       setSelectedBotId(res.bot.id);
       notify(`Created bot "${res.bot.name}"`);
@@ -385,7 +244,7 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
         method: 'PATCH',
         body: JSON.stringify({
           enabled: editEnabled,
-          commands: editCommands.filter((c) => c.trigger.trim()),
+          commands: editCommands.filter((c) => c.trigger.trim() && c.responseTemplate.trim()),
         }),
       });
       await loadOverview();
@@ -414,21 +273,21 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
 
   async function handleRunBot(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeServer || !activeBot) return;
+    if (!activeServer || !activeBot || !runInput.trim()) return;
     setRunning(true);
     setRunOutput(null);
     setError(null);
     try {
-      const res = await apiRequest<{ ok?: boolean; output?: string; message?: { body: string } }>(
-        `/api/groups/${activeServer.id}/bots/${activeBot.id}/run`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            command: runCommand.trim(),
-            channelId: runChannel.trim() || 'general',
-          }),
-        },
-      );
+      const res = await apiRequest<{
+        ok: boolean;
+        botName: string;
+        command: string;
+        output: string;
+        invocationsCount: number;
+      }>(`/api/groups/${activeServer.id}/bots/${activeBot.id}/run`, {
+        method: 'POST',
+        body: JSON.stringify({ input: runInput.trim() }),
+      });
       setRunOutput(JSON.stringify(res, null, 2));
       await loadOverview();
       notify('Command executed');
@@ -445,23 +304,61 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
     }
   }
 
+  const filteredDocSections = useMemo(() => {
+    const q = docSearch.trim().toLowerCase();
+    if (!q) return DOC_SECTIONS;
+    return DOC_SECTIONS.filter(
+      (s) => s.label.toLowerCase().includes(q) || s.keywords.includes(q),
+    );
+  }, [docSearch]);
+
   const codeExample = useMemo(() => {
-    const cmd = editCommands[0]?.trigger || '!hello';
+    const rawTrigger = (editCommands[0]?.trigger || 'ping').replace(/^[!/]+/, '');
+    const sampleInput = `!${rawTrigger} hello`;
     if (docLang === 'curl') {
       return `curl -X POST "${endpointUrl}" \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer YOUR_SESSION_TOKEN" \\
-  -d '{"command":"${cmd}","channelId":"general"}'`;
+  -d '{"input":"${sampleInput}"}'`;
     }
     if (docLang === 'python') {
       return `import requests
 
-res = requests.post(
-    "${endpointUrl}",
-    headers={"Authorization": "Bearer YOUR_SESSION_TOKEN"},
-    json={"command": "${cmd}", "channelId": "general"},
+url = "${endpointUrl}"
+headers = {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer YOUR_SESSION_TOKEN",
+}
+payload = {"input": "${sampleInput}"}
+
+res = requests.post(url, headers=headers, json=payload, timeout=15)
+res.raise_for_status()
+data = res.json()
+print(data["output"])  # Bot reply string`;
+    }
+    if (docLang === 'go') {
+      return `package main
+
+import (
+  "bytes"
+  "fmt"
+  "io"
+  "net/http"
 )
-print(res.json())`;
+
+func main() {
+  body := []byte(\`{"input":"${sampleInput}"}\`)
+  req, _ := http.NewRequest("POST", "${endpointUrl}", bytes.NewBuffer(body))
+  req.Header.Set("Content-Type", "application/json")
+  req.Header.Set("Authorization", "Bearer YOUR_SESSION_TOKEN")
+
+  res, err := http.DefaultClient.Do(req)
+  if err != nil { panic(err) }
+  defer res.Body.Close()
+
+  out, _ := io.ReadAll(res.Body)
+  fmt.Println(string(out))
+}`;
     }
     return `const res = await fetch("${endpointUrl}", {
   method: "POST",
@@ -470,84 +367,98 @@ print(res.json())`;
     "Authorization": "Bearer YOUR_SESSION_TOKEN",
   },
   body: JSON.stringify({
-    command: "${cmd}",
-    channelId: "general",
+    input: "${sampleInput}",
   }),
 });
-const payload = await res.json();
-console.log(payload);`;
+
+if (!res.ok) {
+  throw new Error(\`Bot API error: \${res.status}\`);
+}
+
+const data = await res.json();
+console.log(data.botName, "→", data.output);`;
   }, [docLang, endpointUrl, editCommands]);
 
-  if (!currentUser) {
+  if (!currentUser && tab !== 'docs') {
     return (
-      <div className="flex min-h-screen w-full flex-col items-center justify-center bg-[var(--hp-bg)] px-6 text-center">
+      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[#040a14] px-6 text-center text-[#EEF6FF]">
         <div className="max-w-md space-y-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1677FF]/20 text-[#00CFFF]">
-            <Terminal className="h-7 w-7" />
+            <Bot className="h-7 w-7" />
           </div>
-          <h1 className="text-2xl font-black tracking-tight text-[var(--hp-text)]">
-            HopPic Dev Station
-          </h1>
-          <p className="text-sm text-[var(--hp-muted)]">
-            Build community bots, configure Puter AI, monitor platform health, and manage search indexing from one unified engineering workspace.
+          <h1 className="text-2xl font-black tracking-tight">Bot Developer Portal</h1>
+          <p className="text-sm text-[#84B4EC]">
+            Build, test, and document Discord-style bots for your HopPic servers using our REST API and slash command triggers.
           </p>
-          <button
-            type="button"
-            onClick={onRequireAuth}
-            className="min-h-[44px] rounded-xl bg-[#1677FF] px-6 text-sm font-bold text-white transition hover:brightness-110"
-          >
-            Sign In to Open Dev Station
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="min-h-[44px] rounded-xl bg-[#1677FF] px-6 text-sm font-bold text-white hover:brightness-110"
+            >
+              Sign In to Build Bots
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('docs')}
+              className="min-h-[44px] rounded-xl border border-white/15 px-5 text-sm font-semibold text-[#C8EBFF] hover:bg-white/5"
+            >
+              Browse Docs
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-hidden bg-[#040a14] text-[#EEF6FF] lg:flex-row">
-      {/* Left Electric Sapphire 2.0 Navigation Rail */}
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#040a14] text-[#EEF6FF] lg:flex-row">
+      {/* Left Navigation Rail */}
       <aside className="flex w-full shrink-0 flex-col border-b border-white/[0.07] bg-[#071324] p-4 lg:w-64 lg:border-r lg:border-b-0">
-        <div className="flex items-center gap-2.5 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] via-[#00CFFF] to-[#7C5CFF] text-[#040a14] shadow-md">
-            <Code2 className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-sm font-black tracking-tight text-white">
-              Dev Station
+        <div className="flex items-center justify-between gap-2 pb-3 lg:pb-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] text-[#040a14]">
+              <Code2 className="h-5 w-5" />
             </div>
-            <div className="text-[11px] text-[#84B4EC]">
-              {hasDevClearance ? `${formatRoleLabel(currentUser.role)} Clearance` : 'Bot & API Workspace'}
+            <div className="min-w-0">
+              <div className="truncate text-sm font-black tracking-tight text-white">
+                Bot Dev Portal
+              </div>
+              <div className="truncate text-[11px] text-[#84B4EC]">Server Bots &amp; API Docs</div>
             </div>
           </div>
+          {onBackToSettings && (
+            <button
+              type="button"
+              onClick={onBackToSettings}
+              aria-label="Back to Settings"
+              className="rounded-lg border border-white/10 p-1.5 text-[#84B4EC] hover:text-white lg:hidden"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
+        <nav className="flex gap-1 overflow-x-auto no-scrollbar lg:flex-col lg:overflow-visible">
           {(
             [
-              ...(hasDevClearance
-                ? [
-                    { id: 'puter' as DevTab, label: 'Puter AI', icon: Sparkles },
-                    { id: 'health' as DevTab, label: 'System Health', icon: HeartPulse },
-                    { id: 'seo' as DevTab, label: 'SEO & Indexing', icon: Globe2 },
-                  ]
-                : []),
-              { id: 'apps' as DevTab, label: 'Applications', icon: Bot },
-              { id: 'commands' as DevTab, label: 'Commands Editor', icon: Zap },
-              { id: 'runner' as DevTab, label: 'Live API Tester', icon: Play },
-              { id: 'oauth' as DevTab, label: 'Invite Builder', icon: KeyRound },
-              { id: 'docs' as DevTab, label: 'API Docs & SDKs', icon: Layers },
-            ] as Array<{ id: DevTab; label: string; icon: typeof Bot }>
+              { id: 'apps' as PortalTab, label: 'Applications', icon: Bot },
+              { id: 'commands' as PortalTab, label: 'Commands', icon: Zap },
+              { id: 'runner' as PortalTab, label: 'API Tester', icon: Play },
+              { id: 'oauth' as PortalTab, label: 'Endpoint URL', icon: KeyRound },
+              { id: 'docs' as PortalTab, label: 'Documentation', icon: BookOpen },
+            ]
           ).map((item) => {
             const Icon = item.icon;
-            const active = devTab === item.id;
+            const active = tab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setDevTab(item.id)}
+                onClick={() => setTab(item.id)}
                 className={`inline-flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   active
-                    ? 'bg-gradient-to-r from-[#1677FF] to-[#0095ff] text-white shadow-sm'
+                    ? 'bg-[#1677FF] text-white'
                     : 'text-[#C8EBFF]/80 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
@@ -558,7 +469,7 @@ console.log(payload);`;
           })}
         </nav>
 
-        <div className="mt-4 hidden space-y-2 border-t border-white/[0.07] pt-4 lg:block">
+        <div className="mt-auto hidden space-y-2 border-t border-white/[0.07] pt-4 lg:block">
           <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
             <span>Managed Servers</span>
             <span className="font-mono-nums font-bold text-white">{servers.length}</span>
@@ -571,54 +482,63 @@ console.log(payload);`;
             <span>Total Runs</span>
             <span className="font-mono-nums font-bold text-[#00CFFF]">{totalInvocations}</span>
           </div>
-          {hasDevClearance && (
-            <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
-              <span>Puter AI</span>
-              <span className={`font-semibold ${puterConfigured && puterEnabled ? 'text-emerald-400' : 'text-amber-300'}`}>
-                {puterConfigured ? (puterEnabled ? 'Active' : 'Saved') : 'Unset'}
-              </span>
-            </div>
+          {onBackToSettings && (
+            <button
+              type="button"
+              onClick={onBackToSettings}
+              className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 text-xs font-semibold text-[#C8EBFF] hover:bg-white/5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Settings</span>
+            </button>
           )}
         </div>
       </aside>
 
-      {/* Main Full-Screen Workspace */}
-      <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 sm:p-6 lg:p-8">
-        <div className="w-full space-y-6">
-          {/* Top Header */}
+      {/* Main Content */}
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <div className="w-full space-y-5">
+          {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
             <div className="min-w-0">
               <h1 className="text-xl font-black tracking-tight text-white sm:text-2xl">
-                {devTab === 'puter' && 'Puter AI Integration'}
-                {devTab === 'health' && 'System Health & Diagnostics'}
-                {devTab === 'seo' && 'Search Engine Indexing & SEO'}
-                {devTab === 'apps' && 'My Applications & Bots'}
-                {devTab === 'commands' && 'Slash Command Builder'}
-                {devTab === 'runner' && 'Live Bot API Tester'}
-                {devTab === 'oauth' && 'OAuth2 & Server Invite Builder'}
-                {devTab === 'docs' && 'HopPic Bot REST API'}
+                {tab === 'apps' && 'Bot Applications'}
+                {tab === 'commands' && 'Command Builder'}
+                {tab === 'runner' && 'Live Bot API Tester'}
+                {tab === 'oauth' && 'Integration Endpoint URL'}
+                {tab === 'docs' && 'Bot Developer Documentation'}
               </h1>
               <p className="mt-0.5 text-xs text-[#84B4EC]">
-                All engineering tools, AI tokens, SEO indexing, and bot APIs live exclusively inside Dev Station.
+                Build and integrate bots for HopPic community servers. Separate from internal platform tools.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void loadOverview()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-[#091b33] px-3 text-xs font-semibold text-[#B8E7FF] hover:text-white"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
-              </button>
-              {activeServer && (
+              {currentUser ? (
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0b1b32] px-3 text-xs font-semibold text-[#C8EBFF] hover:text-white"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRequireAuth}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1677FF] px-4 text-xs font-bold text-white hover:brightness-110"
+                >
+                  <span>Sign In</span>
+                </button>
+              )}
+              {activeServer && tab !== 'docs' && (
                 <button
                   type="button"
                   onClick={() => setCreateOpen(true)}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1677FF] px-4 text-xs font-bold text-white hover:brightness-110"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>New Application</span>
+                  <span>New Bot</span>
                 </button>
               )}
             </div>
@@ -629,245 +549,398 @@ console.log(payload);`;
               {toast}
             </div>
           )}
-
           {error && (
             <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-100">
               {error}
             </div>
           )}
 
-          {/* DEV-ONLY TAB: PUTER AI TOKEN & LIVE TESTER */}
-          {devTab === 'puter' && hasDevClearance && (
-            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-              <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-white">Puter AI Credentials</h2>
-                    <p className="text-xs text-[#84B4EC]">
-                      Paste your Puter AI token below. It is saved strictly server-side and never exposed to browsers.
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
-                      puterConfigured
-                        ? puterEnabled
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-300'
-                        : 'bg-white/10 text-[#C8EBFF]'
-                    }`}
-                  >
-                    {puterConfigured ? (puterEnabled ? 'Connected' : 'Paused') : 'Not Set'}
-                  </span>
-                </div>
+          {/* One-time revealed token banner immediately after creating a bot */}
+          {freshTokenBanner && (
+            <div className="rounded-2xl border border-amber-400/45 bg-amber-500/10 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-200">
+                  Save your new token for "{freshTokenBanner.botName}" — it is only shown once!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFreshTokenBanner(null)}
+                  className="text-[11px] font-semibold text-amber-300 hover:underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <div className="flex items-center gap-2 rounded-xl bg-[#040a14] px-3 py-2">
+                <code className="min-w-0 flex-1 break-all font-mono text-xs text-emerald-300">
+                  {freshTokenBanner.token}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void copyText('fresh_token', freshTokenBanner.token)}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#1677FF] px-3 text-xs font-bold text-white"
+                >
+                  {copiedKey === 'fresh_token' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>Copy</span>
+                </button>
+              </div>
+            </div>
+          )}
 
-                {puterConfigured && puterTokenMasked && (
-                  <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-2">
-                    <span className="truncate font-mono">Saved token: {puterTokenMasked}</span>
-                    {puterUpdatedBy && <span className="shrink-0 text-[10px] opacity-80">by @{puterUpdatedBy}</span>}
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <label className="text-[11px] font-semibold text-[#C8EBFF]">
-                    {puterConfigured ? 'Replace Puter AI Token' : 'Paste Puter AI Token'}
-                  </label>
+          {/* === FULL BOT DEVELOPER DOCUMENTATION TAB === */}
+          {tab === 'docs' ? (
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+              {/* Docs Navigation Sidebar */}
+              <div className="space-y-3 xl:col-span-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#84B4EC]" />
                   <input
-                    type="password"
-                    value={puterTokenDraft}
-                    onChange={(e) => setPuterTokenDraft(e.target.value)}
-                    placeholder="Paste your Puter auth token..."
-                    autoComplete="off"
-                    className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white placeholder:text-[#84B4EC]/60 focus:border-[#00CFFF] focus:outline-none"
+                    type="search"
+                    value={docSearch}
+                    onChange={(e) => setDocSearch(e.target.value)}
+                    placeholder="Search docs..."
+                    aria-label="Search bot documentation"
+                    className="h-9 w-full rounded-xl border border-white/10 bg-[#0b1b32] pl-9 pr-3 text-xs text-white placeholder:text-[#84B4EC]/70 focus:border-[#00CFFF] focus:outline-none"
                   />
                 </div>
-
-                <div className="space-y-2">
-                  <label className="text-[11px] font-semibold text-[#C8EBFF]">Default Model</label>
-                  <select
-                    value={puterModel}
-                    onChange={(e) => setPuterModel(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white focus:border-[#00CFFF] focus:outline-none"
-                  >
-                    {PUTER_MODELS.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <label className="flex items-center gap-2.5 rounded-xl bg-[#040a14]/70 px-3.5 py-2.5 text-xs text-[#EEF6FF] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={puterEnabled}
-                    onChange={(e) => setPuterEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[#1677FF]"
-                  />
-                  <span>Enable Puter AI as HopPic AI fallback when no server Gemini key is set</span>
-                </label>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={puterSaving}
-                    onClick={() => void handleSavePuterConfig(false)}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{puterSaving ? 'Saving...' : 'Save Token & Settings'}</span>
-                  </button>
-                  {puterConfigured && (
+                <div className="flex gap-1 overflow-x-auto no-scrollbar xl:flex-col xl:overflow-visible">
+                  {filteredDocSections.map((sec) => (
                     <button
+                      key={sec.id}
                       type="button"
-                      disabled={puterSaving}
-                      onClick={() => void handleSavePuterConfig(true)}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-4 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                      onClick={() => setDocSection(sec.id)}
+                      className={`shrink-0 rounded-lg px-3 py-2 text-left text-xs font-semibold transition ${
+                        docSection === sec.id
+                          ? 'bg-[#1677FF]/25 text-[#00CFFF] border border-[#00CFFF]/40'
+                          : 'border border-transparent text-[#C8EBFF]/80 hover:bg-white/[0.05] hover:text-white'
+                      }`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Clear Token</span>
+                      {sec.label}
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
 
-              <form
-                onSubmit={(e) => void handleTestPuterPrompt(e)}
-                className="flex flex-col space-y-4 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5 sm:p-6"
-              >
-                <div>
-                  <h2 className="text-base font-bold text-white">Live Prompt Sandbox</h2>
-                  <p className="text-xs text-[#84B4EC]">
-                    Verify your saved Puter AI token directly through the secure server-side proxy.
-                  </p>
-                </div>
-
-                <textarea
-                  rows={4}
-                  value={puterPrompt}
-                  onChange={(e) => setPuterPrompt(e.target.value)}
-                  placeholder="Enter a test prompt..."
-                  className="w-full rounded-xl border border-white/10 bg-[#040a14] p-3.5 text-sm text-white placeholder:text-[#84B4EC]/60 focus:border-[#00CFFF] focus:outline-none"
-                />
-
-                <button
-                  type="submit"
-                  disabled={puterTesting || !puterConfigured}
-                  className="inline-flex h-10 w-fit items-center gap-2 rounded-xl bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-5 text-xs font-bold text-[#040a14] transition hover:opacity-95 disabled:opacity-40"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>{puterTesting ? 'Sending...' : 'Test Puter AI'}</span>
-                </button>
-
-                {puterReply && (
-                  <div className="rounded-xl border border-[#00CFFF]/25 bg-[#040a14] p-4 text-xs leading-relaxed text-[#EEF6FF] whitespace-pre-wrap">
-                    <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#00CFFF]">
-                      Puter AI Response · {puterModel}
+              {/* Docs Article Body */}
+              <article className="space-y-5 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5 sm:p-6 xl:col-span-9">
+                {docSection === 'quickstart' && (
+                  <div className="space-y-4">
+                    <div>
+                      <h2 className="text-lg font-black text-white">Quickstart Guide</h2>
+                      <p className="mt-1 text-xs leading-relaxed text-[#C8EBFF]/85">
+                        Create a custom bot for any HopPic server where you hold <strong>Owner</strong> or <strong>Admin</strong> permissions, define trigger commands, and execute them over HTTPS in under two minutes.
+                      </p>
                     </div>
-                    {puterReply}
+                    <ol className="space-y-2.5 text-xs text-[#EEF6FF] list-decimal list-inside">
+                      <li>Open the <strong>Applications</strong> tab and select a server you manage.</li>
+                      <li>Click <strong>New Bot</strong>, pick a name/emoji, and copy the one-time <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-[#00CFFF]">hpb_</code> token.</li>
+                      <li>Configure trigger commands in the <strong>Commands</strong> tab (e.g., <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">ping</code>, <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">rules</code>, <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">welcome</code>).</li>
+                      <li>Send a <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-[#00CFFF]">POST</code> request to your bot execution endpoint with JSON <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">{`{ "input": "!ping" }`}</code>.</li>
+                    </ol>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#C8EBFF]">Executable Request Example</span>
+                        <div className="flex gap-1 rounded-lg bg-[#040a14] p-1">
+                          {(['js', 'curl', 'python', 'go'] as DocLang[]).map((lang) => (
+                            <button
+                              key={lang}
+                              type="button"
+                              onClick={() => setDocLang(lang)}
+                              className={`rounded-md px-2.5 py-1 text-[10px] font-bold uppercase ${
+                                docLang === lang ? 'bg-[#1677FF] text-white' : 'text-[#84B4EC] hover:text-white'
+                              }`}
+                            >
+                              {lang}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="relative">
+                        <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[#040a14] p-4 font-mono text-[11px] leading-relaxed text-[#EEF6FF]">
+                          {codeExample}
+                        </pre>
+                        <button
+                          type="button"
+                          onClick={() => void copyText('docs_quickstart', codeExample)}
+                          className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/20"
+                        >
+                          {copiedKey === 'docs_quickstart' ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+                          <span>Copy</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
-              </form>
-            </div>
-          )}
 
-          {/* DEV-ONLY TAB: SYSTEM HEALTH (moved out of Staff Dashboard) */}
-          {devTab === 'health' && hasDevClearance && (
-            <div className="space-y-4">
-              {healthLoading && !healthData ? (
-                <div className="flex items-center gap-2 text-xs text-[#84B4EC]">
-                  <RefreshCw className="h-4 w-4 animate-spin" /> Loading live diagnostics...
-                </div>
-              ) : healthData ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Runtime</div>
-                    <div className="mt-1.5 text-lg font-black text-white">
-                      {healthData.runtime === 'cloudflare_worker' ? 'Cloudflare Worker' : 'Node.js Express'}
-                    </div>
-                    <div className="mt-1 text-xs font-semibold text-emerald-400 uppercase">{healthData.status}</div>
-                  </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Database</div>
-                    <div className="mt-1.5 text-lg font-black text-white">{healthData.database.provider}</div>
-                    <div className="mt-1 text-xs font-mono text-[#84B4EC]">{healthData.database.schemaVersion}</div>
-                  </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Storage</div>
-                    <div className="mt-1.5 text-lg font-black text-white">{healthData.objectStorage.activeProvider}</div>
-                    <div className="mt-1 text-xs text-[#84B4EC]">
-                      Cap: {Math.round((healthData.objectStorage.maxDirectUploadBytes || 0) / (1024 * 1024))} MB
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Queue &amp; Cache</div>
-                    <div className="mt-1.5 text-lg font-black text-[#00CFFF] font-mono-nums">
-                      {(healthData.cacheAndBandwidth.hitRatePct || 0).toFixed(1)}% hit
-                    </div>
-                    <div className="mt-1 text-xs text-[#84B4EC]">
-                      Ready {healthData.processingQueue.readyCount} · Pending {healthData.processingQueue.pendingCount} · Failed {healthData.processingQueue.failedCount}
+                {docSection === 'auth' && (
+                  <div className="space-y-4">
+                    <h2 className="text-lg font-black text-white">Authentication &amp; Tokens</h2>
+                    <p className="text-xs leading-relaxed text-[#C8EBFF]/85">
+                      Every mutating bot request requires a valid signed-in HopPic session token passed either via session cookie or an <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-[#00CFFF]">Authorization: Bearer &lt;token&gt;</code> header.
+                    </p>
+                    <div className="space-y-2.5">
+                      <div className="rounded-xl border border-white/10 bg-[#040a14] p-4 space-y-1.5">
+                        <div className="flex items-center gap-2 text-xs font-bold text-white">
+                          <KeyRound className="h-4 w-4 text-[#00CFFF]" />
+                          <span>Bot Identifier Tokens (<code className="text-emerald-300">hpb_*</code>)</span>
+                        </div>
+                        <p className="text-xs text-[#84B4EC]">
+                          When creating a bot via <code className="text-white">POST /api/groups/:id/bots</code>, the API returns a unique 24-hex token prefixed with <code className="text-emerald-300">hpb_</code> inside <code className="text-white">revealedToken</code>. Subsequent <code className="text-white">GET</code> responses mask it as <code className="text-white">hpb_xxxxxx••••••yyyy</code>.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-white/10 bg-[#040a14] p-4 space-y-1.5">
+                        <div className="flex items-center gap-2 text-xs font-bold text-white">
+                          <Lock className="h-4 w-4 text-amber-300" />
+                          <span>Role Requirements</span>
+                        </div>
+                        <p className="text-xs text-[#84B4EC]">
+                          Listing bots is available to all server viewers (with tokens hidden for non-admins). Creating, editing, deleting, or viewing masked bot tokens strictly requires the <strong>Owner</strong> or <strong>Admin</strong> role in that community server.
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void loadDevHealth()}
-                  className="rounded-xl bg-[#1677FF] px-4 py-2 text-xs font-bold text-white"
-                >
-                  Load Diagnostics
-                </button>
-              )}
-            </div>
-          )}
+                )}
 
-          {/* DEV-ONLY TAB: SEO & INDEXING (moved out of Staff Dashboard) */}
-          {devTab === 'seo' && hasDevClearance && (
-            <div className="w-full">
-              {seoLoading && !seoConfig ? (
-                <div className="flex items-center gap-2 text-xs text-[#84B4EC]">
-                  <RefreshCw className="h-4 w-4 animate-spin" /> Loading SEO configuration...
-                </div>
-              ) : seoConfig ? (
-                <StaffSeoStudioCard
-                  config={seoConfig}
-                  isFounder={Boolean(currentUser?.role === 'founder' || currentUser?.role === 'developer')}
-                  onConfigUpdated={(cfg) => setSeoConfig(cfg)}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void loadSeoConfig()}
-                  className="rounded-xl bg-[#1677FF] px-4 py-2 text-xs font-bold text-white"
-                >
-                  Load SEO Studio
-                </button>
-              )}
-            </div>
-          )}
+                {docSection === 'endpoints' && (
+                  <div className="space-y-4">
+                    <h2 className="text-lg font-black text-white">REST API Reference</h2>
+                    <p className="text-xs text-[#84B4EC]">
+                      Base URL: <code className="rounded bg-[#040a14] px-2 py-0.5 text-[#00CFFF]">{origin}</code>
+                    </p>
+                    <div className="space-y-3">
+                      {[
+                        {
+                          method: 'GET',
+                          path: '/api/dev/overview',
+                          auth: 'Session required',
+                          desc: 'Returns all community servers where you are Owner or Admin, along with registered bots and invocation totals.',
+                          res: '{ "servers": [...], "totalBots": 2, "totalInvocations": 41 }',
+                        },
+                        {
+                          method: 'GET',
+                          path: '/api/groups/:id/bots',
+                          auth: 'Public (tokens masked unless Owner/Admin)',
+                          desc: 'Lists all bots installed in a server. Non-admin callers receive redacted token previews.',
+                          res: '{ "bots": [{ "id": "bot_a1b2c", "name": "HopMod", "commands": [...] }] }',
+                        },
+                        {
+                          method: 'POST',
+                          path: '/api/groups/:id/bots',
+                          auth: 'Owner or Admin',
+                          desc: 'Registers a new bot application. Body accepts name (req), avatarEmoji, description, commands[], and codeSnippet.',
+                          res: '201 { "ok": true, "bot": {...}, "revealedToken": "hpb_..." }',
+                        },
+                        {
+                          method: 'PATCH',
+                          path: '/api/groups/:id/bots/:botId',
+                          auth: 'Owner or Admin',
+                          desc: 'Updates bot name, avatarEmoji, description, enabled boolean, commands[], or codeSnippet.',
+                          res: '{ "ok": true, "bot": {...} }',
+                        },
+                        {
+                          method: 'DELETE',
+                          path: '/api/groups/:id/bots/:botId',
+                          auth: 'Owner or Admin',
+                          desc: 'Permanently removes a bot application from the server.',
+                          res: '{ "ok": true }',
+                        },
+                        {
+                          method: 'POST',
+                          path: '/api/groups/:id/bots/:botId/run',
+                          auth: 'Session required',
+                          desc: 'Executes a command string against an enabled bot. Body: { "input": "!ping hello world" }. Leading ! or / is automatically stripped.',
+                          res: '{ "ok": true, "botName": "HopMod", "command": "ping", "output": "...", "invocationsCount": 12 }',
+                        },
+                      ].map((ep) => (
+                        <div key={`${ep.method}_${ep.path}`} className="rounded-xl border border-white/10 bg-[#040a14] p-4 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded px-2 py-0.5 font-mono text-[10px] font-black ${
+                                ep.method === 'GET'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : ep.method === 'POST'
+                                  ? 'bg-[#1677FF]/30 text-[#00CFFF]'
+                                  : ep.method === 'PATCH'
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {ep.method}
+                            </span>
+                            <code className="break-all font-mono text-xs text-white">{ep.path}</code>
+                            <span className="ml-auto text-[10px] text-[#84B4EC]">{ep.auth}</span>
+                          </div>
+                          <p className="text-xs text-[#C8EBFF]/85">{ep.desc}</p>
+                          <pre className="overflow-x-auto rounded-lg bg-white/[0.03] px-3 py-2 font-mono text-[11px] text-emerald-300">
+                            {ep.res}
+                          </pre>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-          {/* Server Selector Bar (Bot tabs only) */}
-          {['apps', 'commands', 'runner', 'oauth', 'docs'].includes(devTab) && (servers.length === 0 && !loading ? (
-            <div className="rounded-2xl border border-white/10 bg-[#091b33] p-8 text-center">
-              <Server className="mx-auto h-10 w-10 text-[#75AFFF]" />
+                {docSection === 'commands' && (
+                  <div className="space-y-4">
+                    <h2 className="text-lg font-black text-white">Commands &amp; Triggers</h2>
+                    <p className="text-xs leading-relaxed text-[#C8EBFF]/85">
+                      Each bot supports up to <strong>12 custom commands</strong>. When stored on the server, triggers are normalized to lowercase alphanumeric characters, underscores, or hyphens (<code className="text-[#00CFFF]">[a-z0-9_-]</code>).
+                    </p>
+                    <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[#040a14] p-4 font-mono text-[11px] text-[#EEF6FF]">{`{
+  "commands": [
+    {
+      "trigger": "welcome",
+      "description": "Greet a new member",
+      "responseTemplate": "Welcome to {server}, {user}! {args}"
+    },
+    {
+      "trigger": "rules",
+      "description": "Share channel guidelines",
+      "responseTemplate": "Be respectful, stay on topic, and enjoy {server}!"
+    }
+  ]
+}`}</pre>
+                    <div className="text-xs text-[#84B4EC]">
+                      At runtime, users can invoke commands with <code className="text-white">!welcome</code>, <code className="text-white">/welcome</code>, or plain <code className="text-white">welcome</code>. Text after the command name is passed into <code className="text-emerald-300">{`{args}`}</code>.
+                    </div>
+                  </div>
+                )}
+
+                {docSection === 'variables' && (
+                  <div className="space-y-4">
+                    <h2 className="text-lg font-black text-white">Template Variables</h2>
+                    <p className="text-xs text-[#84B4EC]">
+                      Response templates support single-brace placeholders that are interpolated automatically on the server before returning <code className="text-white">output</code>.
+                    </p>
+                    <div className="overflow-x-auto rounded-xl border border-white/10">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#040a14] text-[11px] uppercase tracking-wider text-[#84B4EC]">
+                          <tr>
+                            <th className="px-4 py-2.5">Variable</th>
+                            <th className="px-4 py-2.5">Value</th>
+                            <th className="px-4 py-2.5">Example Output</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.06] bg-[#040a14]/50">
+                          <tr>
+                            <td className="px-4 py-2.5 font-mono text-[#00CFFF]">{'{user}'}</td>
+                            <td className="px-4 py-2.5 text-[#EEF6FF]">Authenticated caller handle</td>
+                            <td className="px-4 py-2.5 font-mono text-emerald-300">@alex_creates</td>
+                          </tr>
+                          <tr>
+                            <td className="px-4 py-2.5 font-mono text-[#00CFFF]">{'{server}'}</td>
+                            <td className="px-4 py-2.5 text-[#EEF6FF]">Community server display name</td>
+                            <td className="px-4 py-2.5 font-mono text-emerald-300">HopPic Official</td>
+                          </tr>
+                          <tr>
+                            <td className="px-4 py-2.5 font-mono text-[#00CFFF]">{'{args}'}</td>
+                            <td className="px-4 py-2.5 text-[#EEF6FF]">Trailing text after trigger</td>
+                            <td className="px-4 py-2.5 font-mono text-emerald-300">Check out the new edit</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {docSection === 'errors' && (
+                  <div className="space-y-4">
+                    <h2 className="text-lg font-black text-white">HTTP Status &amp; Error Codes</h2>
+                    <div className="overflow-x-auto rounded-xl border border-white/10">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#040a14] text-[11px] uppercase tracking-wider text-[#84B4EC]">
+                          <tr>
+                            <th className="px-4 py-2.5">Code</th>
+                            <th className="px-4 py-2.5">Meaning</th>
+                            <th className="px-4 py-2.5">Common Cause</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.06] bg-[#040a14]/50">
+                          <tr><td className="px-4 py-2 font-mono text-emerald-300">200 / 201</td><td className="px-4 py-2">Success</td><td className="px-4 py-2 text-[#84B4EC]">Bot created, updated, listed, or command executed</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-amber-300">400</td><td className="px-4 py-2">Bad Request</td><td className="px-4 py-2 text-[#84B4EC]">Missing required bot <code className="text-white">name</code> or invalid JSON</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-rose-300">401</td><td className="px-4 py-2">Unauthorized</td><td className="px-4 py-2 text-[#84B4EC]">Missing or expired session token</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-rose-300">403</td><td className="px-4 py-2">Forbidden</td><td className="px-4 py-2 text-[#84B4EC]">Caller is not an Owner or Admin of the target server</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-rose-300">404</td><td className="px-4 py-2">Not Found</td><td className="px-4 py-2 text-[#84B4EC]">Unknown server ID, bot ID, or bot is currently disabled</td></tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {docSection === 'limits' && (
+                  <div className="space-y-4">
+                    <h2 className="text-lg font-black text-white">Quotas &amp; Payload Limits</h2>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {[
+                        { label: 'Max Bot Name', val: '40 characters' },
+                        { label: 'Max Description', val: '160 characters' },
+                        { label: 'Max Commands / Bot', val: '12 triggers' },
+                        { label: 'Trigger Length', val: '20 chars ([a-z0-9_-])' },
+                        { label: 'Response Template', val: '280 characters' },
+                        { label: 'Code Snippet Storage', val: '2,000 characters' },
+                      ].map((row) => (
+                        <div key={row.label} className="rounded-xl border border-white/10 bg-[#040a14] px-4 py-3 flex items-center justify-between gap-2">
+                          <span className="text-xs text-[#84B4EC]">{row.label}</span>
+                          <span className="font-mono-nums text-xs font-bold text-white">{row.val}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {docSection === 'security' && (
+                  <div className="space-y-3">
+                    <h2 className="text-lg font-black text-white">Security Best Practices</h2>
+                    <div className="space-y-2 text-xs leading-relaxed text-[#C8EBFF]/85">
+                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3.5">
+                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>Never commit <code className="text-emerald-300">hpb_</code> bot tokens or user session tokens into public Git repositories, screenshots, or browser source code.</span>
+                      </p>
+                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3.5">
+                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>Always pause or delete bots you no longer maintain so stale triggers cannot respond inside active channels.</span>
+                      </p>
+                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3.5">
+                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>Limit the <strong>Admin</strong> server role to trusted moderators since Admins can view, edit, and delete server bot integrations.</span>
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </article>
+            </div>
+          ) : servers.length === 0 && !loading ? (
+            <div className="rounded-2xl border border-white/10 bg-[#0b1b32] p-8 text-center">
+              <Server className="mx-auto h-10 w-10 text-[#84B4EC]" />
               <h2 className="mt-3 text-base font-bold text-white">No Managed Servers Yet</h2>
-              <p className="mx-auto mt-1 max-w-md text-xs text-[#B8E7FF]/80">
-                Create a community server (or become an Admin/Mod of one) to register custom bots, tokens, and commands here.
+              <p className="mx-auto mt-1 max-w-md text-xs text-[#C8EBFF]/80">
+                Create a community server (or become an Admin of one) to register custom bots and tokens here. You can still explore the full <strong>Documentation</strong> tab anytime.
               </p>
-              {onOpenCommunities && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {onOpenCommunities && (
+                  <button
+                    type="button"
+                    onClick={onOpenCommunities}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Go to Servers</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onOpenCommunities}
-                  className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white"
+                  onClick={() => setTab('docs')}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/15 px-5 text-xs font-semibold text-[#C8EBFF]"
                 >
-                  <Plus className="h-4 w-4" />
-                  <span>Go to Communities</span>
+                  <BookOpen className="h-4 w-4" />
+                  <span>Read Docs</span>
                 </button>
-              )}
+              </div>
             </div>
           ) : (
             <>
+              {/* Server Picker */}
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#75AFFF]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#84B4EC]">
                   Server:
                 </span>
                 {servers.map((srv) => (
@@ -881,7 +954,7 @@ console.log(payload);`;
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       activeServer?.id === srv.id
                         ? 'border-[#00CFFF] bg-[#1677FF]/25 text-white'
-                        : 'border-white/10 bg-[#091b33] text-[#B8E7FF] hover:border-white/25'
+                        : 'border-white/10 bg-[#0b1b32] text-[#C8EBFF] hover:border-white/25'
                     }`}
                   >
                     {srv.name} ({srv.bots.length})
@@ -889,8 +962,7 @@ console.log(payload);`;
                 ))}
               </div>
 
-              {/* TAB: APPLICATIONS / BOTS */}
-              {devTab === 'apps' && activeServer && (
+              {tab === 'apps' && activeServer && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {activeServer.bots.map((bot) => {
@@ -901,55 +973,47 @@ console.log(payload);`;
                           onClick={() => setSelectedBotId(bot.id)}
                           className={`cursor-pointer rounded-2xl border p-5 transition ${
                             selected
-                              ? 'border-[#00CFFF] bg-[#0e223f]'
-                              : 'border-white/10 bg-[#091b33] hover:border-white/25'
+                              ? 'border-[#00CFFF] bg-[#102544]'
+                              : 'border-white/10 bg-[#0b1b32] hover:border-white/25'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#050f1e] text-2xl">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#040a14] text-2xl">
                                 {bot.avatarEmoji || '🤖'}
                               </div>
                               <div className="min-w-0">
-                                <div className="truncate text-sm font-bold text-white">
-                                  {bot.name}
-                                </div>
-                                <div className="text-[11px] text-[#75AFFF]">
+                                <div className="truncate text-sm font-bold text-white">{bot.name}</div>
+                                <div className="text-[11px] text-[#84B4EC]">
                                   {bot.commands.length} cmds · {bot.invocationsCount || 0} runs
                                 </div>
                               </div>
                             </div>
-                            <span
-                              className={`text-[10px] font-bold uppercase ${
-                                bot.enabled ? 'text-emerald-400' : 'text-amber-300'
-                              }`}
-                            >
+                            <span className={`text-[10px] font-bold uppercase ${bot.enabled ? 'text-emerald-400' : 'text-amber-300'}`}>
                               {bot.enabled ? 'Online' : 'Paused'}
                             </span>
                           </div>
-                          <p className="mt-3 line-clamp-2 text-xs text-[#B8E7FF]/80">
-                            {bot.description}
-                          </p>
+                          <p className="mt-3 line-clamp-2 text-xs text-[#C8EBFF]/80">{bot.description}</p>
                           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedBotId(bot.id);
-                                setDevTab('commands');
+                                setTab('commands');
                               }}
                               className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/15"
                             >
-                              Edit Commands
+                              Commands
                             </button>
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedBotId(bot.id);
-                                setDevTab('runner');
+                                setTab('runner');
                               }}
-                              className="rounded-lg bg-[#1677FF]/25 px-2.5 py-1.5 text-[11px] font-semibold text-[#75AFFF] hover:bg-[#1677FF]/40 hover:text-white"
+                              className="rounded-lg bg-[#1677FF]/25 px-2.5 py-1.5 text-[11px] font-semibold text-[#C8EBFF] hover:bg-[#1677FF]/40"
                             >
                               Test Run
                             </button>
@@ -971,7 +1035,7 @@ console.log(payload);`;
                     <button
                       type="button"
                       onClick={() => setCreateOpen(true)}
-                      className="flex min-h-[168px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-[#091b33]/60 p-5 text-xs font-semibold text-[#75AFFF] transition hover:border-[#00CFFF] hover:text-white"
+                      className="flex min-h-[164px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-[#0b1b32]/60 p-5 text-xs font-semibold text-[#84B4EC] hover:border-[#00CFFF] hover:text-white"
                     >
                       <Plus className="h-6 w-6" />
                       <span>Create Bot for {activeServer.name}</span>
@@ -979,30 +1043,26 @@ console.log(payload);`;
                   </div>
 
                   {activeBot && (
-                    <div className="rounded-2xl border border-white/10 bg-[#091b33] p-5 space-y-4">
+                    <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-sm font-bold text-white">
                           <KeyRound className="h-4 w-4 text-[#00CFFF]" />
                           <span>Credentials — {activeBot.name}</span>
                         </div>
-                        <span className="font-mono-nums text-[11px] text-[#75AFFF]">
-                          Bot ID: {activeBot.id}
-                        </span>
+                        <span className="font-mono-nums text-[11px] text-[#84B4EC]">ID: {activeBot.id}</span>
                       </div>
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <div className="rounded-xl border border-white/10 bg-[#050f1e] p-3">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#75AFFF]">
-                            Masked Bot Token
-                          </div>
+                        <div className="rounded-xl border border-white/10 bg-[#040a14] p-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#84B4EC]">Masked Bot Token</div>
                           <div className="mt-1.5 flex items-center justify-between gap-2">
                             <code className="truncate text-xs text-white">
-                              {showToken ? activeBot.apiTokenMasked : 'hp_bot_••••••••••••••••••••'}
+                              {showToken ? activeBot.apiTokenMasked : 'hpb_••••••••••••••••••••'}
                             </code>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => setShowToken((v) => !v)}
-                                className="rounded-lg p-1.5 text-[#75AFFF] hover:bg-white/10 hover:text-white"
+                                className="rounded-lg p-1.5 text-[#84B4EC] hover:bg-white/10 hover:text-white"
                                 aria-label={showToken ? 'Hide token' : 'Reveal token'}
                               >
                                 {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -1010,7 +1070,7 @@ console.log(payload);`;
                               <button
                                 type="button"
                                 onClick={() => void copyText('token', activeBot.apiTokenMasked)}
-                                className="rounded-lg p-1.5 text-[#75AFFF] hover:bg-white/10 hover:text-white"
+                                className="rounded-lg p-1.5 text-[#84B4EC] hover:bg-white/10 hover:text-white"
                                 aria-label="Copy masked token"
                               >
                                 {copiedKey === 'token' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
@@ -1018,16 +1078,14 @@ console.log(payload);`;
                             </div>
                           </div>
                         </div>
-                        <div className="rounded-xl border border-white/10 bg-[#050f1e] p-3">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#75AFFF]">
-                            Execution Endpoint
-                          </div>
+                        <div className="rounded-xl border border-white/10 bg-[#040a14] p-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#84B4EC]">Execution Endpoint</div>
                           <div className="mt-1.5 flex items-center justify-between gap-2">
                             <code className="truncate text-xs text-[#00CFFF]">{endpointUrl}</code>
                             <button
                               type="button"
                               onClick={() => void copyText('endpoint', endpointUrl)}
-                              className="rounded-lg p-1.5 text-[#75AFFF] hover:bg-white/10 hover:text-white"
+                              className="rounded-lg p-1.5 text-[#84B4EC] hover:bg-white/10 hover:text-white"
                               aria-label="Copy endpoint"
                             >
                               {copiedKey === 'endpoint' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
@@ -1040,11 +1098,10 @@ console.log(payload);`;
                 </div>
               )}
 
-              {/* TAB: SLASH COMMAND BUILDER */}
-              {devTab === 'commands' && (
-                <div className="rounded-2xl border border-white/10 bg-[#091b33] p-5 space-y-4">
+              {tab === 'commands' && (
+                <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5">
                   {!activeBot ? (
-                    <p className="text-xs text-[#B8E7FF]">Create or select a bot first to configure commands.</p>
+                    <p className="text-xs text-[#C8EBFF]">Create or select a bot first to configure commands.</p>
                   ) : (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1052,12 +1109,12 @@ console.log(payload);`;
                           <span className="text-xl">{activeBot.avatarEmoji || '🤖'}</span>
                           <div>
                             <div className="text-sm font-bold text-white">{activeBot.name}</div>
-                            <div className="text-[11px] text-[#75AFFF]">
-                              Define triggers like <code>!rules</code> or <code>/welcome</code>
+                            <div className="text-[11px] text-[#84B4EC]">
+                              Use placeholders <code className="text-[#00CFFF]">{'{user}'}</code>, <code className="text-[#00CFFF]">{'{server}'}</code>, <code className="text-[#00CFFF]">{'{args}'}</code>
                             </div>
                           </div>
                         </div>
-                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#B8E7FF]">
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#C8EBFF]">
                           <input
                             type="checkbox"
                             checked={editEnabled}
@@ -1067,13 +1124,9 @@ console.log(payload);`;
                           <span>Bot Enabled</span>
                         </label>
                       </div>
-
                       <div className="space-y-3">
                         {editCommands.map((cmd, idx) => (
-                          <div
-                            key={idx}
-                            className="grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-[#050f1e] p-3 md:grid-cols-12"
-                          >
+                          <div key={idx} className="grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3 md:grid-cols-12">
                             <input
                               value={cmd.trigger}
                               onChange={(e) => {
@@ -1081,8 +1134,8 @@ console.log(payload);`;
                                 next[idx] = { ...next[idx], trigger: e.target.value };
                                 setEditCommands(next);
                               }}
-                              placeholder="!trigger"
-                              className="h-9 rounded-lg border border-white/10 bg-[#091b33] px-3 text-xs font-mono text-white md:col-span-3"
+                              placeholder="ping"
+                              className="h-9 rounded-lg border border-white/10 bg-[#0b1b32] px-3 font-mono text-xs text-white md:col-span-3"
                             />
                             <input
                               value={cmd.description}
@@ -1091,8 +1144,8 @@ console.log(payload);`;
                                 next[idx] = { ...next[idx], description: e.target.value };
                                 setEditCommands(next);
                               }}
-                              placeholder="Short description"
-                              className="h-9 rounded-lg border border-white/10 bg-[#091b33] px-3 text-xs text-white md:col-span-3"
+                              placeholder="Description"
+                              className="h-9 rounded-lg border border-white/10 bg-[#0b1b32] px-3 text-xs text-white md:col-span-3"
                             />
                             <input
                               value={cmd.responseTemplate}
@@ -1101,8 +1154,8 @@ console.log(payload);`;
                                 next[idx] = { ...next[idx], responseTemplate: e.target.value };
                                 setEditCommands(next);
                               }}
-                              placeholder="Reply template (supports {{user}})"
-                              className="h-9 rounded-lg border border-white/10 bg-[#091b33] px-3 text-xs text-white md:col-span-5"
+                              placeholder="Pong! Hey {user} in {server}."
+                              className="h-9 rounded-lg border border-white/10 bg-[#0b1b32] px-3 text-xs text-white md:col-span-5"
                             />
                             <button
                               type="button"
@@ -1115,20 +1168,20 @@ console.log(payload);`;
                           </div>
                         ))}
                       </div>
-
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                         <button
                           type="button"
+                          disabled={editCommands.length >= 12}
                           onClick={() =>
                             setEditCommands([
                               ...editCommands,
-                              { trigger: '!new', description: 'New command', responseTemplate: 'Done!' },
+                              { trigger: 'hello', description: 'Greet user', responseTemplate: 'Hey {user}!' },
                             ])
                           }
-                          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/15"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-40"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          <span>Add Command</span>
+                          <span>Add Command ({editCommands.length}/12)</span>
                         </button>
                         <button
                           type="button"
@@ -1137,7 +1190,7 @@ console.log(payload);`;
                           className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
                         >
                           <Save className="h-3.5 w-3.5" />
-                          <span>{savingBot ? 'Saving...' : 'Save Changes'}</span>
+                          <span>{savingBot ? 'Saving...' : 'Save Commands'}</span>
                         </button>
                       </div>
                     </>
@@ -1145,42 +1198,35 @@ console.log(payload);`;
                 </div>
               )}
 
-              {/* TAB: LIVE RUNNER */}
-              {devTab === 'runner' && (
+              {tab === 'runner' && (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <form
                     onSubmit={(e) => void handleRunBot(e)}
-                    className="rounded-2xl border border-white/10 bg-[#091b33] p-5 space-y-4"
+                    className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5"
                   >
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                       <Activity className="h-4 w-4 text-[#00CFFF]" />
                       <span>Execute Live Bot Command</span>
                     </div>
                     {!activeBot ? (
-                      <p className="text-xs text-[#B8E7FF]">Create a bot in this server to run live tests.</p>
+                      <p className="text-xs text-[#C8EBFF]">Create a bot in this server to run live tests.</p>
                     ) : (
                       <>
                         <div className="space-y-1.5">
-                          <label className="text-[11px] font-semibold text-[#75AFFF]">Command Trigger</label>
+                          <label htmlFor="bot-run-input" className="text-[11px] font-semibold text-[#84B4EC]">
+                            Command Input (<code className="text-[#00CFFF]">body.input</code>)
+                          </label>
                           <input
-                            value={runCommand}
-                            onChange={(e) => setRunCommand(e.target.value)}
-                            placeholder="!hello"
-                            className="h-10 w-full rounded-xl border border-white/10 bg-[#050f1e] px-3 text-xs font-mono text-white"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] font-semibold text-[#75AFFF]">Target Channel ID</label>
-                          <input
-                            value={runChannel}
-                            onChange={(e) => setRunChannel(e.target.value)}
-                            placeholder="general"
-                            className="h-10 w-full rounded-xl border border-white/10 bg-[#050f1e] px-3 text-xs text-white"
+                            id="bot-run-input"
+                            value={runInput}
+                            onChange={(e) => setRunInput(e.target.value)}
+                            placeholder="!ping hello"
+                            className="h-10 w-full rounded-xl border border-white/10 bg-[#040a14] px-3 font-mono text-xs text-white"
                           />
                         </div>
                         <button
                           type="submit"
-                          disabled={running || !runCommand.trim()}
+                          disabled={running || !runInput.trim()}
                           className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white disabled:opacity-50"
                         >
                           <Play className="h-3.5 w-3.5" />
@@ -1189,27 +1235,25 @@ console.log(payload);`;
                       </>
                     )}
                   </form>
-
-                  <div className="rounded-2xl border border-white/10 bg-[#050f1e] p-5 space-y-2">
-                    <div className="text-xs font-bold text-[#75AFFF]">Live JSON Response</div>
-                    <pre className="min-h-[180px] overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-3 font-mono text-[11px] text-emerald-300">
-                      {runOutput || '// Click "Send POST Request" to invoke your bot on HopPic.'}
+                  <div className="space-y-2 rounded-2xl border border-white/10 bg-[#040a14] p-5">
+                    <div className="text-xs font-bold text-[#84B4EC]">Live JSON Response</div>
+                    <pre className="min-h-[160px] overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-3 font-mono text-[11px] text-emerald-300">
+                      {runOutput || '// Click "Send POST Request" to invoke your bot.'}
                     </pre>
                   </div>
                 </div>
               )}
 
-              {/* TAB: OAUTH / INVITE BUILDER */}
-              {devTab === 'oauth' && (
-                <div className="rounded-2xl border border-white/10 bg-[#091b33] p-5 space-y-4">
+              {tab === 'oauth' && (
+                <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5">
                   <div className="flex items-center gap-2 text-sm font-bold text-white">
-                    <Sparkles className="h-4 w-4 text-[#00CFFF]" />
-                    <span>Bot Permission Scopes &amp; Endpoint URL</span>
+                    <Terminal className="h-4 w-4 text-[#00CFFF]" />
+                    <span>Bot Execution Endpoint URL</span>
                   </div>
-                  <p className="text-xs text-[#B8E7FF]/80">
-                    Share this integration URL inside your external worker, Discord bridge, or automation script to connect directly to <strong>{activeServer?.name || 'your server'}</strong>.
+                  <p className="text-xs text-[#C8EBFF]/80">
+                    Use this HTTPS endpoint in your external scripts, workers, or bots connected to <strong>{activeServer?.name || 'your server'}</strong>.
                   </p>
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#050f1e] p-3">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3">
                     <code className="min-w-0 flex-1 break-all text-xs text-[#00CFFF]">{endpointUrl}</code>
                     <button
                       type="button"
@@ -1222,66 +1266,17 @@ console.log(payload);`;
                   </div>
                 </div>
               )}
-
-              {/* TAB: API DOCS */}
-              {devTab === 'docs' && (
-                <div className="rounded-2xl border border-white/10 bg-[#091b33] p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-white">Quickstart Code Example</div>
-                    <div className="flex gap-1 rounded-lg bg-[#050f1e] p-1">
-                      {(['js', 'curl', 'python'] as const).map((lang) => (
-                        <button
-                          key={lang}
-                          type="button"
-                          onClick={() => setDocLang(lang)}
-                          className={`rounded-md px-3 py-1 text-[11px] font-bold uppercase ${
-                            docLang === lang ? 'bg-[#1677FF] text-white' : 'text-[#75AFFF] hover:text-white'
-                          }`}
-                        >
-                          {lang}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="relative">
-                    <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[#050f1e] p-4 font-mono text-xs leading-relaxed text-[#ECF6FF]">
-                      {codeExample}
-                    </pre>
-                    <button
-                      type="button"
-                      onClick={() => void copyText('docs_code', codeExample)}
-                      className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/20"
-                    >
-                      {copiedKey === 'docs_code' ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                    {[
-                      { method: 'GET', path: '/api/dev/overview', desc: 'List your managed servers and bots' },
-                      { method: 'POST', path: '/api/groups/:id/bots', desc: 'Register a new bot application' },
-                      { method: 'POST', path: '/api/groups/:id/bots/:botId/run', desc: 'Execute a slash command live' },
-                    ].map((ep) => (
-                      <div key={ep.path} className="rounded-xl border border-white/10 bg-[#050f1e] p-3">
-                        <span className="text-[10px] font-black text-[#00CFFF]">{ep.method}</span>
-                        <div className="mt-1 break-all font-mono text-[11px] text-white">{ep.path}</div>
-                        <p className="mt-1 text-[11px] text-[#75AFFF]">{ep.desc}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
-          ))}
+          )}
         </div>
-      </main>
+      </div>
 
-      {/* CREATE BOT MODAL */}
+      {/* Create Bot Modal */}
       {createOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => setCreateOpen(false)}
         >
           <form
@@ -1291,7 +1286,7 @@ console.log(payload);`;
           >
             <h2 className="text-lg font-black">New Bot Application</h2>
             <div className="space-y-2">
-              <label className="text-[11px] font-semibold text-[#75AFFF]">Bot Avatar</label>
+              <label className="text-[11px] font-semibold text-[#84B4EC]">Bot Avatar</label>
               <div className="flex flex-wrap gap-1.5">
                 {EMOJI_CHOICES.map((em) => (
                   <button
@@ -1299,7 +1294,7 @@ console.log(payload);`;
                     type="button"
                     onClick={() => setNewBotEmoji(em)}
                     className={`h-9 w-9 rounded-lg text-lg ${
-                      newBotEmoji === em ? 'bg-[#1677FF] ring-2 ring-[#00CFFF]' : 'bg-[#091b33] hover:bg-white/10'
+                      newBotEmoji === em ? 'bg-[#1677FF] ring-2 ring-[#00CFFF]' : 'bg-[#0b1b32] hover:bg-white/10'
                     }`}
                   >
                     {em}
@@ -1312,20 +1307,20 @@ console.log(payload);`;
               value={newBotName}
               onChange={(e) => setNewBotName(e.target.value)}
               placeholder="Bot name (e.g. HopMod Assistant)"
-              className="h-11 w-full rounded-xl border border-white/10 bg-[#050f1e] px-3.5 text-sm text-white"
+              className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white"
             />
             <textarea
               rows={2}
               value={newBotDesc}
               onChange={(e) => setNewBotDesc(e.target.value)}
               placeholder="What does this bot automate?"
-              className="w-full rounded-xl border border-white/10 bg-[#050f1e] p-3 text-sm text-white"
+              className="w-full rounded-xl border border-white/10 bg-[#040a14] p-3 text-sm text-white"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="h-10 rounded-xl px-4 text-xs text-[#B8E7FF]"
+                className="h-10 rounded-xl px-4 text-xs text-[#C8EBFF]"
               >
                 Cancel
               </button>
@@ -1334,7 +1329,7 @@ console.log(payload);`;
                 disabled={creating || !newBotName.trim()}
                 className="h-10 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white disabled:opacity-50"
               >
-                {creating ? 'Creating...' : 'Create Application'}
+                {creating ? 'Creating...' : 'Create Bot'}
               </button>
             </div>
           </form>

@@ -79,6 +79,9 @@ const FriendsGroupsView = lazy(() =>
 const DeveloperPortalView = lazy(() =>
   import('./components/DeveloperPortalView').then((m) => ({ default: m.DeveloperPortalView })),
 );
+const DevStationView = lazy(() =>
+  import('./components/DevStationView').then((m) => ({ default: m.DevStationView })),
+);
 const InboxView = lazy(() =>
   import('./components/InboxView').then((m) => ({ default: m.InboxView })),
 );
@@ -148,7 +151,7 @@ import {
   normalizeTextSizeId,
   normalizeThemeId,
 } from './lib/themes';
-import { hasStaffConsoleAccess } from './shared/security';
+import { canTeamManageEngineering, hasStaffConsoleAccess } from './shared/security';
 import type {
   AppearanceSettings,
   CommentPanelHeightMode,
@@ -192,7 +195,8 @@ type PrimaryTab =
   | 'staff-apply'
   | 'appearance'
   | 'promote'
-  | 'dev';
+  | 'dev'
+  | 'dev-station';
 
 const THEME_PREF_KEY = 'hoppic_guest_theme';
 const TEXT_SIZE_PREF_KEY = 'hoppic_guest_text_size';
@@ -1130,6 +1134,7 @@ export default function App() {
   };
 
   const canSeeStaff = Boolean(currentUser && hasStaffConsoleAccess(currentUser.role, currentUser.teams));
+  const canSeeDevStation = Boolean(currentUser && canTeamManageEngineering(currentUser.role, currentUser.teams));
 
   const unreadBadge = unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : undefined;
 
@@ -1187,7 +1192,7 @@ export default function App() {
   ];
 
   const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
-    { id: 'dev', label: 'Dev Station', icon: Code2 },
+    ...(canSeeDevStation ? [{ id: 'dev-station' as PrimaryTab, label: 'Dev Station', icon: Code2 }] : []),
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
     { id: 'report', label: 'Report & Safety', icon: ShieldAlert },
@@ -1198,7 +1203,7 @@ export default function App() {
   ];
 
   return (
-    <div className="hp-app-shell flex w-full overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
+    <div className="hp-app-shell fixed inset-0 flex w-full flex-col lg:flex-row overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
       {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
       <aside className="hp-glass hidden lg:flex w-60 shrink-0 flex-col overflow-hidden border-r border-[var(--hp-border)] p-3.5">
         <div className="shrink-0 px-1.5 pb-2">
@@ -1412,12 +1417,12 @@ export default function App() {
 
       {/* MAIN WORKSPACE VIEWPORT */}
       <main
-        className={`relative h-full min-h-0 flex-1 overflow-x-hidden ${
-          !soundLibraryOpen && ['home', 'communities', 'ai'].includes(activeTab)
+        className={`relative min-h-0 flex-1 overflow-x-hidden ${
+          !soundLibraryOpen && ['home', 'communities', 'ai', 'dev', 'dev-station'].includes(activeTab)
             ? 'overflow-hidden'
             : activeTab === 'inbox' && mobileInConversation
             ? 'overflow-hidden'
-            : 'overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom,0px))] lg:pb-0'
+            : 'overflow-y-auto'
         }`}
       >
         {!isOnline && (
@@ -1813,7 +1818,6 @@ export default function App() {
                     if (streamId) setInitialLiveStreamId(streamId);
                     setActiveTab('live');
                   }}
-                  onOpenDevPortal={() => setActiveTab('dev')}
                   onOpenReportModal={(target) => {
                     openReportPage({
                       targetType: target.targetType,
@@ -1965,6 +1969,8 @@ export default function App() {
                     setActiveTab('legal');
                   }}
                   onOpenAndroidApp={() => setAndroidModalOpen(true)}
+                  onOpenDevPortal={() => setActiveTab('dev')}
+                  onOpenDevStation={canSeeDevStation ? () => setActiveTab('dev-station') : undefined}
                 />
               )}
 
@@ -1974,7 +1980,7 @@ export default function App() {
                   onConfigUpdated={handleStaffConfigUpdated}
                   onOpenVideoInFeed={openVideoInFeed}
                   onVideoUpdated={handleVideoUpdated}
-                  onOpenDevStation={() => setActiveTab('dev')}
+                  onOpenDevStation={() => setActiveTab('dev-station')}
                 />
               )}
 
@@ -2073,7 +2079,17 @@ export default function App() {
                 <DeveloperPortalView
                   currentUser={currentUser}
                   onRequireAuth={() => setAuthModalOpen(true)}
+                  onBackToSettings={() => setActiveTab('settings')}
                   onOpenCommunities={() => setActiveTab('communities')}
+                />
+              )}
+
+              {activeTab === 'dev-station' && (
+                <DevStationView
+                  currentUser={currentUser}
+                  onRequireAuth={() => setAuthModalOpen(true)}
+                  onBackToSettings={() => setActiveTab('settings')}
+                  onOpenBotPortal={() => setActiveTab('dev')}
                 />
               )}
             </Suspense>
@@ -2081,15 +2097,15 @@ export default function App() {
         )}
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (solid opaque flex sibling — never overlays or bleeds content behind) */}
       <nav
         aria-label="Mobile primary navigation"
-        className={`hp-mobile-nav fixed inset-x-0 bottom-0 z-40 ${
+        className={`hp-mobile-nav shrink-0 z-40 ${
           activeTab === 'inbox' && mobileInConversation ? 'hidden' : 'grid'
         } grid-cols-6 items-center lg:hidden ${
           !soundLibraryOpen && activeTab === 'home' && videos.length > 0
-            ? 'border-t border-white/10 bg-gradient-to-t from-[#040a14]/92 via-[#06101f]/75 to-transparent text-white backdrop-blur-md'
-            : 'hp-glass border-t border-[var(--hp-border)] text-[var(--hp-text)]'
+            ? 'border-t border-white/15 bg-[#000000] text-white'
+            : 'border-t border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
         }`}
       >
         {mobileNavItems.map((item) => {
@@ -2165,10 +2181,11 @@ export default function App() {
           modalOpen={androidModalOpen}
           onOpenModal={() => setAndroidModalOpen(true)}
           onCloseModal={() => setAndroidModalOpen(false)}
+          suppressBannerOnMobile={activeTab === 'home'}
         />
       )}
 
-      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'ai', 'dev', 'communities', 'staff'].includes(activeTab) && (
+      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'ai', 'dev', 'dev-station', 'communities', 'staff'].includes(activeTab) && (
         <StaffRecruitmentPopup
           isAlreadyStaff={canSeeStaff}
           suppressOnMobile={activeTab === 'home' || activeTab === 'communities'}

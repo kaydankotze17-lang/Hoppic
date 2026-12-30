@@ -80,7 +80,6 @@ interface FriendsGroupsViewProps {
   onOpenDirectChat?: (target: { userId: string; username: string; displayName: string }) => void;
   onOpenLiveStream?: (streamId?: string) => void;
   onStartGroupCall?: (opts: { roomId: string; title: string; mode: 'audio' | 'video' }) => void;
-  onOpenDevPortal?: () => void;
   onOpenReportModal: (target: {
     targetType: 'group' | 'message';
     targetId: string;
@@ -130,7 +129,6 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   onOpenDirectChat,
   onOpenLiveStream,
   onStartGroupCall,
-  onOpenDevPortal,
   onOpenReportModal,
 }) => {
   const [sectionTab, setSectionTab] = useState<'mutual' | 'communities'>(
@@ -809,7 +807,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
         </div>
       ) : (
         /* === DISCORD-STYLE WORKSPACE === */
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* 1. Far-Left Vertical Server Rail */}
           <aside
             aria-label="Community servers rail"
@@ -900,7 +898,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
           {/* 2. Server Discovery View OR Active Discord Server Workspace */}
           {serverView === 'discover' || (!loading && !activeGroup) ? (
-            <div className="flex-1 overflow-y-auto bg-[#071426] p-4 sm:p-6 pb-24">
+            <div className="flex-1 overflow-y-auto bg-[#071426] p-4 sm:p-6 pb-8">
               <div className="mx-auto max-w-5xl space-y-5">
                 <div className="rounded-2xl bg-gradient-to-r from-[#1677FF] via-[#125ecc] to-[#00CFFF] p-6 text-white shadow-xl">
                   <h1 className="text-2xl font-black tracking-tight">Find Your Community on HopPic</h1>
@@ -1019,10 +1017,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           ) : activeGroup && (
             <>
               {/* 2. Channel Sidebar (Discord-style layered midnight slate) */}
+              {mobileChannelsOpen && (
+                <div
+                  aria-hidden="true"
+                  onClick={() => setMobileChannelsOpen(false)}
+                  className="absolute inset-0 z-20 bg-black/55 md:hidden"
+                />
+              )}
               <aside
                 className={`${
-                  mobileChannelsOpen ? 'fixed inset-y-0 left-[64px] z-40 flex' : 'hidden md:flex'
-                } w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#071324]`}
+                  mobileChannelsOpen ? 'absolute inset-y-0 left-[64px] z-30 flex shadow-2xl' : 'hidden md:flex'
+                } w-60 max-w-[calc(100%-64px)] shrink-0 flex-col border-r border-white/[0.06] bg-[#071324]`}
               >
                 {/* Clean Discord-style Server Header with Dropdown Menu */}
                 <div className="relative border-b border-white/[0.06] bg-[#071324]">
@@ -1383,24 +1388,24 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               {/* 3. Main Message Stage (authentic Discord calm slate-sapphire surface) */}
               <section className="flex min-w-0 flex-1 flex-col bg-[#0a182d]">
                 {/* Minimal Discord Channel Top Bar */}
-                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0a182d] px-3 sm:px-4">
-                  <div className="flex min-w-0 items-center gap-2">
+                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0a182d] px-2.5 sm:px-4">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onClick={() => setMobileChannelsOpen(true)}
-                      className="rounded-md bg-white/[0.06] p-1.5 text-[#EEF6FF] md:hidden"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-[#EEF6FF] md:hidden"
                       aria-label="Open channels"
                     >
                       <Hash className="h-4 w-4" />
                     </button>
                     {activeChannel?.kind === 'announcement' ? (
-                      <Megaphone className="h-5 w-5 shrink-0 text-[#84B4EC]" />
+                      <Megaphone className="hidden h-4 w-4 shrink-0 text-[#84B4EC] md:block" />
                     ) : activeChannel?.kind === 'voice' ? (
-                      <Volume2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                      <Volume2 className="hidden h-4 w-4 shrink-0 text-emerald-400 md:block" />
                     ) : (
-                      <Hash className="h-5 w-5 shrink-0 text-[#84B4EC]" />
+                      <Hash className="hidden h-4 w-4 shrink-0 text-[#84B4EC] md:block" />
                     )}
-                    <h3 className="truncate text-[14px] font-bold text-white">{activeChannel?.name || 'general'}</h3>
+                    <h3 className="min-w-0 truncate text-[14px] font-bold text-white">{activeChannel?.name || 'general'}</h3>
                     {activeChannel?.description && (
                       <>
                         <span className="hidden h-4 w-px bg-white/10 sm:block" />
@@ -1409,12 +1414,12 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
                     <button
                       type="button"
                       title="Pinned Messages"
                       onClick={() => setShowPinnedDrawer((v) => !v)}
-                      className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold transition-colors ${
+                      className={`inline-flex h-8 items-center gap-1 rounded-md px-1.5 sm:px-2 text-xs font-semibold transition-colors ${
                         showPinnedDrawer ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
@@ -2234,7 +2239,6 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           canManage={canManageServer}
           onClose={() => setRolesModalOpen(false)}
           onUpdated={() => loadActiveRoom(activeGroup.id)}
-          onOpenDevPortal={onOpenDevPortal}
         />
       )}
     </div>

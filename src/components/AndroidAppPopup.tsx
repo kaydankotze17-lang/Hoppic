@@ -9,6 +9,7 @@ interface AndroidAppPopupProps {
   modalOpen: boolean;
   onOpenModal: () => void;
   onCloseModal: () => void;
+  suppressBannerOnMobile?: boolean;
 }
 
 const DISMISS_KEY = 'hoppic_app_popup_dismissed';
@@ -18,6 +19,7 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
   modalOpen,
   onOpenModal,
   onCloseModal,
+  suppressBannerOnMobile = false,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [dismissed, setDismissed] = useState<boolean>(() => {
@@ -132,7 +134,7 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
         <aside
           role="region"
           aria-label="HopPic App Download Invite"
-          className="fixed right-3 bottom-16 left-3 z-30 mx-auto max-w-sm rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4 text-[var(--hp-text)] shadow-2xl lg:left-[16.5rem] lg:right-auto lg:bottom-5 lg:mx-0"
+          className={`fixed right-3 bottom-[calc(70px+env(safe-area-inset-bottom,0px))] left-3 z-30 mx-auto max-w-sm rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4 text-[var(--hp-text)] shadow-2xl lg:left-[16.5rem] lg:right-auto lg:bottom-5 lg:mx-0${suppressBannerOnMobile ? ' hidden lg:block' : ''}`}
         >
           <div className="flex items-start gap-3">
             <HopPicLogo size="md" variant="badge" />

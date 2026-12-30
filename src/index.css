@@ -67,25 +67,24 @@ html:not(.dark) select {
   height: 100vh;
   height: 100dvh;
   min-height: 100%;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .hp-below-nav {
-  height: calc(100vh - 56px - env(safe-area-inset-bottom, 0px));
-  height: calc(100dvh - 56px - env(safe-area-inset-bottom, 0px));
+  height: 100%;
 }
 
 .hp-mobile-nav {
-  height: calc(56px + env(safe-area-inset-bottom, 0px));
+  min-height: calc(58px + env(safe-area-inset-bottom, 0px));
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .hp-video-rail-anchor {
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  bottom: 20px;
 }
 
 .hp-video-dock-anchor {
-  padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 20px;
 }
 
 @media (min-width: 1024px) {

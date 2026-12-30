@@ -480,10 +480,10 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
 
       {/* Active Call Dock (Minimized Floating Pill) */}
       {activeCall && minimized && (
-        <div className="fixed bottom-16 right-4 z-[135] flex items-center gap-2.5 rounded-2xl border border-[#00CFFF]/50 bg-[#0a1e3a]/95 px-4 py-2.5 text-white shadow-2xl backdrop-blur-xl lg:bottom-4">
+        <div className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] right-3 left-3 sm:left-auto z-[135] flex items-center gap-2.5 rounded-2xl border border-[#00CFFF]/50 bg-[#071426] px-3.5 py-2.5 text-white shadow-2xl lg:bottom-4 lg:right-4">
           <Volume2 className="h-4 w-4 animate-pulse text-[#00CFFF]" />
-          <div className="min-w-0">
-            <div className="max-w-[140px] truncate text-xs font-bold">{activeCall.title}</div>
+          <div className="min-w-0 flex-1 sm:flex-initial">
+            <div className="max-w-[160px] truncate text-xs font-bold">{activeCall.title}</div>
             <div className="text-[10px] text-emerald-300">
               {participants.length || 1} in call · {statusMsg}
             </div>
@@ -492,7 +492,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             type="button"
             onClick={toggleMute}
             aria-label={muted ? 'Unmute mic' : 'Mute mic'}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg ${muted ? 'bg-rose-600' : 'bg-white/15'}`}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${muted ? 'bg-rose-600' : 'bg-white/15'}`}
           >
             {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
           </button>
@@ -500,7 +500,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             type="button"
             onClick={() => setMinimized(false)}
             aria-label="Expand call"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15"
           >
             <Maximize2 className="h-4 w-4" />
           </button>
@@ -508,7 +508,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             type="button"
             onClick={onLeaveCall}
             aria-label="Leave call"
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-600 hover:bg-rose-500"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-600 hover:bg-rose-500"
           >
             <PhoneOff className="h-4 w-4" />
           </button>
@@ -520,7 +520,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
         <div
           role="dialog"
           aria-label="Voice call room"
-          className="fixed bottom-16 left-3 right-3 z-[135] mx-auto max-w-2xl overflow-hidden rounded-3xl border border-[#00CFFF]/45 bg-gradient-to-br from-[#071426] via-[#0d223e] to-[#08172b] text-white shadow-[0_24px_70px_rgba(0,0,0,0.65)] backdrop-blur-xl lg:bottom-5"
+          className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[135] mx-auto max-w-2xl overflow-hidden rounded-3xl border border-[#00CFFF]/45 bg-[#071426] text-white shadow-[0_24px_70px_rgba(0,0,0,0.75)] lg:bottom-5"
         >
           <div className="flex items-center justify-between border-b border-[#75AFFF]/20 px-4 py-3">
             <div className="flex items-center gap-2.5 min-w-0">

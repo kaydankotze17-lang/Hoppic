@@ -50,7 +50,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webmanifest}'],
-          globIgnores: ['**/node_modules/**/*', 'downloads/**'],
+          globIgnores: ['**/node_modules/**/*', 'downloads/**', 'assets/aistudio/**'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//,
