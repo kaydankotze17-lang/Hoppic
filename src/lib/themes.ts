@@ -240,9 +240,27 @@ export function applyThemeToDocument(
     ? appearance.accentHex
     : '#1677FF';
 
-  root.style.setProperty('--hp-bg', buyable ? buyable.bg : theme.bg);
-  root.style.setProperty('--hp-surface', buyable ? buyable.surface : theme.surface);
-  root.style.setProperty('--hp-surface-2', buyable ? buyable.surface2 : theme.surface2);
+  const resolvedBg = buyable ? buyable.bg : theme.bg;
+  const resolvedSurface = buyable ? buyable.surface : theme.surface;
+  const resolvedSurface2 = buyable ? buyable.surface2 : theme.surface2;
+  const resolvedBgDeep = buyable
+    ? isLight
+      ? `color-mix(in srgb, ${buyable.bg} 94%, #000000)`
+      : `color-mix(in srgb, ${buyable.bg} 78%, #000000)`
+    : theme.id === 'white'
+    ? '#F1F3F5'
+    : theme.id === 'charcoal'
+    ? '#16171A'
+    : theme.id === 'forest'
+    ? '#0D1411'
+    : '#040A14';
+  const resolvedElevated = `color-mix(in srgb, ${resolvedSurface} 68%, ${resolvedSurface2})`;
+
+  root.style.setProperty('--hp-bg', resolvedBg);
+  root.style.setProperty('--hp-bg-deep', resolvedBgDeep);
+  root.style.setProperty('--hp-surface', resolvedSurface);
+  root.style.setProperty('--hp-surface-2', resolvedSurface2);
+  root.style.setProperty('--hp-surface-elevated', resolvedElevated);
   root.style.setProperty('--hp-border', buyable ? buyable.border : theme.border);
   root.style.setProperty('--hp-border-strong', buyable ? buyable.borderStrong : theme.borderStrong);
   root.style.setProperty('--hp-accent', buyable ? buyable.accent : theme.accent);
@@ -295,6 +313,10 @@ export function applyThemeToDocument(
       ? 'radial-gradient(circle at 12% 0%, rgba(22, 119, 255, 0.16), transparent 46%), radial-gradient(circle at 88% 12%, rgba(0, 207, 255, 0.12), transparent 42%)'
       : 'none',
   );
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', resolvedBg);
+  }
   root.style.fontSize = `${textSize.rootPx}px`;
   root.dataset.theme = buyable ? buyable.id : theme.id;
   root.dataset.textSize = textSize.id;

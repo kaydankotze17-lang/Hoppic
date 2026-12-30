@@ -2055,34 +2055,61 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     className="relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black"
                   >
                     {/* CENTRE OF SCREEN: NATIVE VIDEO OR UPGRADED CHROMELESS EXTERNAL PLAYER */}
-                    {resolvedMode === 'upgraded_embed' && video.externalEmbedUrl ? (
-                      <div
-                        className="relative h-full w-full overflow-hidden bg-black"
-                        style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
-                      >
-                        {idx === clampedIndex && (
-                          <iframe
-                            ref={(el) => {
-                              iframeRefs.current[video.id] = el;
-                            }}
-                            src={buildSafeEmbedSrc(video.externalEmbedUrl)}
-                            title={video.title}
-                            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                            referrerPolicy="strict-origin-when-cross-origin"
-                            onLoad={() => {
-                              sendEmbedCommand(video, 'handshake');
-                              setTimeout(() => sendEmbedCommand(video, 'handshake'), 600);
-                              sendEmbedCommand(video, !isPaused ? 'play' : 'pause');
-                              sendEmbedCommand(video, 'unmute');
-                              window.setTimeout(() => {
-                                setEmbedPlayingById((prev) =>
-                                  prev[video.id] ? prev : { ...prev, [video.id]: true },
-                                );
-                              }, 1400);
-                            }}
-                            className="pointer-events-none relative z-[1] h-full w-full scale-[1.12] border-0"
-                          />
-                        )}
+                    {resolvedMode === 'upgraded_embed' && video.externalEmbedUrl ? (() => {
+                      const sourceHint = `${video.externalPlatform || ''} ${video.externalSourceUrl || ''} ${video.externalEmbedUrl || ''}`.toLowerCase();
+                      const isPortraitEmbed =
+                        sourceHint.includes('tiktok.com') ||
+                        sourceHint.includes('/shorts/') ||
+                        sourceHint.includes('youtube shorts') ||
+                        sourceHint.includes('/reel/');
+                      return (
+                        <div
+                          className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black"
+                          style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
+                        >
+                          {/* Ambient blurred backdrop for landscape clips (TikTok / YouTube style) */}
+                          {!isPortraitEmbed && video.posterUrl && (
+                            <img
+                              src={video.posterUrl}
+                              alt=""
+                              aria-hidden="true"
+                              loading={idx === clampedIndex ? 'eager' : 'lazy'}
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-2xl"
+                            />
+                          )}
+                          {idx === clampedIndex && (
+                            <div
+                              className={
+                                isPortraitEmbed
+                                  ? 'relative z-[1] h-full w-full overflow-hidden bg-black'
+                                  : 'relative z-[1] aspect-video w-full overflow-hidden bg-black shadow-2xl'
+                              }
+                            >
+                              <iframe
+                                ref={(el) => {
+                                  iframeRefs.current[video.id] = el;
+                                }}
+                                src={buildSafeEmbedSrc(video.externalEmbedUrl)}
+                                title={video.title}
+                                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                                referrerPolicy="strict-origin-when-cross-origin"
+                                onLoad={() => {
+                                  sendEmbedCommand(video, 'handshake');
+                                  setTimeout(() => sendEmbedCommand(video, 'handshake'), 600);
+                                  sendEmbedCommand(video, !isPaused ? 'play' : 'pause');
+                                  sendEmbedCommand(video, 'unmute');
+                                  window.setTimeout(() => {
+                                    setEmbedPlayingById((prev) =>
+                                      prev[video.id] ? prev : { ...prev, [video.id]: true },
+                                    );
+                                  }, 1400);
+                                }}
+                                className="pointer-events-none h-full w-full border-0"
+                              />
+                            </div>
+                          )}
                         {/* Native HopPic HD poster cover shields third-party loading/bot UI until embed settles */}
                         <div
                           className={`pointer-events-none absolute inset-0 z-[2] bg-[#141518] transition-opacity duration-300 ${
@@ -2127,8 +2154,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             </button>
                           </div>
                         )}
-                      </div>
-                    ) : resolvedMode === 'poster_link' ? (
+                        </div>
+                      );
+                    })() : resolvedMode === 'poster_link' ? (
                       <div
                         className="relative flex h-full w-full items-center justify-center bg-[#18191c]"
                         style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
@@ -2350,7 +2378,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           onClick={() => handleAction(video, 'like')}
                           aria-label={video.viewerHasLiked ? 'Unlike video' : 'Like video'}
                           data-testid="video-like-btn"
-                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:bg-black/65"
                         >
                           <Heart
                             className={`h-[19px] w-[19px] ${video.viewerHasLiked ? 'fill-rose-500 text-rose-500' : ''}`}
@@ -2366,7 +2394,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           type="button"
                           onClick={() => setCommentsOpenMobile(true)}
                           aria-label="Open comments"
-                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:bg-black/65"
                         >
                           <MessageCircle className="h-[19px] w-[19px]" />
                         </button>
@@ -2380,7 +2408,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           type="button"
                           onClick={() => handleAction(video, 'save')}
                           aria-label="Save video to collection"
-                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:bg-black/65"
                         >
                           <Bookmark
                             className={`h-[19px] w-[19px] ${video.viewerHasSaved ? 'fill-amber-400 text-amber-400' : ''}`}
@@ -2396,7 +2424,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           type="button"
                           onClick={() => handleShare(video)}
                           aria-label="Share video"
-                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:bg-black/65"
                         >
                           <Share2 className="h-[18px] w-[18px]" />
                         </button>
@@ -2409,14 +2437,14 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         type="button"
                         onClick={() => openThreeDotMenu(video)}
                         aria-label="More video options"
-                        className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
+                        className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] hover:bg-black/65"
                       >
                         <MoreVertical className="h-4 w-4" />
                       </button>
                     </div>
 
                     {/* BOTTOM-LEFT CREATOR, ENGAGEMENT & UTILITY DOCK */}
-                    <div className="hp-video-dock-anchor pointer-events-none absolute inset-x-0 bottom-0 z-20 max-h-[52%] bg-gradient-to-t from-[#040a14]/95 via-[#06101f]/65 to-transparent pl-3.5 pr-[68px] pt-16 sm:pl-4 sm:pr-[72px]">
+                    <div className="hp-video-dock-anchor pointer-events-none absolute inset-x-0 bottom-0 z-20 max-h-[52%] bg-gradient-to-t from-black/85 via-black/45 to-transparent pl-3.5 pr-[68px] pt-16 sm:pl-4 sm:pr-[72px]">
                       {(video.viralBoostActive || video.isForKids) && (
                         <div className="mb-2 flex flex-wrap items-center gap-1.5">
                           {video.viralBoostActive && (

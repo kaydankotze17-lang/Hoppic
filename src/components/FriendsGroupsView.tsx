@@ -811,7 +811,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           {/* 1. Far-Left Vertical Server Rail */}
           <aside
             aria-label="Community servers rail"
-            className="flex w-[64px] shrink-0 flex-col items-center gap-2.5 overflow-y-auto no-scrollbar border-r border-black/40 bg-[#050f1e] py-3"
+            className="flex w-[64px] shrink-0 flex-col items-center gap-2.5 overflow-y-auto no-scrollbar border-r border-[var(--hp-border)] bg-[var(--hp-bg-deep)] py-3"
           >
             {/* Discover Servers Button */}
             <button
@@ -821,7 +821,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               className={`group relative flex h-11 w-11 items-center justify-center transition-all ${
                 serverView === 'discover'
                   ? 'rounded-2xl bg-[#10b981] text-white'
-                  : 'rounded-[22px] bg-[#071426] text-[#10b981] hover:rounded-2xl hover:bg-[#10b981] hover:text-white'
+                  : 'rounded-[22px] bg-[var(--hp-bg)] text-[#10b981] hover:rounded-2xl hover:bg-[#10b981] hover:text-white'
               }`}
             >
               {serverView === 'discover' && (
@@ -873,7 +873,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     )}
                   </div>
                   {g.viewerJoined && (
-                    <span className="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[#050f1e] bg-[#10b981]" />
+                    <span className="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[var(--hp-bg-deep)] bg-[#10b981]" />
                   )}
                 </button>
               );
@@ -890,7 +890,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                 }
                 setCreateOpen(true);
               }}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[22px] bg-[#071426] text-[#10b981] transition-all hover:rounded-2xl hover:bg-[#10b981] hover:text-white"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[22px] bg-[var(--hp-bg)] text-[#10b981] transition-all hover:rounded-2xl hover:bg-[#10b981] hover:text-white"
             >
               <Plus className="h-5 w-5" />
             </button>
@@ -898,9 +898,14 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
           {/* 2. Server Discovery View OR Active Discord Server Workspace */}
           {serverView === 'discover' || (!loading && !activeGroup) ? (
-            <div className="flex-1 overflow-y-auto bg-[#071426] p-4 sm:p-6 pb-8">
+            <div className="flex-1 overflow-y-auto bg-[var(--hp-bg)] p-4 sm:p-6 pb-8">
               <div className="mx-auto max-w-5xl space-y-5">
-                <div className="rounded-2xl bg-gradient-to-r from-[#1677FF] via-[#125ecc] to-[#00CFFF] p-6 text-white shadow-xl">
+                <div
+                  className="rounded-2xl p-6 text-white shadow-xl"
+                  style={{
+                    background: 'linear-gradient(135deg, var(--hp-accent) 0%, var(--hp-surface-2) 100%)',
+                  }}
+                >
                   <h1 className="text-2xl font-black tracking-tight">Find Your Community on HopPic</h1>
                   <p className="mt-1 text-sm text-white/85">
                     Join Discord-style creator servers with categorized channels, pinned clips, emoji reactions &amp; voice hangouts.
@@ -925,7 +930,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         }
                         setCreateOpen(true);
                       }}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-bold text-[#071426] hover:bg-white/90"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-bold text-[var(--hp-bg)] hover:bg-white/90"
                     >
                       <Plus className="h-4 w-4" />
                       <span>Create Server</span>
@@ -942,22 +947,22 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         onClick={() => setCommunityCategory(cat)}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
                           communityCategory === cat
-                            ? 'bg-[#1677FF] text-white'
-                            : 'bg-[#091b33] text-[#B8E7FF] hover:bg-[#123B68] hover:text-white'
+                            ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                            : 'bg-[var(--hp-surface)] text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white'
                         }`}
                       >
                         {cat}
                       </button>
                     ))}
                   </div>
-                  <div className="flex gap-1 rounded-lg bg-[#091b33] p-1">
+                  <div className="flex gap-1 rounded-lg bg-[var(--hp-surface)] p-1">
                     {(['recommended', 'popular', 'new'] as const).map((t) => (
                       <button
                         key={t}
                         type="button"
                         onClick={() => setFilter(t)}
                         className={`rounded px-2.5 py-1 text-[11px] font-semibold capitalize ${
-                          filter === t ? 'bg-[#123B68] text-white' : 'text-[#75AFFF]'
+                          filter === t ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)]'
                         }`}
                       >
                         {t}
@@ -974,13 +979,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         setSelectedGroupId(g.id);
                         setServerView('server');
                       }}
-                      className="group cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[#0a1d36] transition-all hover:-translate-y-0.5 hover:border-[#1677FF]/70 hover:shadow-xl"
+                      className="group cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-[var(--hp-surface)] transition-all hover:-translate-y-0.5 hover:border-[#1677FF]/70 hover:shadow-xl"
                     >
                       <div className={`relative h-24 bg-gradient-to-br ${serverGradient(g.id)}`}>
                         {(g.coverUrl || g.bannerUrl) && (
                           <img src={g.coverUrl || g.bannerUrl} alt={g.name} className="h-full w-full object-cover" />
                         )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#0a1d36] via-transparent to-transparent" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[var(--hp-surface)] via-transparent to-transparent" />
                         <span className="absolute left-3 top-2.5 rounded-md bg-black/55 px-2 py-0.5 text-[10px] font-bold uppercase text-white backdrop-blur-sm">
                           {g.category}
                         </span>
@@ -997,8 +1002,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             Lv.{g.level}
                           </span>
                         </div>
-                        <p className="line-clamp-2 text-xs text-[#B8E7FF]">{g.description || 'Active creator community server.'}</p>
-                        <div className="flex items-center justify-between pt-1 text-[11px] text-[#75AFFF]">
+                        <p className="line-clamp-2 text-xs text-[var(--hp-ice)]">{g.description || 'Active creator community server.'}</p>
+                        <div className="flex items-center justify-between pt-1 text-[11px] text-[var(--hp-muted)]">
                           <span className="inline-flex items-center gap-1">
                             <span className="h-2 w-2 rounded-full bg-[#10b981]" />
                             {g.memberCount} Members
@@ -1027,10 +1032,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               <aside
                 className={`${
                   mobileChannelsOpen ? 'absolute inset-y-0 left-[64px] z-30 flex shadow-2xl' : 'hidden md:flex'
-                } w-60 max-w-[calc(100%-64px)] shrink-0 flex-col border-r border-white/[0.06] bg-[#071324]`}
+                } w-60 max-w-[calc(100%-64px)] shrink-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-surface)]`}
               >
                 {/* Clean Discord-style Server Header with Dropdown Menu */}
-                <div className="relative border-b border-white/[0.06] bg-[#071324]">
+                <div className="relative border-b border-[var(--hp-border)] bg-[var(--hp-surface)]">
                   <button
                     type="button"
                     onClick={() => setServerMenuOpen((v) => !v)}
@@ -1046,7 +1051,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <ChevronDown
-                        className={`h-4 w-4 text-[#84B4EC] transition-transform ${
+                        className={`h-4 w-4 text-[var(--hp-muted)] transition-transform ${
                           serverMenuOpen ? 'rotate-180 text-white' : ''
                         }`}
                       />
@@ -1064,7 +1069,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                               setMobileChannelsOpen(false);
                             }
                           }}
-                          className="ml-1 rounded p-0.5 text-[#84B4EC] hover:text-white md:hidden"
+                          className="ml-1 rounded p-0.5 text-[var(--hp-muted)] hover:text-white md:hidden"
                         >
                           <X className="h-4 w-4" />
                         </span>
@@ -1074,8 +1079,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
                   {/* Server Dropdown Menu (all actions live cleanly here instead of cluttering headers) */}
                   {serverMenuOpen && (
-                    <div className="absolute inset-x-2 top-[52px] z-50 rounded-xl border border-white/10 bg-[#0b1b32] p-1.5 text-xs shadow-[0_18px_42px_rgba(0,0,0,0.65)] backdrop-blur-xl">
-                      <div className="px-2.5 py-1.5 text-[10px] font-medium text-[#84B4EC] border-b border-white/[0.07] mb-1 flex items-center justify-between">
+                    <div className="absolute inset-x-2 top-[52px] z-50 rounded-xl border border-white/10 bg-[var(--hp-surface-elevated)] p-1.5 text-xs shadow-[0_18px_42px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+                      <div className="px-2.5 py-1.5 text-[10px] font-medium text-[var(--hp-muted)] border-b border-[var(--hp-border)] mb-1 flex items-center justify-between">
                         <span>{activeGroup.memberCount} members</span>
                         <span className="font-mono-nums text-[#00CFFF]">Lv.{activeGroup.level} · {activeGroup.hypePoints} Hype</span>
                       </div>
@@ -1094,13 +1099,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         </button>
                       )}
                       {serverBoostExpanded && activeGroup.viewerJoined && (
-                        <div className="mx-1 mb-1 flex gap-1 rounded-lg bg-[#040a14] p-1.5">
+                        <div className="mx-1 mb-1 flex gap-1 rounded-lg bg-[var(--hp-bg-deep)] p-1.5">
                           <input
                             type="text"
                             value={promoInput}
                             onChange={(e) => setPromoInput(e.target.value)}
                             placeholder="Hype code..."
-                            className="min-w-0 flex-1 rounded bg-transparent px-1.5 text-[11px] text-white placeholder:text-[#84B4EC] focus:outline-none"
+                            className="min-w-0 flex-1 rounded bg-transparent px-1.5 text-[11px] text-white placeholder:text-[var(--hp-muted)] focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1122,7 +1127,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           setInviteOpen(true);
                           setServerMenuOpen(false);
                         }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#75AFFF] hover:bg-[#1677FF] hover:text-white"
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[var(--hp-muted)] hover:bg-[#1677FF] hover:text-white"
                       >
                         <span className="inline-flex items-center gap-2">
                           <UserPlus className="h-3.5 w-3.5" />
@@ -1140,13 +1145,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
                         >
                           <span className="inline-flex items-center gap-2">
-                            <Plus className="h-3.5 w-3.5 text-[#84B4EC]" />
+                            <Plus className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
                             Create Channel
                           </span>
                         </button>
                       )}
 
-                      <div className="my-1 border-t border-white/[0.07]" />
+                      <div className="my-1 border-t border-[var(--hp-border)]" />
 
                       <button
                         type="button"
@@ -1204,12 +1209,12 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
                       >
                         <span className="inline-flex items-center gap-2">
-                          <Settings className="h-3.5 w-3.5 text-[#84B4EC]" />
+                          <Settings className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
                           Server Settings & Roles
                         </span>
                       </button>
 
-                      <div className="my-1 border-t border-white/[0.07]" />
+                      <div className="my-1 border-t border-[var(--hp-border)]" />
 
                       <button
                         type="button"
@@ -1263,7 +1268,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
                   {groupedChannels.map(([categoryName, chans]) => (
                     <div key={categoryName} className="space-y-0.5">
-                      <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#84B4EC]/80">
+                      <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
                         <span>{categoryName}</span>
                         {canManageServer && (
                           <button
@@ -1301,8 +1306,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             }}
                             className={`group flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px] font-medium transition-colors ${
                               active
-                                ? 'bg-[#112a4e] text-white'
-                                : 'text-[#84B4EC] hover:bg-white/[0.05] hover:text-[#EEF6FF]'
+                                ? 'bg-[var(--hp-surface-2)] text-white'
+                                : 'text-[var(--hp-muted)] hover:bg-white/[0.05] hover:text-[#EEF6FF]'
                             }`}
                           >
                             <span className="flex min-w-0 items-center gap-2">
@@ -1325,7 +1330,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                 </div>
 
                 {/* Bottom User Panel (authentic Discord voice/settings dock) */}
-                <div className="flex h-[54px] shrink-0 items-center gap-2 border-t border-white/[0.06] bg-[#040a14]/90 px-2.5">
+                <div className="flex h-[54px] shrink-0 items-center gap-2 border-t border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-2.5">
                   <div className="relative shrink-0">
                     <AvatarWithDecor
                       avatarUrl={currentUser?.avatarUrl}
@@ -1344,7 +1349,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     <div className="truncate text-xs font-bold text-white leading-tight">
                       {currentUser?.displayName || 'Guest'}
                     </div>
-                    <div className="truncate text-[10px] text-[#84B4EC] leading-tight">
+                    <div className="truncate text-[10px] text-[var(--hp-muted)] leading-tight">
                       {currentUser ? (vcDeafened ? 'Deafened' : vcMuted ? 'Muted' : 'Online') : 'Viewing'}
                     </div>
                   </div>
@@ -1356,7 +1361,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                         vcMuted || vcDeafened
                           ? 'bg-rose-500/20 text-rose-400'
-                          : 'text-[#84B4EC] hover:bg-white/[0.08] hover:text-white'
+                          : 'text-[var(--hp-muted)] hover:bg-white/[0.08] hover:text-white'
                       }`}
                     >
                       {vcMuted || vcDeafened ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -1368,7 +1373,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                         vcDeafened
                           ? 'bg-rose-500/20 text-rose-400'
-                          : 'text-[#84B4EC] hover:bg-white/[0.08] hover:text-white'
+                          : 'text-[var(--hp-muted)] hover:bg-white/[0.08] hover:text-white'
                       }`}
                     >
                       <Headphones className="h-3.5 w-3.5" />
@@ -1377,7 +1382,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       type="button"
                       title="Server Settings & Roles"
                       onClick={() => setRolesModalOpen(true)}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-[#84B4EC] transition-colors hover:bg-white/[0.08] hover:text-white"
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--hp-muted)] transition-colors hover:bg-white/[0.08] hover:text-white"
                     >
                       <Settings className="h-3.5 w-3.5" />
                     </button>
@@ -1386,9 +1391,9 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               </aside>
 
               {/* 3. Main Message Stage (authentic Discord calm slate-sapphire surface) */}
-              <section className="flex min-w-0 flex-1 flex-col bg-[#0a182d]">
+              <section className="flex min-w-0 flex-1 flex-col bg-[var(--hp-bg)]">
                 {/* Minimal Discord Channel Top Bar */}
-                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0a182d] px-2.5 sm:px-4">
+                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 sm:px-4">
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
                     <button
                       type="button"
@@ -1399,17 +1404,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       <Hash className="h-4 w-4" />
                     </button>
                     {activeChannel?.kind === 'announcement' ? (
-                      <Megaphone className="hidden h-4 w-4 shrink-0 text-[#84B4EC] md:block" />
+                      <Megaphone className="hidden h-4 w-4 shrink-0 text-[var(--hp-muted)] md:block" />
                     ) : activeChannel?.kind === 'voice' ? (
                       <Volume2 className="hidden h-4 w-4 shrink-0 text-emerald-400 md:block" />
                     ) : (
-                      <Hash className="hidden h-4 w-4 shrink-0 text-[#84B4EC] md:block" />
+                      <Hash className="hidden h-4 w-4 shrink-0 text-[var(--hp-muted)] md:block" />
                     )}
                     <h3 className="min-w-0 truncate text-[14px] font-bold text-white">{activeChannel?.name || 'general'}</h3>
                     {activeChannel?.description && (
                       <>
                         <span className="hidden h-4 w-px bg-white/10 sm:block" />
-                        <p className="hidden truncate text-xs text-[#84B4EC]/80 sm:block">{activeChannel.description}</p>
+                        <p className="hidden truncate text-xs text-[var(--hp-muted)] sm:block">{activeChannel.description}</p>
                       </>
                     )}
                   </div>
@@ -1420,7 +1425,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       title="Pinned Messages"
                       onClick={() => setShowPinnedDrawer((v) => !v)}
                       className={`inline-flex h-8 items-center gap-1 rounded-md px-1.5 sm:px-2 text-xs font-semibold transition-colors ${
-                        showPinnedDrawer ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
+                        showPinnedDrawer ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <Pin className="h-4 w-4" />
@@ -1431,7 +1436,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       title="Search Messages"
                       onClick={() => setMsgSearchOpen((v) => !v)}
                       className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
-                        msgSearchOpen ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
+                        msgSearchOpen ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <Search className="h-4 w-4" />
@@ -1441,7 +1446,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       title="Member List"
                       onClick={() => setShowMembersRail((v) => !v)}
                       className={`hidden h-8 w-8 items-center justify-center rounded-md transition-colors lg:flex ${
-                        showMembersRail ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
+                        showMembersRail ? 'bg-[var(--hp-surface-2)] text-white' : 'text-[var(--hp-muted)] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <Users className="h-4 w-4" />
@@ -1450,7 +1455,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       type="button"
                       title="Server Settings & Roles"
                       onClick={() => setRolesModalOpen(true)}
-                      className="flex h-8 w-8 items-center justify-center rounded-md text-[#84B4EC] transition-colors hover:bg-white/[0.06] hover:text-white"
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--hp-muted)] transition-colors hover:bg-white/[0.06] hover:text-white"
                     >
                       <Settings className="h-4 w-4" />
                     </button>
@@ -1461,19 +1466,19 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                 {inviteOpen && (
                   <form
                     onSubmit={(e) => void handleInviteToRoom(e)}
-                    className="flex items-center gap-2 border-b border-white/10 bg-[#091b33] px-4 py-2"
+                    className="flex items-center gap-2 border-b border-white/10 bg-[var(--hp-surface)] px-4 py-2"
                   >
                     <input
                       type="text"
                       value={inviteUsername}
                       onChange={(e) => setInviteUsername(e.target.value)}
                       placeholder="Invite creator by @username..."
-                      className="min-h-[34px] flex-1 rounded-md bg-[#050f1e] px-3 text-xs text-white"
+                      className="min-h-[34px] flex-1 rounded-md bg-[var(--hp-bg-deep)] px-3 text-xs text-white"
                     />
                     <button type="submit" className="min-h-[34px] rounded-md bg-[#1677FF] px-3 text-xs font-bold text-white">
                       Send Invite
                     </button>
-                    <button type="button" onClick={() => setInviteOpen(false)} className="text-[#75AFFF]">
+                    <button type="button" onClick={() => setInviteOpen(false)} className="text-[var(--hp-muted)]">
                       <X className="h-4 w-4" />
                     </button>
                   </form>
@@ -1481,21 +1486,21 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
                 {/* Pinned Messages Panel */}
                 {showPinnedDrawer && (
-                  <div className="border-b border-white/10 bg-[#091b33] px-4 py-3 space-y-2 max-h-44 overflow-y-auto">
+                  <div className="border-b border-white/10 bg-[var(--hp-surface)] px-4 py-3 space-y-2 max-h-44 overflow-y-auto">
                     <div className="flex items-center justify-between text-xs font-bold text-white">
                       <span className="inline-flex items-center gap-1.5">
                         <Pin className="h-3.5 w-3.5 text-amber-300" />
                         Pinned in #{activeChannel?.name}
                       </span>
-                      <button type="button" onClick={() => setShowPinnedDrawer(false)} className="text-[#75AFFF]">
+                      <button type="button" onClick={() => setShowPinnedDrawer(false)} className="text-[var(--hp-muted)]">
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
                     {pinnedMessages.length === 0 ? (
-                      <p className="text-xs text-[#75AFFF]">No pinned messages yet. Mods can pin important messages.</p>
+                      <p className="text-xs text-[var(--hp-muted)]">No pinned messages yet. Mods can pin important messages.</p>
                     ) : (
                       pinnedMessages.map((pm) => (
-                        <div key={`pin-${pm.id}`} className="rounded-lg bg-[#050f1e] px-3 py-2 text-xs">
+                        <div key={`pin-${pm.id}`} className="rounded-lg bg-[var(--hp-bg-deep)] px-3 py-2 text-xs">
                           <span className={`font-bold ${ROLE_COLOR[pm.senderRole]}`}>@{pm.senderUsername}</span>
                           <p className="mt-0.5 text-[#ECF6FF]">{pm.body}</p>
                         </div>
@@ -1506,7 +1511,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
                 {/* Events Drawer */}
                 {showEventsDrawer && (
-                  <div className="border-b border-white/10 bg-[#091b33] px-4 py-3 space-y-2 max-h-56 overflow-y-auto">
+                  <div className="border-b border-white/10 bg-[var(--hp-surface)] px-4 py-3 space-y-2 max-h-56 overflow-y-auto">
                     <div className="flex items-center justify-between text-xs font-bold text-white">
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar className="h-3.5 w-3.5 text-emerald-400" />
@@ -1522,7 +1527,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             + Event
                           </button>
                         )}
-                        <button type="button" onClick={() => setShowEventsDrawer(false)} className="text-[#75AFFF]">
+                        <button type="button" onClick={() => setShowEventsDrawer(false)} className="text-[var(--hp-muted)]">
                           <X className="h-3.5 w-3.5" />
                         </button>
                       </div>
@@ -1534,13 +1539,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           value={newEventTitle}
                           onChange={(e) => setNewEventTitle(e.target.value)}
                           placeholder="Event title..."
-                          className="min-h-[32px] flex-1 rounded bg-[#050f1e] px-2.5 text-xs text-white"
+                          className="min-h-[32px] flex-1 rounded bg-[var(--hp-bg-deep)] px-2.5 text-xs text-white"
                         />
                         <input
                           value={newEventDesc}
                           onChange={(e) => setNewEventDesc(e.target.value)}
                           placeholder="Details..."
-                          className="min-h-[32px] flex-1 rounded bg-[#050f1e] px-2.5 text-xs text-white"
+                          className="min-h-[32px] flex-1 rounded bg-[var(--hp-bg-deep)] px-2.5 text-xs text-white"
                         />
                         <button type="submit" className="min-h-[32px] rounded bg-emerald-600 px-3 text-xs font-bold text-white">
                           Save
@@ -1548,10 +1553,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       </form>
                     )}
                     {activeEvents.map((ev) => (
-                      <div key={ev.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#050f1e] px-3 py-2 text-xs">
+                      <div key={ev.id} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--hp-bg-deep)] px-3 py-2 text-xs">
                         <div className="min-w-0">
                           <div className="font-bold text-white truncate">{ev.title}</div>
-                          <div className="text-[11px] text-[#75AFFF] truncate">{ev.description}</div>
+                          <div className="text-[11px] text-[var(--hp-muted)] truncate">{ev.description}</div>
                         </div>
                         <button
                           type="button"
@@ -1564,7 +1569,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       </div>
                     ))}
                     {activeEvents.length === 0 && (
-                      <p className="text-xs text-[#75AFFF]">No scheduled server events yet.</p>
+                      <p className="text-xs text-[var(--hp-muted)]">No scheduled server events yet.</p>
                     )}
                   </div>
                 )}
@@ -1595,7 +1600,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             });
                           }
                         }}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1677FF] px-6 text-sm font-bold text-white shadow-lg transition hover:bg-[#00CFFF] hover:text-[#071426]"
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#1677FF] px-6 text-sm font-bold text-white shadow-lg transition hover:bg-[#00CFFF] hover:text-[var(--hp-bg)]"
                       >
                         <Volume2 className="h-4 w-4" />
                         <span>Join Voice Call</span>
@@ -1615,7 +1620,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             });
                           }
                         }}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#00CFFF]/45 bg-[#0D223E] px-5 text-sm font-bold text-[#B8E7FF] transition hover:bg-[#123B68]"
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#00CFFF]/45 bg-[#0D223E] px-5 text-sm font-bold text-[var(--hp-ice)] transition hover:bg-[var(--hp-surface-2)]"
                       >
                         <Radio className="h-4 w-4 text-[#00CFFF]" />
                         <span>Join with Video</span>
@@ -1626,20 +1631,20 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   <>
                     {/* Optional Channel Message Search Bar */}
                     {msgSearchOpen && (
-                      <div className="flex items-center gap-2 border-b border-white/10 bg-[#050f1e] px-4 py-2">
-                        <Search className="h-4 w-4 shrink-0 text-[#75AFFF]" />
+                      <div className="flex items-center gap-2 border-b border-white/10 bg-[var(--hp-bg-deep)] px-4 py-2">
+                        <Search className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
                         <input
                           type="text"
                           value={msgSearchQuery}
                           onChange={(e) => setMsgSearchQuery(e.target.value)}
                           placeholder={`Search messages in #${activeChannel?.name || 'general'}...`}
-                          className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-[#75AFFF] focus:outline-none"
+                          className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-[var(--hp-muted)] focus:outline-none"
                         />
                         {msgSearchQuery && (
                           <button
                             type="button"
                             onClick={() => setMsgSearchQuery('')}
-                            className="text-[11px] font-semibold text-[#75AFFF] hover:text-white"
+                            className="text-[11px] font-semibold text-[var(--hp-muted)] hover:text-white"
                           >
                             Clear
                           </button>
@@ -1650,11 +1655,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     {/* Messages Stream */}
                     <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
                       <div className="mb-5 border-b border-white/10 pb-4">
-                        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#123B68] text-white">
+                        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--hp-surface-2)] text-white">
                           <Hash className="h-7 w-7" />
                         </div>
                         <h3 className="mt-3 text-xl font-black text-white">Welcome to #{activeChannel?.name}!</h3>
-                        <p className="mt-1 text-xs text-[#75AFFF]">
+                        <p className="mt-1 text-xs text-[var(--hp-muted)]">
                           {activeChannel?.description || `This is the start of #${activeChannel?.name} in ${activeGroup.name}.`}
                         </p>
                       </div>
@@ -1672,12 +1677,12 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           </button>
                         </div>
                       ) : loadingRoom && channelMessages.length === 0 ? (
-                        <div className="flex items-center gap-2 text-xs text-[#75AFFF]">
+                        <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
                           <Loader2 className="h-4 w-4 animate-spin" />
                           Loading messages...
                         </div>
                       ) : channelMessages.length === 0 ? (
-                        <p className="text-xs text-[#75AFFF]">Quiet in here… send the first message in #{activeChannel?.name}!</p>
+                        <p className="text-xs text-[var(--hp-muted)]">Quiet in here… send the first message in #{activeChannel?.name}!</p>
                       ) : (
                         channelMessages.map((m, msgIdx) => {
                           const prevMsg = msgIdx > 0 ? channelMessages[msgIdx - 1] : null;
@@ -1706,7 +1711,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             }`}
                           >
                             {isGrouped ? (
-                              <span className="w-8 shrink-0 text-right font-mono-nums text-[9px] text-transparent transition-colors group-hover:text-[#84B4EC]/70 pt-0.5 select-none">
+                              <span className="w-8 shrink-0 text-right font-mono-nums text-[9px] text-transparent transition-colors group-hover:text-[var(--hp-muted)]/70 pt-0.5 select-none">
                                 {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                               </span>
                             ) : (
@@ -1729,7 +1734,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
                             <div className="min-w-0 flex-1">
                               {m.replyPreview && (
-                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[#84B4EC]">
+                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[var(--hp-muted)]">
                                   <Reply className="h-3 w-3 rotate-180" />
                                   <span className="font-semibold text-[#EEF6FF]">@{m.replyPreview.senderUsername}</span>
                                   <span className="truncate max-w-xs opacity-80">{m.replyPreview.body}</span>
@@ -1765,7 +1770,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                     </span>
                                   ))}
                                   {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
-                                  <span className="text-[10px] text-[#84B4EC]/75">
+                                  <span className="text-[10px] text-[var(--hp-muted)]/75">
                                     {formatCommentDateTime(m.createdAt)}
                                     {m.editedAt ? ' (edited)' : ''}
                                   </span>
@@ -1800,7 +1805,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                   <input
                                     value={editingMsgBody}
                                     onChange={(e) => setEditingMsgBody(e.target.value)}
-                                    className="min-w-0 flex-1 rounded-lg border border-[#00CFFF]/50 bg-[#050f1e] px-2.5 py-1.5 text-xs text-white"
+                                    className="min-w-0 flex-1 rounded-lg border border-[#00CFFF]/50 bg-[var(--hp-bg-deep)] px-2.5 py-1.5 text-xs text-white"
                                     autoFocus
                                   />
                                   <button type="submit" className="rounded-lg bg-[#1677FF] px-3 py-1.5 text-[11px] font-bold text-white">
@@ -1809,7 +1814,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setEditingMsgId(null)}
-                                    className="rounded-lg px-2 py-1.5 text-[11px] text-[#75AFFF]"
+                                    className="rounded-lg px-2 py-1.5 text-[11px] text-[var(--hp-muted)]"
                                   >
                                     Cancel
                                   </button>
@@ -1834,7 +1839,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                         className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
                                           reacted
                                             ? 'border-[#1677FF] bg-[#1677FF]/25 text-white'
-                                            : 'border-white/10 bg-[#091b33] text-[#ECF6FF] hover:border-white/30'
+                                            : 'border-white/10 bg-[var(--hp-surface)] text-[#ECF6FF] hover:border-white/30'
                                         }`}
                                       >
                                         <span>{emoji}</span>
@@ -1849,7 +1854,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             {/* Full Message Action Bar (desktop hover + mobile tap) */}
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className={`absolute right-2 -top-3 z-10 items-center gap-0.5 rounded-lg border border-white/15 bg-[#091b33] p-0.5 shadow-lg ${
+                              className={`absolute right-2 -top-3 z-10 items-center gap-0.5 rounded-lg border border-white/15 bg-[var(--hp-surface)] p-0.5 shadow-lg ${
                                 actionsOpen ? 'flex' : 'hidden group-hover:flex'
                               }`}
                             >
@@ -1857,7 +1862,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 type="button"
                                 title="React"
                                 onClick={() => setReactPickerMsgId(reactPickerMsgId === m.id ? null : m.id)}
-                                className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                                className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
                               >
                                 <SmilePlus className="h-3.5 w-3.5" />
                               </button>
@@ -1865,7 +1870,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 type="button"
                                 title="Reply"
                                 onClick={() => setReplyingTo(m)}
-                                className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                                className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
                               >
                                 <Reply className="h-3.5 w-3.5" />
                               </button>
@@ -1876,7 +1881,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                   void navigator.clipboard?.writeText(m.body);
                                   setFeedback('Message copied.');
                                 }}
-                                className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                                className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
                               >
                                 <Copy className="h-3.5 w-3.5" />
                               </button>
@@ -1888,7 +1893,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                     setEditingMsgId(m.id);
                                     setEditingMsgBody(m.body);
                                   }}
-                                  className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
+                                  className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-white"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
@@ -1898,7 +1903,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                   type="button"
                                   title={m.pinned ? 'Unpin' : 'Pin'}
                                   onClick={() => void handleTogglePin(m.id)}
-                                  className="flex h-7 w-7 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-amber-300"
+                                  className="flex h-7 w-7 items-center justify-center rounded text-[var(--hp-ice)] hover:bg-[var(--hp-surface-2)] hover:text-amber-300"
                                 >
                                   <Pin className="h-3.5 w-3.5" />
                                 </button>
@@ -1941,7 +1946,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             </div>
 
                             {reactPickerMsgId === m.id && (
-                              <div className="absolute right-2 top-5 z-20 flex items-center gap-1 rounded-xl border border-white/15 bg-[#050f1e] px-2 py-1.5 shadow-2xl">
+                              <div className="absolute right-2 top-5 z-20 flex items-center gap-1 rounded-xl border border-white/15 bg-[var(--hp-bg-deep)] px-2 py-1.5 shadow-2xl">
                                 {QUICK_EMOJIS.map((em) => (
                                   <button
                                     key={em}
@@ -1963,11 +1968,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     {/* Composer */}
                     <div className="shrink-0 px-3 pb-3 pt-1 sm:px-4">
                       {replyingTo && (
-                        <div className="flex items-center justify-between rounded-t-lg border-x border-t border-white/10 bg-[#091b33] px-3 py-1.5 text-xs text-[#B8E7FF]">
+                        <div className="flex items-center justify-between rounded-t-lg border-x border-t border-white/10 bg-[var(--hp-surface)] px-3 py-1.5 text-xs text-[var(--hp-ice)]">
                           <span className="truncate">
                             Replying to <strong className="text-white">@{replyingTo.senderUsername}</strong>
                           </span>
-                          <button type="button" onClick={() => setReplyingTo(null)} className="text-[#75AFFF] hover:text-white">
+                          <button type="button" onClick={() => setReplyingTo(null)} className="text-[var(--hp-muted)] hover:text-white">
                             <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
@@ -1989,7 +1994,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                               : `Join ${activeGroup.name} to chat`
                           }
                           aria-label="Channel message"
-                          className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-[#75AFFF] focus:outline-none disabled:opacity-50"
+                          className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-[var(--hp-muted)] focus:outline-none disabled:opacity-50"
                         />
                         <button
                           type="submit"
@@ -2007,11 +2012,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
               {/* 4. Right Role-Grouped Member Sidebar */}
               {showMembersRail && (
-                <aside className="hidden w-56 shrink-0 overflow-y-auto border-l border-black/30 bg-[#091b33] p-3 lg:block">
+                <aside className="hidden w-56 shrink-0 overflow-y-auto border-l border-[var(--hp-border)] bg-[var(--hp-surface)] p-3 lg:block">
                   <div className="space-y-4">
                     {membersByRole.map(({ role, members }) => (
                       <div key={role} className="space-y-1">
-                        <div className="flex items-center gap-1 px-1 text-[10px] font-bold uppercase tracking-wider text-[#75AFFF]">
+                        <div className="flex items-center gap-1 px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
                           {role === 'Owner' && <Crown className="h-3 w-3 text-amber-300" />}
                           {role === 'Admin' && <Shield className="h-3 w-3 text-rose-300" />}
                           {role === 'Moderator' && <Award className="h-3 w-3 text-sky-300" />}
@@ -2066,7 +2071,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 aria-label={`Set role for ${m.username}`}
                                 value={m.role}
                                 onChange={(e) => void handleRoleChange(m.userId, e.target.value as GroupRole)}
-                                className="hidden rounded bg-[#050f1e] text-[10px] text-white group-hover:block"
+                                className="hidden rounded bg-[var(--hp-bg-deep)] text-[10px] text-white group-hover:block"
                               >
                                 {(['Admin', 'Moderator', 'Helper', 'VIP', 'Member'] as GroupRole[]).map((r) => (
                                   <option key={r} value={r}>
@@ -2080,7 +2085,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       </div>
                     ))}
                     {membersByRole.length === 0 && (
-                      <p className="px-1 text-xs text-[#75AFFF]">No members loaded yet.</p>
+                      <p className="px-1 text-xs text-[var(--hp-muted)]">No members loaded yet.</p>
                     )}
                   </div>
                 </aside>
@@ -2101,11 +2106,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateGroup}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#071426] p-6 text-white shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[var(--hp-bg)] p-6 text-white shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-black">Create a Community Server</h2>
-              <button type="button" onClick={() => setCreateOpen(false)} className="text-[#75AFFF] hover:text-white">
+              <button type="button" onClick={() => setCreateOpen(false)} className="text-[var(--hp-muted)] hover:text-white">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -2114,14 +2119,14 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
               placeholder="Server name (e.g. Midnight Editors)"
-              className="min-h-[42px] w-full rounded-xl bg-[#050f1e] px-3.5 text-sm text-white"
+              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
                 value={newGroupCategory}
                 onChange={(e) => setNewGroupCategory(e.target.value)}
                 placeholder="Category"
-                className="min-h-[42px] rounded-xl bg-[#050f1e] px-3 text-sm text-white"
+                className="min-h-[42px] rounded-xl bg-[var(--hp-bg-deep)] px-3 text-sm text-white"
               />
               <CustomSelect
                 ariaLabel="Community age eligibility"
@@ -2138,10 +2143,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               value={newGroupDesc}
               onChange={(e) => setNewGroupDesc(e.target.value)}
               placeholder="What is this server about?"
-              className="w-full rounded-xl bg-[#050f1e] p-3 text-sm text-white"
+              className="w-full rounded-xl bg-[var(--hp-bg-deep)] p-3 text-sm text-white"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCreateOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[#B8E7FF]">
+              <button type="button" onClick={() => setCreateOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[var(--hp-ice)]">
                 Cancel
               </button>
               <button type="submit" className="min-h-[40px] rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white">
@@ -2163,11 +2168,11 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateChannel}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#071426] p-6 text-white shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[var(--hp-bg)] p-6 text-white shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-black">Create Channel</h2>
-              <button type="button" onClick={() => setCreateChannelOpen(false)} className="text-[#75AFFF]">
+              <button type="button" onClick={() => setCreateChannelOpen(false)} className="text-[var(--hp-muted)]">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -2180,7 +2185,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   className={`rounded-xl border px-3 py-2 text-xs font-bold capitalize ${
                     newChannelKind === k
                       ? 'border-[#1677FF] bg-[#1677FF]/25 text-white'
-                      : 'border-white/10 bg-[#091b33] text-[#B8E7FF]'
+                      : 'border-white/10 bg-[var(--hp-surface)] text-[var(--hp-ice)]'
                   }`}
                 >
                   {k}
@@ -2192,22 +2197,22 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               value={newChannelName}
               onChange={(e) => setNewChannelName(e.target.value)}
               placeholder="channel-name"
-              className="min-h-[42px] w-full rounded-xl bg-[#050f1e] px-3.5 text-sm text-white"
+              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
             />
             <input
               value={newChannelCategory}
               onChange={(e) => setNewChannelCategory(e.target.value)}
               placeholder="Category (e.g. Text Channels)"
-              className="min-h-[42px] w-full rounded-xl bg-[#050f1e] px-3.5 text-sm text-white"
+              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
             />
             <input
               value={newChannelDesc}
               onChange={(e) => setNewChannelDesc(e.target.value)}
               placeholder="Short channel topic..."
-              className="min-h-[42px] w-full rounded-xl bg-[#050f1e] px-3.5 text-sm text-white"
+              className="min-h-[42px] w-full rounded-xl bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCreateChannelOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[#B8E7FF]">
+              <button type="button" onClick={() => setCreateChannelOpen(false)} className="min-h-[40px] rounded-xl px-4 text-xs text-[var(--hp-ice)]">
                 Cancel
               </button>
               <button type="submit" className="min-h-[40px] rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white">

@@ -667,10 +667,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
       }`}
     >
       {/* Main Full-Screen Messaging Shell */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden bg-gradient-to-br from-[#071426] via-[#091b33] to-[#071426] lg:grid-cols-12">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden bg-[var(--hp-bg)] lg:grid-cols-12">
         {/* LEFT PANE: CONVERSATION LIST (Hidden on mobile when thread screen is active) */}
         <section
-          className={`flex min-h-0 flex-col border-r border-[#123B68]/80 bg-[#050f1e]/60 lg:col-span-4 ${
+          className={`flex min-h-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-bg)] lg:col-span-4 ${
             mobileThreadOpen ? 'hidden lg:flex' : 'flex'
           }`}
         >
@@ -739,40 +739,51 @@ export const InboxView: React.FC<InboxViewProps> = ({
             </form>
           )}
 
-          <div className="space-y-2 border-b border-[var(--hp-border)] p-3">
-            <div className="flex items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3">
-              <Search className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
-              <input
-                type="search"
-                aria-label="Search inbox conversations"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search people or messages..."
-                className="min-h-[38px] w-full bg-transparent text-xs focus:outline-none"
-              />
+          <div className="border-b border-[var(--hp-border)]">
+            <div className="px-4 pt-2.5 pb-2">
+              <div className="flex items-center gap-2 rounded-full bg-[var(--hp-surface)] px-3.5">
+                <Search className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
+                <input
+                  type="search"
+                  aria-label="Search inbox conversations"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search people or messages..."
+                  className="min-h-[38px] w-full bg-transparent text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-1">
+            <div className="grid grid-cols-3">
               {(
                 [
                   { id: 'all', label: 'Primary' },
                   { id: 'online', label: 'Online' },
                   { id: 'requests', label: 'Requests' },
                 ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`min-h-[32px] rounded-md text-xs font-semibold transition-colors ${
-                    tab === item.id
-                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
-                      : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+              ).map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={`relative min-h-[40px] text-xs font-semibold transition-colors ${
+                      active
+                        ? 'text-[var(--hp-text)]'
+                        : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                    }`}
+                  >
+                    {item.label}
+                    {active && (
+                      <span
+                        className="absolute bottom-0 left-1/2 h-[2px] w-12 -translate-x-1/2 rounded-full"
+                        style={{ backgroundColor: 'var(--hp-accent)' }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -923,7 +934,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                           }
                           title="Start voice call"
                           aria-label="Start voice call"
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#1677FF]/45 bg-[#1677FF]/15 px-2.5 text-xs font-semibold text-[#B8E7FF] transition hover:bg-[#1677FF] hover:text-white"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--hp-surface-2)] px-2.5 text-xs font-semibold text-[var(--hp-text)] transition hover:brightness-110"
                         >
                           <Phone className="h-3.5 w-3.5" />
                           <span className="hidden sm:inline">Call</span>
@@ -941,7 +952,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                           }
                           title="Start video call"
                           aria-label="Start video call"
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#00CFFF]/45 bg-[#00CFFF]/15 px-2.5 text-xs font-semibold text-[#00CFFF] transition hover:bg-[#00CFFF] hover:text-[#071426]"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--hp-brand-soft)] px-2.5 text-xs font-semibold text-[var(--hp-cyan)] transition hover:brightness-110"
                         >
                           <Video className="h-3.5 w-3.5" />
                           <span className="hidden sm:inline">Video</span>
@@ -951,7 +962,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleClearThread(activeThread.id)}
-                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#123B68] bg-[#0a1d36] px-2.5 text-xs text-[#9CC5FF] hover:text-white"
+                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-[var(--hp-surface-2)] px-2.5 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Clear chat</span>

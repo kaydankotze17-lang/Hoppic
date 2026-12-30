@@ -250,17 +250,17 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[100dvh] sm:h-[min(90dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-none sm:rounded-2xl border-0 sm:border border-white/15 bg-[#071426] text-white shadow-2xl"
+        className="flex h-[100dvh] sm:h-[min(90dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-none sm:rounded-2xl border-0 sm:border border-white/15 bg-[var(--hp-bg)] text-white shadow-2xl"
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#050f1e] px-4 py-3.5 sm:px-5 pt-[max(14px,env(safe-area-inset-top,14px))]">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[var(--hp-bg-deep)] px-4 py-3.5 sm:px-5 pt-[max(14px,env(safe-area-inset-top,14px))]">
           <div className="flex min-w-0 items-center gap-2.5">
             <Shield className="h-5 w-5 shrink-0 text-[#00CFFF]" />
             <div className="min-w-0">
               <h2 className="truncate text-sm font-black sm:text-base">
                 {group.name} — Roles &amp; Moderation
               </h2>
-              <p className="truncate text-[11px] text-[#84B4EC]">
+              <p className="truncate text-[11px] text-[var(--hp-muted)]">
                 Create custom roles, assign permissions, and manage members.
               </p>
             </div>
@@ -269,19 +269,19 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close roles manager"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#84B4EC] hover:bg-white/10 hover:text-white"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-white/10 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Subtabs */}
-        <div className="flex items-center gap-1 border-b border-white/10 bg-[#091b33] px-4 py-2">
+        <div className="flex items-center gap-1 border-b border-white/10 bg-[var(--hp-surface)] px-4 py-2">
           <button
             type="button"
             onClick={() => setTab('roles')}
             className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${
-              tab === 'roles' ? 'bg-[#1677FF] text-white' : 'text-[#B8E7FF] hover:bg-white/5'
+              tab === 'roles' ? 'bg-[#1677FF] text-white' : 'text-[var(--hp-ice)] hover:bg-white/5'
             }`}
           >
             Custom Roles ({customRoles.length})
@@ -290,7 +290,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
             type="button"
             onClick={() => setTab('members')}
             className={`rounded-lg px-4 py-1.5 text-xs font-bold transition ${
-              tab === 'members' ? 'bg-[#1677FF] text-white' : 'text-[#B8E7FF] hover:bg-white/5'
+              tab === 'members' ? 'bg-[#1677FF] text-white' : 'text-[var(--hp-ice)] hover:bg-white/5'
             }`}
           >
             Members &amp; Assignments ({members.length})
@@ -329,14 +329,14 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                 {creating && (
                   <form
                     onSubmit={(e) => void handleCreateRole(e)}
-                    className="space-y-3 rounded-xl border border-[#00CFFF]/40 bg-[#050f1e] p-3.5"
+                    className="space-y-3 rounded-xl border border-[#00CFFF]/40 bg-[var(--hp-bg-deep)] p-3.5"
                   >
                     <input
                       required
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
                       placeholder="Role name (e.g. Video Editor)"
-                      className="h-9 w-full rounded-lg border border-white/10 bg-[#091b33] px-3 text-xs text-white"
+                      className="h-9 w-full rounded-lg border border-white/10 bg-[var(--hp-surface)] px-3 text-xs text-white"
                     />
                     <div className="flex flex-wrap gap-1.5">
                       {ROLE_COLORS.map((c) => (
@@ -355,7 +355,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                     <button
                       type="submit"
                       disabled={busy || !newName.trim()}
-                      className="h-9 w-full rounded-lg bg-emerald-500 text-xs font-bold text-[#050f1e] disabled:opacity-50"
+                      className="h-9 w-full rounded-lg bg-emerald-500 text-xs font-bold text-[var(--hp-bg-deep)] disabled:opacity-50"
                     >
                       Save Role
                     </button>
@@ -370,8 +370,8 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                       onClick={() => setSelectedRoleId(r.id)}
                       className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
                         activeRole?.id === r.id
-                          ? 'border-[#00CFFF] bg-[#0e223f]'
-                          : 'border-white/10 bg-[#091b33] hover:border-white/25'
+                          ? 'border-[#00CFFF] bg-[var(--hp-surface-2)]'
+                          : 'border-white/10 bg-[var(--hp-surface)] hover:border-white/25'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
@@ -383,11 +383,11 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                           {r.name}
                         </span>
                       </span>
-                      <span className="text-[10px] text-[#75AFFF]">{r.permissions.length} perms</span>
+                      <span className="text-[10px] text-[var(--hp-muted)]">{r.permissions.length} perms</span>
                     </button>
                   ))}
                   {customRoles.length === 0 && (
-                    <p className="rounded-xl border border-dashed border-white/15 p-4 text-center text-xs text-[#75AFFF]">
+                    <p className="rounded-xl border border-dashed border-white/15 p-4 text-center text-xs text-[var(--hp-muted)]">
                       No custom roles yet. Create one like <strong>Event Host</strong> or <strong>Clip Editor</strong>!
                     </p>
                   )}
@@ -397,7 +397,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
               {/* Role Permission Editor */}
               <div className="lg:col-span-8">
                 {activeRole ? (
-                  <div className="space-y-4 rounded-2xl border border-white/10 bg-[#091b33] p-4 sm:p-5">
+                  <div className="space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                       <div className="flex items-center gap-2">
                         <span
@@ -426,7 +426,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
 
                     {canManage && (
                       <div className="space-y-1.5">
-                        <div className="text-[11px] font-bold text-[#75AFFF]">Role Color</div>
+                        <div className="text-[11px] font-bold text-[var(--hp-muted)]">Role Color</div>
                         <div className="flex flex-wrap gap-2">
                           {ROLE_COLORS.map((c) => (
                             <button
@@ -445,7 +445,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                     )}
 
                     <div className="space-y-2">
-                      <div className="text-[11px] font-bold text-[#75AFFF]">Permissions</div>
+                      <div className="text-[11px] font-bold text-[var(--hp-muted)]">Permissions</div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {PERM_LABELS.map((perm) => {
                           const enabled = activeRole.permissions.includes(perm.id);
@@ -458,17 +458,17 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                               className={`flex items-start justify-between gap-2 rounded-xl border p-3 text-left transition ${
                                 enabled
                                   ? 'border-[#1677FF] bg-[#1677FF]/20'
-                                  : 'border-white/10 bg-[#050f1e] hover:border-white/25'
+                                  : 'border-white/10 bg-[var(--hp-bg-deep)] hover:border-white/25'
                               } disabled:opacity-60`}
                             >
                               <div>
                                 <div className="text-xs font-bold text-white">{perm.label}</div>
-                                <div className="text-[11px] text-[#75AFFF]">{perm.desc}</div>
+                                <div className="text-[11px] text-[var(--hp-muted)]">{perm.desc}</div>
                               </div>
                               <span
                                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
                                   enabled
-                                    ? 'border-[#00CFFF] bg-[#00CFFF] text-[#050f1e]'
+                                    ? 'border-[#00CFFF] bg-[#00CFFF] text-[var(--hp-bg-deep)]'
                                     : 'border-white/25'
                                 }`}
                               >
@@ -481,7 +481,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-white/10 bg-[#091b33] p-8 text-center text-xs text-[#75AFFF]">
+                  <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-8 text-center text-xs text-[var(--hp-muted)]">
                     Select or create a custom role on the left to configure colors and permissions.
                   </div>
                 )}
@@ -490,12 +490,12 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
           ) : (
             <div className="space-y-4">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#75AFFF]" />
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-muted)]" />
                 <input
                   value={memberSearch}
                   onChange={(e) => setMemberSearch(e.target.value)}
                   placeholder="Search members by name, username, or role..."
-                  className="h-10 w-full rounded-xl border border-white/10 bg-[#050f1e] pl-10 pr-4 text-xs text-white"
+                  className="h-10 w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] pl-10 pr-4 text-xs text-white"
                 />
               </div>
 
@@ -505,7 +505,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                   return (
                     <div
                       key={m.userId}
-                      className="rounded-xl border border-white/10 bg-[#091b33] p-3.5 space-y-2.5"
+                      className="rounded-xl border border-white/10 bg-[var(--hp-surface)] p-3.5 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -519,7 +519,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                             <div className="flex items-center gap-1.5 text-xs font-bold text-white">
                               <span className="truncate">{m.displayName || m.username}</span>
                               {m.role === 'Owner' && <Crown className="h-3.5 w-3.5 text-amber-300" />}
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase text-[#B8E7FF]">
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] uppercase text-[var(--hp-ice)]">
                                 {m.role}
                               </span>
                               {isMuted && (
@@ -528,7 +528,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-[#75AFFF]">@{m.username}</div>
+                            <div className="text-[11px] text-[var(--hp-muted)]">@{m.username}</div>
                           </div>
                         </div>
 

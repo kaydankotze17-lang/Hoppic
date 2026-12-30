@@ -743,144 +743,137 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // HUB ROOT: Clean organized Settings sections menu — tapping any row opens its own full sub-page
   if (!category || !activeCategoryMeta) {
     return (
-      <div className="mx-auto max-w-3xl px-3 pt-3 pb-8 sm:px-6 lg:py-8 space-y-5">
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-4">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onBackToProfile}
-              aria-label="Back to Profile"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Back</span>
-            </button>
-            <div>
-              <h1 className="flex items-center gap-2 font-display text-xl font-bold text-[var(--hp-text)]">
-                <Settings className="h-5 w-5 text-[var(--hp-cyan)]" />
-                <span>Settings</span>
-              </h1>
-              <p className="text-xs text-[var(--hp-muted)]">Choose a section to open its page</p>
-            </div>
-          </div>
-        </div>
+      <div className="min-h-full w-full bg-[var(--hp-bg)] pb-10">
+        {/* Clean full-width sticky header (Instagram / TikTok / Discord style) */}
+        <header
+          className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-[var(--hp-border)] px-3 sm:px-6 backdrop-blur-xl"
+          style={{ backgroundColor: 'var(--hp-panel-bg)' }}
+        >
+          <button
+            type="button"
+            onClick={onBackToProfile}
+            aria-label="Back to Profile"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="min-w-0 truncate text-lg font-bold tracking-tight text-[var(--hp-text)]">
+            Settings and activity
+          </h1>
+        </header>
 
-        {/* Account Summary + HopCoins Shortcut Card */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <AvatarWithDecor
-              avatarUrl={currentUser.avatarUrl}
-              displayName={currentUser.displayName}
-              username={currentUser.username}
-              decorId={currentUser.equippedAvatarDecorId}
-              size="md"
-            />
-            <div className="min-w-0">
-              <div className="truncate text-sm font-bold text-[var(--hp-text)]">{currentUser.displayName}</div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--hp-muted)]">
-                <span>@{currentUser.username}</span>
-                <span>·</span>
-                <span>{formatRoleLabel(currentUser.role)}</span>
-                {currentUser.accountAgeBadge && (
-                  <AccountAgeBadgePill badge={currentUser.accountAgeBadge} compact />
-                )}
+        <div className="mx-auto max-w-2xl">
+          {/* Compact inline account summary (no bordered dashboard card) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] px-4 py-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <AvatarWithDecor
+                avatarUrl={currentUser.avatarUrl}
+                displayName={currentUser.displayName}
+                username={currentUser.username}
+                decorId={currentUser.equippedAvatarDecorId}
+                size="md"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-[15px] font-bold text-[var(--hp-text)]">{currentUser.displayName}</div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--hp-muted)]">
+                  <span>@{currentUser.username}</span>
+                  <span>·</span>
+                  <span>{formatRoleLabel(currentUser.role)}</span>
+                  {currentUser.accountAgeBadge && (
+                    <AccountAgeBadgePill badge={currentUser.accountAgeBadge} compact />
+                  )}
+                </div>
               </div>
             </div>
+
+            {onOpenStore && (
+              <button
+                type="button"
+                onClick={onOpenStore}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-amber-500/15 px-3.5 text-xs font-bold text-amber-300 transition hover:bg-amber-500/25"
+              >
+                <Coins className="h-3.5 w-3.5" />
+                <span className="font-mono-nums">{formatHopCoins(currentUser.hopCoins)}</span>
+                <ShoppingBag className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
-          {onOpenStore && (
-            <button
-              type="button"
-              onClick={onOpenStore}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 px-4 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
-            >
-              <Coins className="h-4 w-4 text-amber-300" />
-              <span className="font-mono-nums">{formatHopCoins(currentUser.hopCoins)} Coins</span>
-              <ShoppingBag className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+          {/* Full-width hairline-divided Settings groups (zero nested card borders) */}
+          <div className="divide-y divide-[var(--hp-border)]">
+            {SETTINGS_GROUPS.map((group) => (
+              <section key={group.heading} className="py-2">
+                <h2 className="px-4 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)] sm:px-6">
+                  {group.heading}
+                </h2>
+                <div>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setCategory(item.id)}
+                        className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--hp-surface)] active:bg-[var(--hp-surface-2)] sm:px-6"
+                      >
+                        <div className="flex min-w-0 items-center gap-3.5">
+                          <Icon className="h-5 w-5 shrink-0 text-[var(--hp-text)]/80" />
+                          <div className="min-w-0">
+                            <div className="truncate text-[15px] font-medium text-[var(--hp-text)]">{item.label}</div>
+                            <div className="truncate text-xs text-[var(--hp-muted)]">{item.description}</div>
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]/70" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
 
-        {/* Grouped Section Navigation Cards */}
-        <div className="space-y-4">
-          {SETTINGS_GROUPS.map((group) => (
-            <div key={group.heading} className="space-y-1.5">
-              <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
-                {group.heading}
-              </h2>
-              <div className="divide-y divide-[var(--hp-border)] overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
+            {/* Developer & Engineering Section (kept out of Servers, cleanly inside Settings) */}
+            {(onOpenDevPortal || (onOpenDevStation && canTeamManageEngineering(currentUser.role, currentUser.teams))) && (
+              <section className="py-2">
+                <h2 className="px-4 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)] sm:px-6">
+                  Developer &amp; Engineering
+                </h2>
+                <div>
+                  {onOpenDevPortal && (
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => setCategory(item.id)}
-                      className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hp-surface-2)]"
+                      onClick={onOpenDevPortal}
+                      className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--hp-surface)] active:bg-[var(--hp-surface-2)] sm:px-6"
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-cyan)]">
-                          <Icon className="h-4 w-4" />
-                        </span>
+                        <Code2 className="h-5 w-5 shrink-0 text-[var(--hp-cyan)]" />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold text-[var(--hp-text)]">{item.label}</div>
-                          <div className="truncate text-xs text-[var(--hp-muted)]">{item.description}</div>
+                          <div className="truncate text-[15px] font-medium text-[var(--hp-text)]">Bot Developer Portal</div>
+                          <div className="truncate text-xs text-[var(--hp-muted)]">Server bots, tokens, slash commands &amp; full API docs</div>
                         </div>
                       </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]/70" />
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-
-          {/* Developer & Engineering Section (kept out of Servers, cleanly inside Settings) */}
-          {(onOpenDevPortal || (onOpenDevStation && canTeamManageEngineering(currentUser.role, currentUser.teams))) && (
-            <div className="space-y-1.5">
-              <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
-                Developer &amp; Engineering
-              </h2>
-              <div className="divide-y divide-[var(--hp-border)] overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
-                {onOpenDevPortal && (
-                  <button
-                    type="button"
-                    onClick={onOpenDevPortal}
-                    className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hp-surface-2)]"
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-cyan)]">
-                        <Code2 className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-[var(--hp-text)]">Bot Developer Portal</div>
-                        <div className="truncate text-xs text-[var(--hp-muted)]">Server bots, tokens, slash commands &amp; full API docs</div>
+                  )}
+                  {onOpenDevStation && canTeamManageEngineering(currentUser.role, currentUser.teams) && (
+                    <button
+                      type="button"
+                      onClick={onOpenDevStation}
+                      className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--hp-surface)] active:bg-[var(--hp-surface-2)] sm:px-6"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <Terminal className="h-5 w-5 shrink-0 text-[var(--hp-accent)]" />
+                        <div className="min-w-0">
+                          <div className="truncate text-[15px] font-medium text-[var(--hp-text)]">HopPic Dev Station</div>
+                          <div className="truncate text-xs text-[var(--hp-muted)]">Internal only: Puter AI, system health &amp; SEO indexing</div>
+                        </div>
                       </div>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
-                  </button>
-                )}
-                {onOpenDevStation && canTeamManageEngineering(currentUser.role, currentUser.teams) && (
-                  <button
-                    type="button"
-                    onClick={onOpenDevStation}
-                    className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hp-surface-2)]"
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#00CFFF]/40 bg-[#1677FF]/15 text-[#00CFFF]">
-                        <Terminal className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-[var(--hp-text)]">HopPic Dev Station</div>
-                        <div className="truncate text-xs text-[var(--hp-muted)]">Internal only: Puter AI, system health &amp; SEO indexing</div>
-                      </div>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--hp-muted)]/70" />
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -888,37 +881,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // DEDICATED SUB-PAGE with sticky Back to Settings button
   return (
-    <div className="mx-auto max-w-3xl px-3 pt-3 pb-24 sm:px-6 lg:py-8">
-      <div className="sticky top-0 z-20 mb-4 flex items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-bg)]/95 py-3 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => setCategory(null)}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 text-xs font-bold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to Settings</span>
-        </button>
-        <div className="truncate text-sm font-bold text-[var(--hp-text)]">{activeCategoryMeta.label}</div>
+    <div className="min-h-full w-full bg-[var(--hp-bg)] pb-10">
+      <header
+        className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[var(--hp-border)] px-3 sm:px-6 backdrop-blur-xl"
+        style={{ backgroundColor: 'var(--hp-panel-bg)' }}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCategory(null)}
+            aria-label="Back to Settings"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="truncate text-[17px] font-bold text-[var(--hp-text)]">{activeCategoryMeta.label}</h1>
+        </div>
         <button
           type="button"
           onClick={onBackToProfile}
-          className="hidden sm:inline-flex min-h-[36px] items-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+          className="hidden sm:inline-flex min-h-[34px] items-center rounded-full px-3 text-xs font-medium text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
         >
           Profile
         </button>
-      </div>
+      </header>
 
       <div
         key={category}
-        className="hp-step-in rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6 space-y-5"
+        className="hp-step-in mx-auto max-w-2xl px-4 py-5 sm:px-6 space-y-5"
       >
-        <div className="border-b border-[var(--hp-border)] pb-3.5">
-          <h1 className="flex items-center gap-2 text-lg font-bold text-[var(--hp-text)]">
-            <activeCategoryMeta.icon className="h-5 w-5 text-[var(--hp-cyan)]" />
-            <span>{activeCategoryMeta.label}</span>
-          </h1>
-          <p className="mt-0.5 text-xs text-[var(--hp-muted)]">{activeCategoryMeta.description}</p>
-        </div>
+        <p className="text-xs text-[var(--hp-muted)]">{activeCategoryMeta.description}</p>
 
         {category === 'playback' && (
           <div className="space-y-4">

@@ -207,13 +207,13 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
 
   if (!currentUser) {
     return (
-      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[#040a14] px-6 text-center text-[#EEF6FF]">
+      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[var(--hp-bg-deep)] px-6 text-center text-[var(--hp-text)]">
         <div className="max-w-md space-y-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1677FF]/20 text-[#00CFFF]">
             <Terminal className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-black tracking-tight">HopPic Dev Station</h1>
-          <p className="text-sm text-[#84B4EC]">
+          <p className="text-sm text-[var(--hp-muted)]">
             Internal engineering console for HopPic platform developers. Sign in with an authorized developer account to continue.
           </p>
           <button
@@ -230,13 +230,13 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
 
   if (!hasClearance) {
     return (
-      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[#040a14] px-6 text-center text-[#EEF6FF]">
-        <div className="max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-8">
+      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[var(--hp-bg-deep)] px-6 text-center text-[var(--hp-text)]">
+        <div className="max-w-md space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-8">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
             <Lock className="h-6 w-6" />
           </div>
           <h1 className="text-xl font-black tracking-tight">Core Developers Only</h1>
-          <p className="text-xs leading-relaxed text-[#84B4EC]">
+          <p className="text-xs leading-relaxed text-[var(--hp-muted)]">
             <strong>HopPic Dev Station</strong> is restricted to internal HopPic developers and engineering staff. Looking to build Discord-style bots for your server? Open the <strong>Bot Developer Portal</strong> instead.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -265,9 +265,9 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#040a14] text-[#EEF6FF] lg:flex-row">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--hp-bg-deep)] text-[var(--hp-text)] lg:flex-row">
       {/* Left Navigation Rail */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-white/[0.07] bg-[#071324] p-4 lg:w-64 lg:border-r lg:border-b-0">
+      <aside className="flex w-full shrink-0 flex-col border-b border-[var(--hp-border)] bg-[#071324] p-4 lg:w-64 lg:border-r lg:border-b-0">
         <div className="flex items-center justify-between gap-2 pb-3 lg:pb-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] via-[#00CFFF] to-[#7C5CFF] text-[#040a14]">
@@ -285,7 +285,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
               type="button"
               onClick={onBackToSettings}
               aria-label="Back to Settings"
-              className="rounded-lg border border-white/10 p-1.5 text-[#84B4EC] hover:text-white lg:hidden"
+              className="rounded-lg border border-white/10 p-1.5 text-[var(--hp-muted)] hover:text-white lg:hidden"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -320,12 +320,12 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
           })}
         </nav>
 
-        <div className="mt-auto hidden space-y-2 border-t border-white/[0.07] pt-4 lg:block">
-          <div className="flex items-center gap-1.5 text-[11px] text-[#84B4EC]">
+        <div className="mt-auto hidden space-y-2 border-t border-[var(--hp-border)] pt-4 lg:block">
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--hp-muted)]">
             <Shield className="h-3.5 w-3.5 text-emerald-400" />
             <span>Core HopPic Engineering Only</span>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--hp-muted)]">
             <span>Puter AI</span>
             <span className={`font-semibold ${puterConfigured && puterEnabled ? 'text-emerald-400' : 'text-amber-300'}`}>
               {puterConfigured ? (puterEnabled ? 'Active' : 'Paused') : 'Unset'}
@@ -347,14 +347,14 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
       {/* Main Workspace */}
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="w-full space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-4">
             <div className="min-w-0">
               <h1 className="text-xl font-black tracking-tight text-white sm:text-2xl">
                 {tab === 'puter' && 'Puter AI Configuration'}
                 {tab === 'health' && 'System Health & Diagnostics'}
                 {tab === 'seo' && 'SEO & Search Indexing'}
               </h1>
-              <p className="mt-0.5 text-xs text-[#84B4EC]">
+              <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
                 Internal platform infrastructure console. Bot apps and public API docs live in the Bot Developer Portal.
               </p>
             </div>
@@ -362,7 +362,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
               <button
                 type="button"
                 onClick={() => void loadHealth()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0b1b32] px-3 text-xs font-semibold text-[#C8EBFF] hover:text-white"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[#C8EBFF] hover:text-white"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
                 <span>Refresh</span>
@@ -384,11 +384,11 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
 
           {tab === 'puter' && (
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-              <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5 sm:p-6">
+              <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-white">Puter AI Token</h2>
-                    <p className="text-xs text-[#84B4EC]">
+                    <p className="text-xs text-[var(--hp-muted)]">
                       Stored strictly server-side and masked on every read. Never exposed to end users or browsers.
                     </p>
                   </div>
@@ -423,7 +423,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                     onChange={(e) => setPuterTokenDraft(e.target.value)}
                     placeholder="Paste your Puter auth token..."
                     autoComplete="off"
-                    className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white placeholder:text-[#84B4EC]/60 focus:border-[#00CFFF] focus:outline-none"
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white placeholder:text-[var(--hp-muted)] focus:border-[#00CFFF] focus:outline-none"
                   />
                 </div>
 
@@ -435,7 +435,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                     id="dev-station-puter-model"
                     value={puterModel}
                     onChange={(e) => setPuterModel(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white focus:border-[#00CFFF] focus:outline-none"
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white focus:border-[#00CFFF] focus:outline-none"
                   >
                     {PUTER_MODELS.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -445,7 +445,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                   </select>
                 </div>
 
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-[#040a14]/75 px-3.5 py-2.5 text-xs text-[#EEF6FF]">
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-[var(--hp-bg-deep)] px-3.5 py-2.5 text-xs text-[var(--hp-text)]">
                   <input
                     type="checkbox"
                     checked={puterEnabled}
@@ -481,11 +481,11 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
 
               <form
                 onSubmit={(e) => void handleTestPuter(e)}
-                className="flex flex-col space-y-4 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5 sm:p-6"
+                className="flex flex-col space-y-4 rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5 sm:p-6"
               >
                 <div>
                   <h2 className="text-base font-bold text-white">Live Prompt Sandbox</h2>
-                  <p className="text-xs text-[#84B4EC]">
+                  <p className="text-xs text-[var(--hp-muted)]">
                     Send a test prompt through the secure server-side Puter proxy.
                   </p>
                 </div>
@@ -494,7 +494,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                   value={puterPrompt}
                   onChange={(e) => setPuterPrompt(e.target.value)}
                   placeholder="Enter a test prompt..."
-                  className="w-full rounded-xl border border-white/10 bg-[#040a14] p-3.5 text-sm text-white placeholder:text-[#84B4EC]/60 focus:border-[#00CFFF] focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3.5 text-sm text-white placeholder:text-[var(--hp-muted)] focus:border-[#00CFFF] focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -505,7 +505,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                   <span>{puterTesting ? 'Sending...' : 'Test Puter AI'}</span>
                 </button>
                 {puterReply && (
-                  <div className="whitespace-pre-wrap rounded-xl border border-[#00CFFF]/25 bg-[#040a14] p-4 text-xs leading-relaxed text-[#EEF6FF]">
+                  <div className="whitespace-pre-wrap rounded-xl border border-[#00CFFF]/25 bg-[var(--hp-bg-deep)] p-4 text-xs leading-relaxed text-[var(--hp-text)]">
                     <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#00CFFF]">
                       Response · {puterModel}
                     </div>
@@ -519,36 +519,36 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
           {tab === 'health' && (
             <div className="space-y-4">
               {healthLoading && !healthData ? (
-                <div className="flex items-center gap-2 text-xs text-[#84B4EC]">
+                <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
                   <RefreshCw className="h-4 w-4 animate-spin" /> Loading live diagnostics...
                 </div>
               ) : healthData ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Runtime</div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">Runtime</div>
                     <div className="mt-1.5 text-lg font-black text-white">
                       {healthData.runtime === 'cloudflare_worker' ? 'Cloudflare Worker' : 'Node.js Express'}
                     </div>
                     <div className="mt-1 text-xs font-semibold uppercase text-emerald-400">{healthData.status}</div>
                   </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Database</div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">Database</div>
                     <div className="mt-1.5 text-lg font-black text-white">{healthData.database.provider}</div>
-                    <div className="mt-1 font-mono text-xs text-[#84B4EC]">{healthData.database.schemaVersion}</div>
+                    <div className="mt-1 font-mono text-xs text-[var(--hp-muted)]">{healthData.database.schemaVersion}</div>
                   </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Storage</div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">Storage</div>
                     <div className="mt-1.5 text-lg font-black text-white">{healthData.objectStorage.activeProvider}</div>
-                    <div className="mt-1 text-xs text-[#84B4EC]">
+                    <div className="mt-1 text-xs text-[var(--hp-muted)]">
                       Cap: {Math.round((healthData.objectStorage.maxDirectUploadBytes || 0) / (1024 * 1024))} MB
                     </div>
                   </div>
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Queue &amp; Cache</div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">Queue &amp; Cache</div>
                     <div className="mt-1.5 font-mono-nums text-lg font-black text-[#00CFFF]">
                       {(healthData.cacheAndBandwidth.hitRatePct || 0).toFixed(1)}% hit
                     </div>
-                    <div className="mt-1 text-xs text-[#84B4EC]">
+                    <div className="mt-1 text-xs text-[var(--hp-muted)]">
                       Ready {healthData.processingQueue.readyCount} · Pending {healthData.processingQueue.pendingCount} · Failed {healthData.processingQueue.failedCount}
                     </div>
                   </div>
@@ -568,7 +568,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
           {tab === 'seo' && (
             <div className="w-full">
               {seoLoading && !seoConfig ? (
-                <div className="flex items-center gap-2 text-xs text-[#84B4EC]">
+                <div className="flex items-center gap-2 text-xs text-[var(--hp-muted)]">
                   <RefreshCw className="h-4 w-4 animate-spin" /> Loading SEO configuration...
                 </div>
               ) : seoConfig ? (

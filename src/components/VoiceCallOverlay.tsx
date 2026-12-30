@@ -480,7 +480,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
 
       {/* Active Call Dock (Minimized Floating Pill) */}
       {activeCall && minimized && (
-        <div className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] right-3 left-3 sm:left-auto z-[135] flex items-center gap-2.5 rounded-2xl border border-[#00CFFF]/50 bg-[#071426] px-3.5 py-2.5 text-white shadow-2xl lg:bottom-4 lg:right-4">
+        <div className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] right-3 left-3 sm:left-auto z-[135] flex items-center gap-2.5 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 py-2.5 text-[var(--hp-text)] shadow-2xl lg:bottom-4 lg:right-4">
           <Volume2 className="h-4 w-4 animate-pulse text-[#00CFFF]" />
           <div className="min-w-0 flex-1 sm:flex-initial">
             <div className="max-w-[160px] truncate text-xs font-bold">{activeCall.title}</div>
@@ -520,7 +520,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
         <div
           role="dialog"
           aria-label="Voice call room"
-          className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[135] mx-auto max-w-2xl overflow-hidden rounded-3xl border border-[#00CFFF]/45 bg-[#071426] text-white shadow-[0_24px_70px_rgba(0,0,0,0.75)] lg:bottom-5"
+          className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[135] mx-auto max-w-2xl overflow-hidden rounded-3xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] shadow-[0_24px_70px_rgba(0,0,0,0.75)] lg:bottom-5"
         >
           <div className="flex items-center justify-between border-b border-[#75AFFF]/20 px-4 py-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -572,7 +572,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               return (
                 <div
                   key={p.userId}
-                  className="relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#75AFFF]/25 bg-[#071426]/85 p-3.5 text-center"
+                  className="relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] p-3.5 text-center"
                 >
                   {isMe && cameraOn ? (
                     <video
@@ -609,12 +609,12 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           </div>
 
           {/* Call Controls Bar */}
-          <div className="flex items-center justify-center gap-3 border-t border-[#75AFFF]/20 bg-[#061121]/90 px-4 py-3">
+          <div className="flex items-center justify-center gap-3 border-t border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-4 py-3">
             <button
               type="button"
               onClick={toggleMute}
               className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-xs font-bold transition ${
-                muted ? 'bg-rose-600 text-white' : 'bg-[#123B68] text-white hover:bg-[#1677FF]'
+                muted ? 'bg-rose-600 text-white' : 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] hover:brightness-110'
               }`}
             >
               {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -624,7 +624,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               type="button"
               onClick={() => void toggleCamera()}
               className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-xs font-bold transition ${
-                cameraOn ? 'bg-[#00CFFF] text-[#071426]' : 'bg-[#123B68] text-white hover:bg-[#1677FF]'
+                cameraOn ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]' : 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] hover:brightness-110'
               }`}
             >
               {cameraOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}

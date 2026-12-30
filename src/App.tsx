@@ -1500,9 +1500,9 @@ export default function App() {
             : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) &&
           (activeTab !== 'home' ? (
             <div className="w-full px-4 pt-3 sm:px-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#00CFFF]/45 bg-gradient-to-r from-[#0d2749] via-[#123B68]/75 to-[#0d2749] px-4 py-2.5 text-xs text-white shadow-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 py-2.5 text-xs text-[var(--hp-text)] shadow-sm">
                 <div className="flex min-w-0 items-center gap-2">
-                  <BellRing className="h-4 w-4 shrink-0 text-[#00CFFF]" />
+                  <BellRing className="h-4 w-4 shrink-0 text-[var(--hp-cyan)]" />
                   <span className="truncate sm:whitespace-normal">
                     <strong>{updatesState.updates[0]?.title || 'Platform & Policy Update'}:</strong>{' '}
                     {updatesState.needsPolicyReview
@@ -1514,7 +1514,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setUpdatesOpen(true)}
-                    className="rounded-lg bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-3.5 py-1.5 text-xs font-extrabold text-[#071426] hover:opacity-95"
+                    className="rounded-lg bg-[var(--hp-accent)] px-3.5 py-1.5 text-xs font-bold text-[var(--hp-accent-text)] hover:brightness-110"
                   >
                     Review Update
                   </button>
@@ -2138,10 +2138,10 @@ export default function App() {
               }`}
             >
               {active && item.id !== 'upload' && (
-                <span className="absolute top-0 h-[2px] w-7 rounded-full bg-gradient-to-r from-[#1677FF] to-[#00CFFF]" />
+                <span className="absolute top-0 h-[2px] w-7 rounded-full bg-[var(--hp-brand-strong)]" />
               )}
               {item.id === 'upload' ? (
-                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#040a14] shadow-[0_4px_14px_rgba(0,207,255,0.28)]">
+                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-sm">
                   <Icon className="h-5 w-5" />
                 </span>
               ) : (

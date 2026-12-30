@@ -381,13 +381,13 @@ console.log(data.botName, "→", data.output);`;
 
   if (!currentUser && tab !== 'docs') {
     return (
-      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[#040a14] px-6 text-center text-[#EEF6FF]">
+      <div className="flex h-full min-h-[420px] w-full flex-col items-center justify-center bg-[var(--hp-bg-deep)] px-6 text-center text-[var(--hp-text)]">
         <div className="max-w-md space-y-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1677FF]/20 text-[#00CFFF]">
             <Bot className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-black tracking-tight">Bot Developer Portal</h1>
-          <p className="text-sm text-[#84B4EC]">
+          <p className="text-sm text-[var(--hp-muted)]">
             Build, test, and document Discord-style bots for your HopPic servers using our REST API and slash command triggers.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -412,9 +412,9 @@ console.log(data.botName, "→", data.output);`;
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#040a14] text-[#EEF6FF] lg:flex-row">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--hp-bg-deep)] text-[var(--hp-text)] lg:flex-row">
       {/* Left Navigation Rail */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-white/[0.07] bg-[#071324] p-4 lg:w-64 lg:border-r lg:border-b-0">
+      <aside className="flex w-full shrink-0 flex-col border-b border-[var(--hp-border)] bg-[#071324] p-4 lg:w-64 lg:border-r lg:border-b-0">
         <div className="flex items-center justify-between gap-2 pb-3 lg:pb-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] text-[#040a14]">
@@ -424,7 +424,7 @@ console.log(data.botName, "→", data.output);`;
               <div className="truncate text-sm font-black tracking-tight text-white">
                 Bot Dev Portal
               </div>
-              <div className="truncate text-[11px] text-[#84B4EC]">Server Bots &amp; API Docs</div>
+              <div className="truncate text-[11px] text-[var(--hp-muted)]">Server Bots &amp; API Docs</div>
             </div>
           </div>
           {onBackToSettings && (
@@ -432,7 +432,7 @@ console.log(data.botName, "→", data.output);`;
               type="button"
               onClick={onBackToSettings}
               aria-label="Back to Settings"
-              className="rounded-lg border border-white/10 p-1.5 text-[#84B4EC] hover:text-white lg:hidden"
+              className="rounded-lg border border-white/10 p-1.5 text-[var(--hp-muted)] hover:text-white lg:hidden"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -469,16 +469,16 @@ console.log(data.botName, "→", data.output);`;
           })}
         </nav>
 
-        <div className="mt-auto hidden space-y-2 border-t border-white/[0.07] pt-4 lg:block">
-          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
+        <div className="mt-auto hidden space-y-2 border-t border-[var(--hp-border)] pt-4 lg:block">
+          <div className="flex items-center justify-between text-[11px] text-[var(--hp-muted)]">
             <span>Managed Servers</span>
             <span className="font-mono-nums font-bold text-white">{servers.length}</span>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--hp-muted)]">
             <span>Active Bots</span>
             <span className="font-mono-nums font-bold text-white">{totalBots}</span>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--hp-muted)]">
             <span>Total Runs</span>
             <span className="font-mono-nums font-bold text-[#00CFFF]">{totalInvocations}</span>
           </div>
@@ -499,7 +499,7 @@ console.log(data.botName, "→", data.output);`;
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="w-full space-y-5">
           {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-4">
             <div className="min-w-0">
               <h1 className="text-xl font-black tracking-tight text-white sm:text-2xl">
                 {tab === 'apps' && 'Bot Applications'}
@@ -508,7 +508,7 @@ console.log(data.botName, "→", data.output);`;
                 {tab === 'oauth' && 'Integration Endpoint URL'}
                 {tab === 'docs' && 'Bot Developer Documentation'}
               </h1>
-              <p className="mt-0.5 text-xs text-[#84B4EC]">
+              <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
                 Build and integrate bots for HopPic community servers. Separate from internal platform tools.
               </p>
             </div>
@@ -517,7 +517,7 @@ console.log(data.botName, "→", data.output);`;
                 <button
                   type="button"
                   onClick={() => void loadOverview()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0b1b32] px-3 text-xs font-semibold text-[#C8EBFF] hover:text-white"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[#C8EBFF] hover:text-white"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                   <span>Refresh</span>
@@ -570,7 +570,7 @@ console.log(data.botName, "→", data.output);`;
                   Dismiss
                 </button>
               </div>
-              <div className="flex items-center gap-2 rounded-xl bg-[#040a14] px-3 py-2">
+              <div className="flex items-center gap-2 rounded-xl bg-[var(--hp-bg-deep)] px-3 py-2">
                 <code className="min-w-0 flex-1 break-all font-mono text-xs text-emerald-300">
                   {freshTokenBanner.token}
                 </code>
@@ -592,14 +592,14 @@ console.log(data.botName, "→", data.output);`;
               {/* Docs Navigation Sidebar */}
               <div className="space-y-3 xl:col-span-3">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#84B4EC]" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--hp-muted)]" />
                   <input
                     type="search"
                     value={docSearch}
                     onChange={(e) => setDocSearch(e.target.value)}
                     placeholder="Search docs..."
                     aria-label="Search bot documentation"
-                    className="h-9 w-full rounded-xl border border-white/10 bg-[#0b1b32] pl-9 pr-3 text-xs text-white placeholder:text-[#84B4EC]/70 focus:border-[#00CFFF] focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-white/10 bg-[var(--hp-surface)] pl-9 pr-3 text-xs text-white placeholder:text-[var(--hp-muted)]/70 focus:border-[#00CFFF] focus:outline-none"
                   />
                 </div>
                 <div className="flex gap-1 overflow-x-auto no-scrollbar xl:flex-col xl:overflow-visible">
@@ -621,7 +621,7 @@ console.log(data.botName, "→", data.output);`;
               </div>
 
               {/* Docs Article Body */}
-              <article className="space-y-5 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/90 p-5 sm:p-6 xl:col-span-9">
+              <article className="space-y-5 rounded-2xl border border-white/[0.08] bg-[var(--hp-surface)]/90 p-5 sm:p-6 xl:col-span-9">
                 {docSection === 'quickstart' && (
                   <div className="space-y-4">
                     <div>
@@ -630,23 +630,23 @@ console.log(data.botName, "→", data.output);`;
                         Create a custom bot for any HopPic server where you hold <strong>Owner</strong> or <strong>Admin</strong> permissions, define trigger commands, and execute them over HTTPS in under two minutes.
                       </p>
                     </div>
-                    <ol className="space-y-2.5 text-xs text-[#EEF6FF] list-decimal list-inside">
+                    <ol className="space-y-2.5 text-xs text-[var(--hp-text)] list-decimal list-inside">
                       <li>Open the <strong>Applications</strong> tab and select a server you manage.</li>
-                      <li>Click <strong>New Bot</strong>, pick a name/emoji, and copy the one-time <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-[#00CFFF]">hpb_</code> token.</li>
-                      <li>Configure trigger commands in the <strong>Commands</strong> tab (e.g., <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">ping</code>, <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">rules</code>, <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">welcome</code>).</li>
-                      <li>Send a <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-[#00CFFF]">POST</code> request to your bot execution endpoint with JSON <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-emerald-300">{`{ "input": "!ping" }`}</code>.</li>
+                      <li>Click <strong>New Bot</strong>, pick a name/emoji, and copy the one-time <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-[#00CFFF]">hpb_</code> token.</li>
+                      <li>Configure trigger commands in the <strong>Commands</strong> tab (e.g., <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-emerald-300">ping</code>, <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-emerald-300">rules</code>, <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-emerald-300">welcome</code>).</li>
+                      <li>Send a <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-[#00CFFF]">POST</code> request to your bot execution endpoint with JSON <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-emerald-300">{`{ "input": "!ping" }`}</code>.</li>
                     </ol>
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#C8EBFF]">Executable Request Example</span>
-                        <div className="flex gap-1 rounded-lg bg-[#040a14] p-1">
+                        <div className="flex gap-1 rounded-lg bg-[var(--hp-bg-deep)] p-1">
                           {(['js', 'curl', 'python', 'go'] as DocLang[]).map((lang) => (
                             <button
                               key={lang}
                               type="button"
                               onClick={() => setDocLang(lang)}
                               className={`rounded-md px-2.5 py-1 text-[10px] font-bold uppercase ${
-                                docLang === lang ? 'bg-[#1677FF] text-white' : 'text-[#84B4EC] hover:text-white'
+                                docLang === lang ? 'bg-[#1677FF] text-white' : 'text-[var(--hp-muted)] hover:text-white'
                               }`}
                             >
                               {lang}
@@ -655,7 +655,7 @@ console.log(data.botName, "→", data.output);`;
                         </div>
                       </div>
                       <div className="relative">
-                        <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[#040a14] p-4 font-mono text-[11px] leading-relaxed text-[#EEF6FF]">
+                        <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-4 font-mono text-[11px] leading-relaxed text-[var(--hp-text)]">
                           {codeExample}
                         </pre>
                         <button
@@ -675,24 +675,24 @@ console.log(data.botName, "→", data.output);`;
                   <div className="space-y-4">
                     <h2 className="text-lg font-black text-white">Authentication &amp; Tokens</h2>
                     <p className="text-xs leading-relaxed text-[#C8EBFF]/85">
-                      Every mutating bot request requires a valid signed-in HopPic session token passed either via session cookie or an <code className="rounded bg-[#040a14] px-1.5 py-0.5 text-[#00CFFF]">Authorization: Bearer &lt;token&gt;</code> header.
+                      Every mutating bot request requires a valid signed-in HopPic session token passed either via session cookie or an <code className="rounded bg-[var(--hp-bg-deep)] px-1.5 py-0.5 text-[#00CFFF]">Authorization: Bearer &lt;token&gt;</code> header.
                     </p>
                     <div className="space-y-2.5">
-                      <div className="rounded-xl border border-white/10 bg-[#040a14] p-4 space-y-1.5">
+                      <div className="rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-4 space-y-1.5">
                         <div className="flex items-center gap-2 text-xs font-bold text-white">
                           <KeyRound className="h-4 w-4 text-[#00CFFF]" />
                           <span>Bot Identifier Tokens (<code className="text-emerald-300">hpb_*</code>)</span>
                         </div>
-                        <p className="text-xs text-[#84B4EC]">
+                        <p className="text-xs text-[var(--hp-muted)]">
                           When creating a bot via <code className="text-white">POST /api/groups/:id/bots</code>, the API returns a unique 24-hex token prefixed with <code className="text-emerald-300">hpb_</code> inside <code className="text-white">revealedToken</code>. Subsequent <code className="text-white">GET</code> responses mask it as <code className="text-white">hpb_xxxxxx••••••yyyy</code>.
                         </p>
                       </div>
-                      <div className="rounded-xl border border-white/10 bg-[#040a14] p-4 space-y-1.5">
+                      <div className="rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-4 space-y-1.5">
                         <div className="flex items-center gap-2 text-xs font-bold text-white">
                           <Lock className="h-4 w-4 text-amber-300" />
                           <span>Role Requirements</span>
                         </div>
-                        <p className="text-xs text-[#84B4EC]">
+                        <p className="text-xs text-[var(--hp-muted)]">
                           Listing bots is available to all server viewers (with tokens hidden for non-admins). Creating, editing, deleting, or viewing masked bot tokens strictly requires the <strong>Owner</strong> or <strong>Admin</strong> role in that community server.
                         </p>
                       </div>
@@ -703,8 +703,8 @@ console.log(data.botName, "→", data.output);`;
                 {docSection === 'endpoints' && (
                   <div className="space-y-4">
                     <h2 className="text-lg font-black text-white">REST API Reference</h2>
-                    <p className="text-xs text-[#84B4EC]">
-                      Base URL: <code className="rounded bg-[#040a14] px-2 py-0.5 text-[#00CFFF]">{origin}</code>
+                    <p className="text-xs text-[var(--hp-muted)]">
+                      Base URL: <code className="rounded bg-[var(--hp-bg-deep)] px-2 py-0.5 text-[#00CFFF]">{origin}</code>
                     </p>
                     <div className="space-y-3">
                       {[
@@ -751,7 +751,7 @@ console.log(data.botName, "→", data.output);`;
                           res: '{ "ok": true, "botName": "HopMod", "command": "ping", "output": "...", "invocationsCount": 12 }',
                         },
                       ].map((ep) => (
-                        <div key={`${ep.method}_${ep.path}`} className="rounded-xl border border-white/10 bg-[#040a14] p-4 space-y-2">
+                        <div key={`${ep.method}_${ep.path}`} className="rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-4 space-y-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
                               className={`rounded px-2 py-0.5 font-mono text-[10px] font-black ${
@@ -767,7 +767,7 @@ console.log(data.botName, "→", data.output);`;
                               {ep.method}
                             </span>
                             <code className="break-all font-mono text-xs text-white">{ep.path}</code>
-                            <span className="ml-auto text-[10px] text-[#84B4EC]">{ep.auth}</span>
+                            <span className="ml-auto text-[10px] text-[var(--hp-muted)]">{ep.auth}</span>
                           </div>
                           <p className="text-xs text-[#C8EBFF]/85">{ep.desc}</p>
                           <pre className="overflow-x-auto rounded-lg bg-white/[0.03] px-3 py-2 font-mono text-[11px] text-emerald-300">
@@ -785,7 +785,7 @@ console.log(data.botName, "→", data.output);`;
                     <p className="text-xs leading-relaxed text-[#C8EBFF]/85">
                       Each bot supports up to <strong>12 custom commands</strong>. When stored on the server, triggers are normalized to lowercase alphanumeric characters, underscores, or hyphens (<code className="text-[#00CFFF]">[a-z0-9_-]</code>).
                     </p>
-                    <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[#040a14] p-4 font-mono text-[11px] text-[#EEF6FF]">{`{
+                    <pre className="overflow-x-auto rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-4 font-mono text-[11px] text-[var(--hp-text)]">{`{
   "commands": [
     {
       "trigger": "welcome",
@@ -799,7 +799,7 @@ console.log(data.botName, "→", data.output);`;
     }
   ]
 }`}</pre>
-                    <div className="text-xs text-[#84B4EC]">
+                    <div className="text-xs text-[var(--hp-muted)]">
                       At runtime, users can invoke commands with <code className="text-white">!welcome</code>, <code className="text-white">/welcome</code>, or plain <code className="text-white">welcome</code>. Text after the command name is passed into <code className="text-emerald-300">{`{args}`}</code>.
                     </div>
                   </div>
@@ -808,32 +808,32 @@ console.log(data.botName, "→", data.output);`;
                 {docSection === 'variables' && (
                   <div className="space-y-4">
                     <h2 className="text-lg font-black text-white">Template Variables</h2>
-                    <p className="text-xs text-[#84B4EC]">
+                    <p className="text-xs text-[var(--hp-muted)]">
                       Response templates support single-brace placeholders that are interpolated automatically on the server before returning <code className="text-white">output</code>.
                     </p>
                     <div className="overflow-x-auto rounded-xl border border-white/10">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-[#040a14] text-[11px] uppercase tracking-wider text-[#84B4EC]">
+                        <thead className="bg-[var(--hp-bg-deep)] text-[11px] uppercase tracking-wider text-[var(--hp-muted)]">
                           <tr>
                             <th className="px-4 py-2.5">Variable</th>
                             <th className="px-4 py-2.5">Value</th>
                             <th className="px-4 py-2.5">Example Output</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.06] bg-[#040a14]/50">
+                        <tbody className="divide-y divide-[var(--hp-border)] bg-[var(--hp-bg-deep)]">
                           <tr>
                             <td className="px-4 py-2.5 font-mono text-[#00CFFF]">{'{user}'}</td>
-                            <td className="px-4 py-2.5 text-[#EEF6FF]">Authenticated caller handle</td>
+                            <td className="px-4 py-2.5 text-[var(--hp-text)]">Authenticated caller handle</td>
                             <td className="px-4 py-2.5 font-mono text-emerald-300">@alex_creates</td>
                           </tr>
                           <tr>
                             <td className="px-4 py-2.5 font-mono text-[#00CFFF]">{'{server}'}</td>
-                            <td className="px-4 py-2.5 text-[#EEF6FF]">Community server display name</td>
+                            <td className="px-4 py-2.5 text-[var(--hp-text)]">Community server display name</td>
                             <td className="px-4 py-2.5 font-mono text-emerald-300">HopPic Official</td>
                           </tr>
                           <tr>
                             <td className="px-4 py-2.5 font-mono text-[#00CFFF]">{'{args}'}</td>
-                            <td className="px-4 py-2.5 text-[#EEF6FF]">Trailing text after trigger</td>
+                            <td className="px-4 py-2.5 text-[var(--hp-text)]">Trailing text after trigger</td>
                             <td className="px-4 py-2.5 font-mono text-emerald-300">Check out the new edit</td>
                           </tr>
                         </tbody>
@@ -847,19 +847,19 @@ console.log(data.botName, "→", data.output);`;
                     <h2 className="text-lg font-black text-white">HTTP Status &amp; Error Codes</h2>
                     <div className="overflow-x-auto rounded-xl border border-white/10">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-[#040a14] text-[11px] uppercase tracking-wider text-[#84B4EC]">
+                        <thead className="bg-[var(--hp-bg-deep)] text-[11px] uppercase tracking-wider text-[var(--hp-muted)]">
                           <tr>
                             <th className="px-4 py-2.5">Code</th>
                             <th className="px-4 py-2.5">Meaning</th>
                             <th className="px-4 py-2.5">Common Cause</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.06] bg-[#040a14]/50">
-                          <tr><td className="px-4 py-2 font-mono text-emerald-300">200 / 201</td><td className="px-4 py-2">Success</td><td className="px-4 py-2 text-[#84B4EC]">Bot created, updated, listed, or command executed</td></tr>
-                          <tr><td className="px-4 py-2 font-mono text-amber-300">400</td><td className="px-4 py-2">Bad Request</td><td className="px-4 py-2 text-[#84B4EC]">Missing required bot <code className="text-white">name</code> or invalid JSON</td></tr>
-                          <tr><td className="px-4 py-2 font-mono text-rose-300">401</td><td className="px-4 py-2">Unauthorized</td><td className="px-4 py-2 text-[#84B4EC]">Missing or expired session token</td></tr>
-                          <tr><td className="px-4 py-2 font-mono text-rose-300">403</td><td className="px-4 py-2">Forbidden</td><td className="px-4 py-2 text-[#84B4EC]">Caller is not an Owner or Admin of the target server</td></tr>
-                          <tr><td className="px-4 py-2 font-mono text-rose-300">404</td><td className="px-4 py-2">Not Found</td><td className="px-4 py-2 text-[#84B4EC]">Unknown server ID, bot ID, or bot is currently disabled</td></tr>
+                        <tbody className="divide-y divide-[var(--hp-border)] bg-[var(--hp-bg-deep)]">
+                          <tr><td className="px-4 py-2 font-mono text-emerald-300">200 / 201</td><td className="px-4 py-2">Success</td><td className="px-4 py-2 text-[var(--hp-muted)]">Bot created, updated, listed, or command executed</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-amber-300">400</td><td className="px-4 py-2">Bad Request</td><td className="px-4 py-2 text-[var(--hp-muted)]">Missing required bot <code className="text-white">name</code> or invalid JSON</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-rose-300">401</td><td className="px-4 py-2">Unauthorized</td><td className="px-4 py-2 text-[var(--hp-muted)]">Missing or expired session token</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-rose-300">403</td><td className="px-4 py-2">Forbidden</td><td className="px-4 py-2 text-[var(--hp-muted)]">Caller is not an Owner or Admin of the target server</td></tr>
+                          <tr><td className="px-4 py-2 font-mono text-rose-300">404</td><td className="px-4 py-2">Not Found</td><td className="px-4 py-2 text-[var(--hp-muted)]">Unknown server ID, bot ID, or bot is currently disabled</td></tr>
                         </tbody>
                       </table>
                     </div>
@@ -878,8 +878,8 @@ console.log(data.botName, "→", data.output);`;
                         { label: 'Response Template', val: '280 characters' },
                         { label: 'Code Snippet Storage', val: '2,000 characters' },
                       ].map((row) => (
-                        <div key={row.label} className="rounded-xl border border-white/10 bg-[#040a14] px-4 py-3 flex items-center justify-between gap-2">
-                          <span className="text-xs text-[#84B4EC]">{row.label}</span>
+                        <div key={row.label} className="rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] px-4 py-3 flex items-center justify-between gap-2">
+                          <span className="text-xs text-[var(--hp-muted)]">{row.label}</span>
                           <span className="font-mono-nums text-xs font-bold text-white">{row.val}</span>
                         </div>
                       ))}
@@ -891,15 +891,15 @@ console.log(data.botName, "→", data.output);`;
                   <div className="space-y-3">
                     <h2 className="text-lg font-black text-white">Security Best Practices</h2>
                     <div className="space-y-2 text-xs leading-relaxed text-[#C8EBFF]/85">
-                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3.5">
+                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3.5">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                         <span>Never commit <code className="text-emerald-300">hpb_</code> bot tokens or user session tokens into public Git repositories, screenshots, or browser source code.</span>
                       </p>
-                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3.5">
+                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3.5">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                         <span>Always pause or delete bots you no longer maintain so stale triggers cannot respond inside active channels.</span>
                       </p>
-                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3.5">
+                      <p className="flex items-start gap-2 rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3.5">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                         <span>Limit the <strong>Admin</strong> server role to trusted moderators since Admins can view, edit, and delete server bot integrations.</span>
                       </p>
@@ -909,8 +909,8 @@ console.log(data.botName, "→", data.output);`;
               </article>
             </div>
           ) : servers.length === 0 && !loading ? (
-            <div className="rounded-2xl border border-white/10 bg-[#0b1b32] p-8 text-center">
-              <Server className="mx-auto h-10 w-10 text-[#84B4EC]" />
+            <div className="rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-8 text-center">
+              <Server className="mx-auto h-10 w-10 text-[var(--hp-muted)]" />
               <h2 className="mt-3 text-base font-bold text-white">No Managed Servers Yet</h2>
               <p className="mx-auto mt-1 max-w-md text-xs text-[#C8EBFF]/80">
                 Create a community server (or become an Admin of one) to register custom bots and tokens here. You can still explore the full <strong>Documentation</strong> tab anytime.
@@ -940,7 +940,7 @@ console.log(data.botName, "→", data.output);`;
             <>
               {/* Server Picker */}
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#84B4EC]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">
                   Server:
                 </span>
                 {servers.map((srv) => (
@@ -954,7 +954,7 @@ console.log(data.botName, "→", data.output);`;
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       activeServer?.id === srv.id
                         ? 'border-[#00CFFF] bg-[#1677FF]/25 text-white'
-                        : 'border-white/10 bg-[#0b1b32] text-[#C8EBFF] hover:border-white/25'
+                        : 'border-white/10 bg-[var(--hp-surface)] text-[#C8EBFF] hover:border-white/25'
                     }`}
                   >
                     {srv.name} ({srv.bots.length})
@@ -974,17 +974,17 @@ console.log(data.botName, "→", data.output);`;
                           className={`cursor-pointer rounded-2xl border p-5 transition ${
                             selected
                               ? 'border-[#00CFFF] bg-[#102544]'
-                              : 'border-white/10 bg-[#0b1b32] hover:border-white/25'
+                              : 'border-white/10 bg-[var(--hp-surface)] hover:border-white/25'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-3">
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#040a14] text-2xl">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--hp-bg-deep)] text-2xl">
                                 {bot.avatarEmoji || '🤖'}
                               </div>
                               <div className="min-w-0">
                                 <div className="truncate text-sm font-bold text-white">{bot.name}</div>
-                                <div className="text-[11px] text-[#84B4EC]">
+                                <div className="text-[11px] text-[var(--hp-muted)]">
                                   {bot.commands.length} cmds · {bot.invocationsCount || 0} runs
                                 </div>
                               </div>
@@ -1035,7 +1035,7 @@ console.log(data.botName, "→", data.output);`;
                     <button
                       type="button"
                       onClick={() => setCreateOpen(true)}
-                      className="flex min-h-[164px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-[#0b1b32]/60 p-5 text-xs font-semibold text-[#84B4EC] hover:border-[#00CFFF] hover:text-white"
+                      className="flex min-h-[164px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-[var(--hp-surface)]/60 p-5 text-xs font-semibold text-[var(--hp-muted)] hover:border-[#00CFFF] hover:text-white"
                     >
                       <Plus className="h-6 w-6" />
                       <span>Create Bot for {activeServer.name}</span>
@@ -1043,17 +1043,17 @@ console.log(data.botName, "→", data.output);`;
                   </div>
 
                   {activeBot && (
-                    <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5">
+                    <div className="space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-sm font-bold text-white">
                           <KeyRound className="h-4 w-4 text-[#00CFFF]" />
                           <span>Credentials — {activeBot.name}</span>
                         </div>
-                        <span className="font-mono-nums text-[11px] text-[#84B4EC]">ID: {activeBot.id}</span>
+                        <span className="font-mono-nums text-[11px] text-[var(--hp-muted)]">ID: {activeBot.id}</span>
                       </div>
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <div className="rounded-xl border border-white/10 bg-[#040a14] p-3">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#84B4EC]">Masked Bot Token</div>
+                        <div className="rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">Masked Bot Token</div>
                           <div className="mt-1.5 flex items-center justify-between gap-2">
                             <code className="truncate text-xs text-white">
                               {showToken ? activeBot.apiTokenMasked : 'hpb_••••••••••••••••••••'}
@@ -1062,7 +1062,7 @@ console.log(data.botName, "→", data.output);`;
                               <button
                                 type="button"
                                 onClick={() => setShowToken((v) => !v)}
-                                className="rounded-lg p-1.5 text-[#84B4EC] hover:bg-white/10 hover:text-white"
+                                className="rounded-lg p-1.5 text-[var(--hp-muted)] hover:bg-white/10 hover:text-white"
                                 aria-label={showToken ? 'Hide token' : 'Reveal token'}
                               >
                                 {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -1070,7 +1070,7 @@ console.log(data.botName, "→", data.output);`;
                               <button
                                 type="button"
                                 onClick={() => void copyText('token', activeBot.apiTokenMasked)}
-                                className="rounded-lg p-1.5 text-[#84B4EC] hover:bg-white/10 hover:text-white"
+                                className="rounded-lg p-1.5 text-[var(--hp-muted)] hover:bg-white/10 hover:text-white"
                                 aria-label="Copy masked token"
                               >
                                 {copiedKey === 'token' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
@@ -1078,14 +1078,14 @@ console.log(data.botName, "→", data.output);`;
                             </div>
                           </div>
                         </div>
-                        <div className="rounded-xl border border-white/10 bg-[#040a14] p-3">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#84B4EC]">Execution Endpoint</div>
+                        <div className="rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]">Execution Endpoint</div>
                           <div className="mt-1.5 flex items-center justify-between gap-2">
                             <code className="truncate text-xs text-[#00CFFF]">{endpointUrl}</code>
                             <button
                               type="button"
                               onClick={() => void copyText('endpoint', endpointUrl)}
-                              className="rounded-lg p-1.5 text-[#84B4EC] hover:bg-white/10 hover:text-white"
+                              className="rounded-lg p-1.5 text-[var(--hp-muted)] hover:bg-white/10 hover:text-white"
                               aria-label="Copy endpoint"
                             >
                               {copiedKey === 'endpoint' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
@@ -1099,7 +1099,7 @@ console.log(data.botName, "→", data.output);`;
               )}
 
               {tab === 'commands' && (
-                <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5">
+                <div className="space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-5">
                   {!activeBot ? (
                     <p className="text-xs text-[#C8EBFF]">Create or select a bot first to configure commands.</p>
                   ) : (
@@ -1109,7 +1109,7 @@ console.log(data.botName, "→", data.output);`;
                           <span className="text-xl">{activeBot.avatarEmoji || '🤖'}</span>
                           <div>
                             <div className="text-sm font-bold text-white">{activeBot.name}</div>
-                            <div className="text-[11px] text-[#84B4EC]">
+                            <div className="text-[11px] text-[var(--hp-muted)]">
                               Use placeholders <code className="text-[#00CFFF]">{'{user}'}</code>, <code className="text-[#00CFFF]">{'{server}'}</code>, <code className="text-[#00CFFF]">{'{args}'}</code>
                             </div>
                           </div>
@@ -1126,7 +1126,7 @@ console.log(data.botName, "→", data.output);`;
                       </div>
                       <div className="space-y-3">
                         {editCommands.map((cmd, idx) => (
-                          <div key={idx} className="grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3 md:grid-cols-12">
+                          <div key={idx} className="grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3 md:grid-cols-12">
                             <input
                               value={cmd.trigger}
                               onChange={(e) => {
@@ -1135,7 +1135,7 @@ console.log(data.botName, "→", data.output);`;
                                 setEditCommands(next);
                               }}
                               placeholder="ping"
-                              className="h-9 rounded-lg border border-white/10 bg-[#0b1b32] px-3 font-mono text-xs text-white md:col-span-3"
+                              className="h-9 rounded-lg border border-white/10 bg-[var(--hp-surface)] px-3 font-mono text-xs text-white md:col-span-3"
                             />
                             <input
                               value={cmd.description}
@@ -1145,7 +1145,7 @@ console.log(data.botName, "→", data.output);`;
                                 setEditCommands(next);
                               }}
                               placeholder="Description"
-                              className="h-9 rounded-lg border border-white/10 bg-[#0b1b32] px-3 text-xs text-white md:col-span-3"
+                              className="h-9 rounded-lg border border-white/10 bg-[var(--hp-surface)] px-3 text-xs text-white md:col-span-3"
                             />
                             <input
                               value={cmd.responseTemplate}
@@ -1155,7 +1155,7 @@ console.log(data.botName, "→", data.output);`;
                                 setEditCommands(next);
                               }}
                               placeholder="Pong! Hey {user} in {server}."
-                              className="h-9 rounded-lg border border-white/10 bg-[#0b1b32] px-3 text-xs text-white md:col-span-5"
+                              className="h-9 rounded-lg border border-white/10 bg-[var(--hp-surface)] px-3 text-xs text-white md:col-span-5"
                             />
                             <button
                               type="button"
@@ -1202,7 +1202,7 @@ console.log(data.botName, "→", data.output);`;
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <form
                     onSubmit={(e) => void handleRunBot(e)}
-                    className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5"
+                    className="space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-5"
                   >
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                       <Activity className="h-4 w-4 text-[#00CFFF]" />
@@ -1213,7 +1213,7 @@ console.log(data.botName, "→", data.output);`;
                     ) : (
                       <>
                         <div className="space-y-1.5">
-                          <label htmlFor="bot-run-input" className="text-[11px] font-semibold text-[#84B4EC]">
+                          <label htmlFor="bot-run-input" className="text-[11px] font-semibold text-[var(--hp-muted)]">
                             Command Input (<code className="text-[#00CFFF]">body.input</code>)
                           </label>
                           <input
@@ -1221,7 +1221,7 @@ console.log(data.botName, "→", data.output);`;
                             value={runInput}
                             onChange={(e) => setRunInput(e.target.value)}
                             placeholder="!ping hello"
-                            className="h-10 w-full rounded-xl border border-white/10 bg-[#040a14] px-3 font-mono text-xs text-white"
+                            className="h-10 w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] px-3 font-mono text-xs text-white"
                           />
                         </div>
                         <button
@@ -1235,8 +1235,8 @@ console.log(data.botName, "→", data.output);`;
                       </>
                     )}
                   </form>
-                  <div className="space-y-2 rounded-2xl border border-white/10 bg-[#040a14] p-5">
-                    <div className="text-xs font-bold text-[#84B4EC]">Live JSON Response</div>
+                  <div className="space-y-2 rounded-2xl border border-white/10 bg-[var(--hp-bg-deep)] p-5">
+                    <div className="text-xs font-bold text-[var(--hp-muted)]">Live JSON Response</div>
                     <pre className="min-h-[160px] overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-3 font-mono text-[11px] text-emerald-300">
                       {runOutput || '// Click "Send POST Request" to invoke your bot.'}
                     </pre>
@@ -1245,7 +1245,7 @@ console.log(data.botName, "→", data.output);`;
               )}
 
               {tab === 'oauth' && (
-                <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1b32] p-5">
+                <div className="space-y-4 rounded-2xl border border-white/10 bg-[var(--hp-surface)] p-5">
                   <div className="flex items-center gap-2 text-sm font-bold text-white">
                     <Terminal className="h-4 w-4 text-[#00CFFF]" />
                     <span>Bot Execution Endpoint URL</span>
@@ -1253,7 +1253,7 @@ console.log(data.botName, "→", data.output);`;
                   <p className="text-xs text-[#C8EBFF]/80">
                     Use this HTTPS endpoint in your external scripts, workers, or bots connected to <strong>{activeServer?.name || 'your server'}</strong>.
                   </p>
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#040a14] p-3">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3">
                     <code className="min-w-0 flex-1 break-all text-xs text-[#00CFFF]">{endpointUrl}</code>
                     <button
                       type="button"
@@ -1282,11 +1282,11 @@ console.log(data.botName, "→", data.output);`;
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleCreateBot(e)}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#071426] p-6 text-white shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[var(--hp-bg)] p-6 text-white shadow-2xl"
           >
             <h2 className="text-lg font-black">New Bot Application</h2>
             <div className="space-y-2">
-              <label className="text-[11px] font-semibold text-[#84B4EC]">Bot Avatar</label>
+              <label className="text-[11px] font-semibold text-[var(--hp-muted)]">Bot Avatar</label>
               <div className="flex flex-wrap gap-1.5">
                 {EMOJI_CHOICES.map((em) => (
                   <button
@@ -1294,7 +1294,7 @@ console.log(data.botName, "→", data.output);`;
                     type="button"
                     onClick={() => setNewBotEmoji(em)}
                     className={`h-9 w-9 rounded-lg text-lg ${
-                      newBotEmoji === em ? 'bg-[#1677FF] ring-2 ring-[#00CFFF]' : 'bg-[#0b1b32] hover:bg-white/10'
+                      newBotEmoji === em ? 'bg-[#1677FF] ring-2 ring-[#00CFFF]' : 'bg-[var(--hp-surface)] hover:bg-white/10'
                     }`}
                   >
                     {em}
@@ -1307,14 +1307,14 @@ console.log(data.botName, "→", data.output);`;
               value={newBotName}
               onChange={(e) => setNewBotName(e.target.value)}
               placeholder="Bot name (e.g. HopMod Assistant)"
-              className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white"
+              className="h-11 w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] px-3.5 text-sm text-white"
             />
             <textarea
               rows={2}
               value={newBotDesc}
               onChange={(e) => setNewBotDesc(e.target.value)}
               placeholder="What does this bot automate?"
-              className="w-full rounded-xl border border-white/10 bg-[#040a14] p-3 text-sm text-white"
+              className="w-full rounded-xl border border-white/10 bg-[var(--hp-bg-deep)] p-3 text-sm text-white"
             />
             <div className="flex justify-end gap-2">
               <button

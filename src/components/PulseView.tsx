@@ -233,7 +233,7 @@ export function PulseView({
   );
 
   return (
-    <div className="flex min-h-full w-full max-w-full overflow-x-hidden bg-[var(--hp-bg)] pb-24 lg:pb-6">
+    <div className="flex min-h-full w-full max-w-full overflow-x-hidden bg-[var(--hp-bg)] pb-6">
       {/* Main Full-Screen X/Twitter-style Timeline Column */}
       <div className="min-w-0 flex-1 border-r border-[var(--hp-border)] bg-[var(--hp-bg)]">
         {/* Sticky Glass Header + Tab Bar */}
@@ -257,7 +257,7 @@ export function PulseView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search..."
-                className="w-full min-w-0 rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70 outline-none focus:border-[var(--hp-accent)]"
+                className="w-full min-w-0 rounded-full bg-[var(--hp-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)]/70 outline-none focus:ring-1 focus:ring-[var(--hp-accent)]"
               />
             </div>
           </div>
@@ -380,7 +380,7 @@ export function PulseView({
                     key={tag}
                     type="button"
                     onClick={() => insertHashtag(tag)}
-                    className="rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)]/55 px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-muted)] transition hover:border-[var(--hp-border-strong)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                    className="rounded-full bg-[var(--hp-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
                   >
                     #{tag}
                   </button>
