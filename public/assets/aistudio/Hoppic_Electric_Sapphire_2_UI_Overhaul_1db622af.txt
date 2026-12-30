@@ -1,0 +1,353 @@
+HOPPIC — COMPLETE UI/UX OVERHAUL
+
+Electric Sapphire 2.0 — Full Application Redesign
+
+I want to perform a substantial visual and usability overhaul of Hoppic.
+
+This is not a small CSS update. I want the entire application to feel
+like a professionally designed, premium social media platform.
+
+The current application has plenty of functionality, but its visual
+presentation is inconsistent. Some areas feel like embedded dashboards,
+certain pages have excessive borders, spacing is inconsistent, and the
+video feed has positioning and scrolling problems.
+
+I want you to address the entire experience.
+
+IMPORTANT: Inspect the existing project, architecture, components,
+stylesheets, routing, database integrations and functionality before
+making changes.
+
+Do not blindly replace existing implementations.
+
+1. DESIGN PHILOSOPHY
+
+The new Hoppic must follow these principles:
+
+-   Full-screen application experience.
+-   Edge-to-edge layouts.
+-   No embedded-dashboard aesthetics.
+-   No unnecessary bordered containers.
+-   No excessive card nesting.
+-   Consistent spacing and typography.
+-   Smooth transitions and interactions.
+-   Responsive mobile-first layouts.
+-   Consistent design language across every page.
+-   Proper viewport and safe-area handling.
+
+The application should feel like one cohesive product, not a collection
+of unrelated pages.
+
+Take inspiration from the polish of modern social applications without
+directly copying another platform.
+
+2. VISUAL IDENTITY — ELECTRIC SAPPHIRE 2.0
+
+Preserve Hoppic’s recognizable identity while refining its presentation.
+
+Primary visual direction: - Deep midnight backgrounds. - Electric
+sapphire blue accents. - Subtle violet secondary accents. - Carefully
+controlled gradients. - Soft translucent surfaces where appropriate. -
+Clean white and muted secondary typography. - Subtle borders rather than
+excessive outlines. - Consistent iconography.
+
+Avoid: - Random maroon and navy background combinations. - Excessive
+neon glow. - Thick borders around every component. - Unnecessary
+shadows. - Oversized empty spaces. - Excessive rounded rectangles.
+
+Use colour consistently across the entire application.
+
+3. GLOBAL APPLICATION LAYOUT
+
+Redesign the overall application shell.
+
+Requirements: - Full-width content. - Consistent page transitions. -
+Proper mobile viewport sizing. - Fixed, integrated bottom navigation on
+mobile. - No accidental horizontal overflow. - No nested scrolling
+unless specifically required. - Proper safe-area handling. - Consistent
+header positioning. - Responsive desktop and mobile layouts.
+
+The bottom navigation should feel like an integrated part of Hoppic.
+
+Preserve existing destinations: - Home - Servers - Pulse - Create -
+Inbox - Profile
+
+Make the active destination visually recognizable without making the
+navigation unnecessarily large.
+
+4. VIDEO FEED — HIGH PRIORITY
+
+This is one of the most important parts of the update.
+
+Currently, the video interface has a positioning problem.
+
+The like buttons, comments, sharing controls and other elements appear
+too low. When scrolling, they gradually become visible.
+
+This must be fixed at its underlying cause.
+
+Required behaviour:
+
+VIDEO VIEWPORT - Each video should occupy the available viewing area. -
+The video should be displayed properly without awkward cropping. - Video
+controls should be positioned relative to the video viewport. -
+Interface elements must appear immediately when the video opens.
+
+RIGHT-SIDE INTERACTION CONTROLS - Like button. - Comment button. - Share
+button. - Save button. - Other existing video actions.
+
+These must remain anchored to the right side of the video.
+
+BOTTOM INFORMATION - Creator avatar. - Username. - Follow button. -
+Video caption. - Relevant audio information. - Existing video metadata.
+
+Keep these elements anchored near the bottom of the video, above the
+navigation area.
+
+SCROLLING - Vertical swiping should move between videos. - The current
+video should remain properly positioned. - No gradual revealing of
+controls. - No document scrolling that moves the video interface. - No
+accidental horizontal scrolling. - Ensure the next video snaps into
+position correctly.
+
+PLAYBACK - Automatically play the active video where appropriate. -
+Pause videos when they leave the active viewport. - Avoid playing
+multiple videos simultaneously. - Preserve existing playback, likes,
+comments, shares and saving functionality.
+
+Investigate CSS positioning, viewport calculations, scroll containers,
+event handling and JavaScript interactions.
+
+Do not solve this with arbitrary margins or fixed pixel offsets.
+
+5. HOME PAGE
+
+Give the Home page a complete visual refinement.
+
+Requirements: - Better content hierarchy. - Cleaner post presentation. -
+Improved video and image previews. - Consistent creator information. -
+Better interaction buttons. - Cleaner loading states. - Proper empty
+states. - More natural scrolling.
+
+The page should feel active and polished without becoming visually
+crowded.
+
+6. USER PROFILES
+
+Redesign the profile experience.
+
+The existing profile contains: - Profile banners. - Avatars. - Display
+names. - Usernames. - XP and levels. - Streaks. - Membership
+indicators. - Badges. - Following and follower statistics. - Likes. -
+Profile editing. - Saved videos. - Collections. - Other profile
+features.
+
+Preserve all these features.
+
+Improve their presentation:
+
+PROFILE HEADER - Better banner presentation. - Properly positioned
+avatar. - Cleaner display-name and username hierarchy. - Better
+spacing. - Integrated follow and profile actions.
+
+PROGRESSION - Make XP and level progression visually attractive. -
+Improve the progress bar. - Present streaks and membership indicators
+consistently. - Make badges visually interesting without overwhelming
+the profile.
+
+STATISTICS - Improve the presentation of followers, following and
+likes. - Make statistics interactive where currently supported.
+
+CONTENT - Improve video thumbnails. - Use a consistent content grid. -
+Fix thumbnail sizing and spacing. - Improve saved videos and
+collections.
+
+Profile customization must continue to work and persist correctly.
+
+7. MESSAGING AND INBOX
+
+Completely refine the messaging interface.
+
+Requirements: - Better conversation list. - Proper avatar sizing. -
+Clear unread indicators. - Improved message previews. - Better
+timestamps. - Consistent online indicators. - Improved search. - Cleaner
+message requests. - Better empty states.
+
+Individual conversations should have: - A clean full-screen chat
+experience. - Proper message bubbles. - Clear sender identification. -
+Improved media previews. - GIF support. - Video sharing. - Proper
+keyboard handling. - Smooth scrolling. - A message composer that stays
+accessible.
+
+Preserve existing messaging functionality.
+
+8. SETTINGS
+
+Redesign settings to match the new application identity.
+
+Organize settings into clear sections:
+
+-   Account and personalization.
+-   Appearance and themes.
+-   Playback and sound.
+-   Privacy and safety.
+-   Notifications.
+-   Security.
+-   Connected services.
+-   Application preferences.
+
+Use clean full-width sections instead of stacking excessive bordered
+cards.
+
+Keep the existing account information and settings functionality.
+
+9. SERVERS AND COMMUNITIES
+
+Improve the community experience.
+
+Requirements: - Better community discovery. - Cleaner server listings. -
+Improved server headers. - Better channel navigation. - Improved member
+lists. - Clearer moderation controls. - Better community descriptions. -
+More polished community activity indicators.
+
+Preserve existing community functionality and permissions.
+
+10. PULSE
+
+Give Pulse a more distinctive identity.
+
+Improve: - Activity presentation. - Trending content. - Community
+activity. - Discovery. - Notifications and interactions. - Content
+hierarchy.
+
+Avoid making it look like another generic feed.
+
+11. CREATE EXPERIENCE
+
+Improve the content creation interface.
+
+Requirements: - Clear upload process. - Better media previews. - Clean
+caption editor. - Improved thumbnail selection. - Better visibility
+settings. - Clear publishing actions. - Proper upload progress. -
+Improved error handling.
+
+Keep the existing creator tools and eligibility restrictions.
+
+12. ANIMATIONS AND INTERACTIONS
+
+Introduce restrained, polished animations.
+
+Examples: - Smooth page transitions. - Button interaction feedback. -
+Animated loading indicators. - Subtle tab transitions. - Profile
+transitions. - Video interaction feedback. - Modal transitions. - Smooth
+expandable sections.
+
+Animations must not negatively affect performance on lower-end Android
+devices.
+
+Respect reduced-motion preferences.
+
+13. PERFORMANCE AND RESPONSIVENESS
+
+Hoppic must remain usable on lower-end Android devices.
+
+Requirements: - Avoid unnecessary DOM updates. - Avoid excessive
+animation workloads. - Optimize image loading. - Lazy-load media where
+appropriate. - Avoid unnecessarily large shadows and filters. - Prevent
+layout shifts. - Optimize scrolling. - Avoid memory-heavy rendering. -
+Ensure responsive behaviour across different screen dimensions.
+
+Pay particular attention to mobile browsers and installed web-app
+experiences.
+
+14. FUNCTIONALITY AND DATA PRESERVATION
+
+THIS IS CRITICAL.
+
+Do not sacrifice existing functionality for visual improvements.
+
+Preserve: - Authentication. - Email verification. - Consent
+requirements. - User profiles. - Video uploads. - Video playback. -
+Likes. - Comments. - Follows. - Messaging. - Communities. - XP. -
+Levels. - Streaks. - Badges. - Coins. - Shop. - Pets. - Collections. -
+Notifications. - Moderation. - Staff dashboard. - Privacy controls. -
+Age restrictions. - Creator applications. - Existing database
+relationships. - Existing storage integrations.
+
+Do not delete existing database tables, columns, records or policies.
+
+Do not weaken authentication, authorization, moderation or security.
+
+Never rely exclusively on client-side checks for protected actions.
+
+15. TESTING AND VALIDATION
+
+After implementing the redesign:
+
+1.  Inspect every major page.
+2.  Check mobile layouts.
+3.  Check different viewport sizes.
+4.  Test bottom navigation.
+5.  Test video feed scrolling.
+6.  Test video controls.
+7.  Test profile editing.
+8.  Test messaging.
+9.  Test community navigation.
+10. Test settings.
+11. Check browser console errors.
+12. Check for broken interactions.
+13. Verify existing backend integrations.
+14. Verify that existing user data remains intact.
+
+Fix regressions introduced by the redesign.
+
+16. IMPLEMENTATION STRATEGY
+
+Work directly within the existing Hoppic project.
+
+First inspect the architecture and identify the components responsible
+for each page.
+
+Then establish a consistent design system before applying it across the
+application.
+
+Refactor existing components where necessary rather than introducing
+duplicate implementations.
+
+Do not create fake functionality or placeholder interactions.
+
+Do not remove features simply because they are difficult to redesign.
+
+Do not stop after redesigning the homepage.
+
+The entire application must receive a consistent visual overhaul.
+
+FINAL EXPECTATION
+
+I want Hoppic to feel like a premium, modern, full-screen social
+platform.
+
+The finished experience should have: - A recognizable visual identity. -
+Consistent layouts. - Excellent mobile usability. - A polished video
+experience. - Beautiful user profiles. - Clean messaging. - Cohesive
+navigation. - Smooth interactions. - Reliable functionality.
+
+The most important design rule:
+
+HOPPIC MUST NOT LOOK LIKE A WEBSITE INSIDE AN EMBEDDED CONTAINER.
+
+It should feel like a complete, purpose-built social application.
+
+Take the time to inspect, implement, test and refine the entire
+experience. Prioritize correctness and consistency over rushing the
+update.
+
+RECOMMENDED IMPLEMENTATION ORDER
+
+Implement this in stages: 1. Design system and application shell. 2.
+Video feed and navigation. 3. Profiles, messaging and communities. 4.
+Remaining pages and settings. 5. Performance, regression testing and
+final polish.
+
+Do not attempt a blind, destructive rewrite. Keep existing functionality
+working throughout the update.

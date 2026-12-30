@@ -7,6 +7,7 @@ export type PlatformRole =
   | 'founder'
   | 'executive'
   | 'administrator'
+  | 'developer'
   | 'moderator'
   | 'support'
   | 'triage_lead'

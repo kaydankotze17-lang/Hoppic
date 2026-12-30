@@ -11,6 +11,7 @@ import {
   Award,
   Bell,
   Calendar,
+  ChevronDown,
   Compass,
   Copy,
   Crown,
@@ -18,10 +19,13 @@ import {
   Flame,
   Gift,
   Hash,
+  Headphones,
   Loader2,
   Lock,
   Megaphone,
   MessageCircle,
+  Mic,
+  MicOff,
   Pencil,
   Pin,
   Plus,
@@ -29,6 +33,7 @@ import {
   Reply,
   Search,
   Send,
+  Settings,
   Shield,
   ShieldAlert,
   SmilePlus,
@@ -163,6 +168,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
   const [showEventsDrawer, setShowEventsDrawer] = useState(false);
   const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
+  const [serverMenuOpen, setServerMenuOpen] = useState(false);
+  const [serverBoostExpanded, setServerBoostExpanded] = useState(false);
+  const [vcMuted, setVcMuted] = useState(false);
+  const [vcDeafened, setVcDeafened] = useState(false);
 
   const [filter, setFilter] = useState<'recommended' | 'popular' | 'new'>('recommended');
   const [communitySearch, setCommunitySearch] = useState('');
@@ -1009,58 +1018,247 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             </div>
           ) : activeGroup && (
             <>
-              {/* 2. Channel Sidebar (Desktop permanent, mobile toggle drawer) */}
+              {/* 2. Channel Sidebar (Discord-style layered midnight slate) */}
               <aside
                 className={`${
                   mobileChannelsOpen ? 'fixed inset-y-0 left-[64px] z-40 flex' : 'hidden md:flex'
-                } w-60 shrink-0 flex-col border-r border-black/30 bg-[#091b33]`}
+                } w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#071324]`}
               >
-                {/* Server Header */}
-                <div className="relative border-b border-black/30 bg-[#0a1d36] px-3.5 py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h2 className="truncate text-sm font-bold text-white">{activeGroup.name}</h2>
-                        {activeGroup.ageCategory === 'adult' && <Lock className="h-3 w-3 shrink-0 text-amber-300" />}
-                      </div>
-                      <p className="text-[10px] text-[#75AFFF]">
-                        {activeGroup.memberCount} members · Lv.{activeGroup.level} · {activeGroup.hypePoints} Hype
-                      </p>
+                {/* Clean Discord-style Server Header with Dropdown Menu */}
+                <div className="relative border-b border-white/[0.06] bg-[#071324]">
+                  <button
+                    type="button"
+                    onClick={() => setServerMenuOpen((v) => !v)}
+                    className="flex h-12 w-full items-center justify-between gap-2 px-3.5 text-left transition-colors hover:bg-white/[0.05]"
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <h2 className="truncate text-[14px] font-bold tracking-tight text-white">
+                        {activeGroup.name}
+                      </h2>
+                      {activeGroup.ageCategory === 'adult' && (
+                        <Lock className="h-3 w-3 shrink-0 text-amber-300" />
+                      )}
                     </div>
-                    {mobileChannelsOpen && (
-                      <button type="button" onClick={() => setMobileChannelsOpen(false)} className="text-[#75AFFF] md:hidden">
-                        <X className="h-4 w-4" />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <ChevronDown
+                        className={`h-4 w-4 text-[#84B4EC] transition-transform ${
+                          serverMenuOpen ? 'rotate-180 text-white' : ''
+                        }`}
+                      />
+                      {mobileChannelsOpen && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMobileChannelsOpen(false);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.stopPropagation();
+                              setMobileChannelsOpen(false);
+                            }
+                          }}
+                          className="ml-1 rounded p-0.5 text-[#84B4EC] hover:text-white md:hidden"
+                        >
+                          <X className="h-4 w-4" />
+                        </span>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Server Dropdown Menu (all actions live cleanly here instead of cluttering headers) */}
+                  {serverMenuOpen && (
+                    <div className="absolute inset-x-2 top-[52px] z-50 rounded-xl border border-white/10 bg-[#0b1b32] p-1.5 text-xs shadow-[0_18px_42px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+                      <div className="px-2.5 py-1.5 text-[10px] font-medium text-[#84B4EC] border-b border-white/[0.07] mb-1 flex items-center justify-between">
+                        <span>{activeGroup.memberCount} members</span>
+                        <span className="font-mono-nums text-[#00CFFF]">Lv.{activeGroup.level} · {activeGroup.hypePoints} Hype</span>
+                      </div>
+
+                      {activeGroup.viewerJoined && (
+                        <button
+                          type="button"
+                          onClick={() => setServerBoostExpanded((v) => !v)}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left font-semibold text-amber-300 hover:bg-amber-500/15"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Flame className="h-3.5 w-3.5" />
+                            Boost Server
+                          </span>
+                          <span className="text-[10px] opacity-80">Code</span>
+                        </button>
+                      )}
+                      {serverBoostExpanded && activeGroup.viewerJoined && (
+                        <div className="mx-1 mb-1 flex gap-1 rounded-lg bg-[#040a14] p-1.5">
+                          <input
+                            type="text"
+                            value={promoInput}
+                            onChange={(e) => setPromoInput(e.target.value)}
+                            placeholder="Hype code..."
+                            className="min-w-0 flex-1 rounded bg-transparent px-1.5 text-[11px] text-white placeholder:text-[#84B4EC] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void handleRedeemPromo();
+                              setServerBoostExpanded(false);
+                              setServerMenuOpen(false);
+                            }}
+                            className="rounded bg-amber-500 px-2 py-1 text-[10px] font-bold text-black"
+                          >
+                            Apply
+                          </button>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInviteOpen(true);
+                          setServerMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#75AFFF] hover:bg-[#1677FF] hover:text-white"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <UserPlus className="h-3.5 w-3.5" />
+                          Invite People
+                        </span>
                       </button>
-                    )}
-                  </div>
-                  <div className="mt-2.5 flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void handleJoinToggle(activeGroup.id)}
-                      className={`flex-1 rounded-md py-1.5 text-[11px] font-bold transition-colors ${
-                        activeGroup.viewerJoined
-                          ? 'bg-[#123B68] text-[#ECF6FF] hover:bg-[#4e5058]'
-                          : 'bg-[#1677FF] text-white hover:bg-[#125ecc]'
-                      }`}
-                    >
-                      {activeGroup.viewerJoined ? `Joined · ${activeGroup.viewerRole || 'Member'}` : 'Join Server'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInviteOpen((v) => !v)}
-                      title="Invite Member"
-                      className="rounded-md bg-[#123B68] px-2 text-[#ECF6FF] hover:bg-[#4e5058]"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+
+                      {canManageServer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreateChannelOpen(true);
+                            setServerMenuOpen(false);
+                          }}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Plus className="h-3.5 w-3.5 text-[#84B4EC]" />
+                            Create Channel
+                          </span>
+                        </button>
+                      )}
+
+                      <div className="my-1 border-t border-white/[0.07]" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowEventsDrawer(true);
+                          setServerMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                          Server Events
+                        </span>
+                        {activeEvents.length > 0 && (
+                          <span className="rounded bg-[#1677FF]/30 px-1.5 text-[10px] font-bold text-[#C8EBFF]">
+                            {activeEvents.length}
+                          </span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHubDrawerTab('giveaways');
+                          setServerMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Gift className="h-3.5 w-3.5 text-pink-400" />
+                          Giveaways
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHubDrawerTab('perks');
+                          setServerMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Sparkles className="h-3.5 w-3.5 text-[#00CFFF]" />
+                          Server Perks
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRolesModalOpen(true);
+                          setServerMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-medium text-[#EEF6FF] hover:bg-white/[0.08]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Settings className="h-3.5 w-3.5 text-[#84B4EC]" />
+                          Server Settings & Roles
+                        </span>
+                      </button>
+
+                      <div className="my-1 border-t border-white/[0.07]" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleJoinToggle(activeGroup.id);
+                          setServerMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 font-semibold ${
+                          activeGroup.viewerJoined
+                            ? 'text-rose-300 hover:bg-rose-500/15'
+                            : 'text-emerald-300 hover:bg-emerald-500/15'
+                        }`}
+                      >
+                        <span>
+                          {activeGroup.viewerJoined
+                            ? `Leave Server (${activeGroup.viewerRole || 'Member'})`
+                            : 'Join Server'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServerMenuOpen(false);
+                          onOpenReportModal({
+                            targetType: 'group',
+                            targetId: activeGroup.id,
+                            targetLabel: activeGroup.name,
+                          });
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 font-medium text-rose-300/90 hover:bg-rose-500/15"
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        <span>Report Server</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Categorized Channels */}
                 <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
+                  {!activeGroup.viewerJoined && (
+                    <button
+                      type="button"
+                      onClick={() => void handleJoinToggle(activeGroup.id)}
+                      className="w-full rounded-lg bg-[#1677FF] py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1e80ff]"
+                    >
+                      Join Server
+                    </button>
+                  )}
+
                   {groupedChannels.map(([categoryName, chans]) => (
                     <div key={categoryName} className="space-y-0.5">
-                      <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#75AFFF]">
+                      <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#84B4EC]/80">
                         <span>{categoryName}</span>
                         {canManageServer && (
                           <button
@@ -1094,114 +1292,130 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                               setActiveChannelId(ch.id);
                               setMobileChannelsOpen(false);
                               setReplyingTo(null);
+                              setServerMenuOpen(false);
                             }}
-                            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium transition-colors ${
+                            className={`group flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px] font-medium transition-colors ${
                               active
-                                ? 'bg-[#123B68] text-white'
-                                : 'text-[#75AFFF] hover:bg-[#102b4d] hover:text-[#ECF6FF]'
+                                ? 'bg-[#112a4e] text-white'
+                                : 'text-[#84B4EC] hover:bg-white/[0.05] hover:text-[#EEF6FF]'
                             }`}
                           >
-                            <Icon className="h-4 w-4 shrink-0 opacity-80" />
-                            <span className="truncate">{ch.name}</span>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Icon
+                                className={`h-4 w-4 shrink-0 ${
+                                  active
+                                    ? ch.kind === 'voice'
+                                      ? 'text-emerald-400'
+                                      : 'text-[#00CFFF]'
+                                    : 'opacity-70 group-hover:opacity-100'
+                                }`}
+                              />
+                              <span className="truncate">{ch.name}</span>
+                            </span>
                           </button>
                         );
                       })}
                     </div>
                   ))}
-
-                  {/* Events Shortcut */}
-                  <div className="border-t border-white/10 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowEventsDrawer((v) => !v)}
-                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-semibold text-[#B8E7FF] hover:bg-[#102b4d] hover:text-white"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Calendar className="h-4 w-4 text-emerald-400" />
-                        Server Events
-                      </span>
-                      <span className="rounded bg-[#1677FF] px-1.5 text-[10px] font-bold text-white">
-                        {activeEvents.length}
-                      </span>
-                    </button>
-                    {activeGroup.viewerJoined && (
-                      <div className="mt-2 px-1 space-y-1.5">
-                        <div className="flex gap-1">
-                          <input
-                            type="text"
-                            value={promoInput}
-                            onChange={(e) => setPromoInput(e.target.value)}
-                            placeholder="Hype code..."
-                            className="min-w-0 flex-1 rounded bg-[#050f1e] px-2 py-1 text-[11px] text-white placeholder:text-[#75AFFF]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleRedeemPromo()}
-                            className="rounded bg-amber-500 px-2 py-1 text-[10px] font-bold text-black"
-                          >
-                            Boost
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
                 </div>
 
-                {/* Bottom User Panel (Discord style) */}
-                <div className="flex items-center gap-2 border-t border-black/40 bg-[#0a1d36] px-2.5 py-2">
-                  <AvatarWithDecor
-                    avatarUrl={currentUser?.avatarUrl}
-                    displayName={currentUser?.displayName || 'Guest'}
-                    username={currentUser?.username || 'guest'}
-                    decorId={currentUser?.equippedAvatarDecorId}
-                    size="xs"
-                  />
+                {/* Bottom User Panel (authentic Discord voice/settings dock) */}
+                <div className="flex h-[54px] shrink-0 items-center gap-2 border-t border-white/[0.06] bg-[#040a14]/90 px-2.5">
+                  <div className="relative shrink-0">
+                    <AvatarWithDecor
+                      avatarUrl={currentUser?.avatarUrl}
+                      displayName={currentUser?.displayName || 'Guest'}
+                      username={currentUser?.username || 'guest'}
+                      decorId={currentUser?.equippedAvatarDecorId}
+                      size="xs"
+                    />
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#040a14] ${
+                        currentUser ? 'bg-emerald-400' : 'bg-slate-500'
+                      }`}
+                    />
+                  </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-white">
-                      {currentUser?.displayName || 'Guest Viewer'}
+                    <div className="truncate text-xs font-bold text-white leading-tight">
+                      {currentUser?.displayName || 'Guest'}
                     </div>
-                    <div className="truncate text-[10px] text-[#10b981]">
-                      {currentUser ? '● Online' : 'Sign in to chat'}
+                    <div className="truncate text-[10px] text-[#84B4EC] leading-tight">
+                      {currentUser ? (vcDeafened ? 'Deafened' : vcMuted ? 'Muted' : 'Online') : 'Viewing'}
                     </div>
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      title={vcMuted ? 'Unmute Mic' : 'Mute Mic'}
+                      onClick={() => setVcMuted((v) => !v)}
+                      className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                        vcMuted || vcDeafened
+                          ? 'bg-rose-500/20 text-rose-400'
+                          : 'text-[#84B4EC] hover:bg-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      {vcMuted || vcDeafened ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      title={vcDeafened ? 'Undeafen' : 'Deafen'}
+                      onClick={() => setVcDeafened((v) => !v)}
+                      className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                        vcDeafened
+                          ? 'bg-rose-500/20 text-rose-400'
+                          : 'text-[#84B4EC] hover:bg-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      <Headphones className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Server Settings & Roles"
+                      onClick={() => setRolesModalOpen(true)}
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-[#84B4EC] transition-colors hover:bg-white/[0.08] hover:text-white"
+                    >
+                      <Settings className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               </aside>
 
-              {/* 3. Main Message Stage */}
-              <section className="flex min-w-0 flex-1 flex-col bg-[#071426]">
-                {/* Channel Top Bar */}
-                <header className="flex shrink-0 items-center justify-between gap-2 border-b border-black/30 bg-[#071426] px-3 py-2.5 sm:px-4">
+              {/* 3. Main Message Stage (authentic Discord calm slate-sapphire surface) */}
+              <section className="flex min-w-0 flex-1 flex-col bg-[#0a182d]">
+                {/* Minimal Discord Channel Top Bar */}
+                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0a182d] px-3 sm:px-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setMobileChannelsOpen(true)}
-                      className="rounded bg-[#091b33] p-1.5 text-[#ECF6FF] md:hidden"
+                      className="rounded-md bg-white/[0.06] p-1.5 text-[#EEF6FF] md:hidden"
                       aria-label="Open channels"
                     >
                       <Hash className="h-4 w-4" />
                     </button>
                     {activeChannel?.kind === 'announcement' ? (
-                      <Megaphone className="h-5 w-5 shrink-0 text-[#75AFFF]" />
+                      <Megaphone className="h-5 w-5 shrink-0 text-[#84B4EC]" />
                     ) : activeChannel?.kind === 'voice' ? (
                       <Volume2 className="h-5 w-5 shrink-0 text-emerald-400" />
                     ) : (
-                      <Hash className="h-5 w-5 shrink-0 text-[#75AFFF]" />
+                      <Hash className="h-5 w-5 shrink-0 text-[#84B4EC]" />
                     )}
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-bold text-white">{activeChannel?.name || 'general'}</h3>
-                      {activeChannel?.description && (
-                        <p className="hidden truncate text-[11px] text-[#75AFFF] sm:block">{activeChannel.description}</p>
-                      )}
-                    </div>
+                    <h3 className="truncate text-[14px] font-bold text-white">{activeChannel?.name || 'general'}</h3>
+                    {activeChannel?.description && (
+                      <>
+                        <span className="hidden h-4 w-px bg-white/10 sm:block" />
+                        <p className="hidden truncate text-xs text-[#84B4EC]/80 sm:block">{activeChannel.description}</p>
+                      </>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       title="Pinned Messages"
                       onClick={() => setShowPinnedDrawer((v) => !v)}
-                      className={`inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold ${
-                        showPinnedDrawer ? 'bg-[#123B68] text-white' : 'text-[#B8E7FF] hover:bg-[#123B68]'
+                      className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold transition-colors ${
+                        showPinnedDrawer ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <Pin className="h-4 w-4" />
@@ -1211,70 +1425,29 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       type="button"
                       title="Search Messages"
                       onClick={() => setMsgSearchOpen((v) => !v)}
-                      className={`flex h-8 w-8 items-center justify-center rounded ${
-                        msgSearchOpen ? 'bg-[#123B68] text-white' : 'text-[#B8E7FF] hover:bg-[#123B68]'
+                      className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                        msgSearchOpen ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <Search className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
-                      title="Roles & Moderation"
-                      onClick={() => setRolesModalOpen(true)}
-                      className="inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold text-[#B8E7FF] hover:bg-[#123B68] hover:text-white"
-                    >
-                      <Shield className="h-4 w-4 text-[#00CFFF]" />
-                      <span className="hidden sm:inline">Roles</span>
-                    </button>
-                    <button
-                      type="button"
-                      title="Giveaways"
-                      onClick={() => setHubDrawerTab('giveaways')}
-                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68]"
-                    >
-                      <Gift className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Server Perks & Settings"
-                      onClick={() => setHubDrawerTab('perks')}
-                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68]"
-                    >
-                      <Sparkles className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Events"
-                      onClick={() => setShowEventsDrawer((v) => !v)}
-                      className={`flex h-8 w-8 items-center justify-center rounded ${
-                        showEventsDrawer ? 'bg-[#123B68] text-white' : 'text-[#B8E7FF] hover:bg-[#123B68]'
-                      }`}
-                    >
-                      <Calendar className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Toggle Member List"
+                      title="Member List"
                       onClick={() => setShowMembersRail((v) => !v)}
-                      className={`hidden h-8 w-8 items-center justify-center rounded lg:flex ${
-                        showMembersRail ? 'bg-[#123B68] text-white' : 'text-[#B8E7FF] hover:bg-[#123B68]'
+                      className={`hidden h-8 w-8 items-center justify-center rounded-md transition-colors lg:flex ${
+                        showMembersRail ? 'bg-[#112a4e] text-white' : 'text-[#84B4EC] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       <Users className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
-                      title="Report Server"
-                      onClick={() =>
-                        onOpenReportModal({
-                          targetType: 'group',
-                          targetId: activeGroup.id,
-                          targetLabel: activeGroup.name,
-                        })
-                      }
-                      className="flex h-8 w-8 items-center justify-center rounded text-[#B8E7FF] hover:bg-[#123B68] hover:text-red-300"
+                      title="Server Settings & Roles"
+                      onClick={() => setRolesModalOpen(true)}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-[#84B4EC] transition-colors hover:bg-white/[0.06] hover:text-white"
                     >
-                      <ShieldAlert className="h-4 w-4" />
+                      <Settings className="h-4 w-4" />
                     </button>
                   </div>
                 </header>
@@ -1501,7 +1674,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       ) : channelMessages.length === 0 ? (
                         <p className="text-xs text-[#75AFFF]">Quiet in here… send the first message in #{activeChannel?.name}!</p>
                       ) : (
-                        channelMessages.map((m) => {
+                        channelMessages.map((m, msgIdx) => {
+                          const prevMsg = msgIdx > 0 ? channelMessages[msgIdx - 1] : null;
+                          const isGrouped =
+                            Boolean(prevMsg) &&
+                            !m.replyPreview &&
+                            prevMsg!.senderId === m.senderId &&
+                            Math.abs(Date.parse(m.createdAt) - Date.parse(prevMsg!.createdAt)) < 5 * 60 * 1000;
                           const senderMem = memberById.get(m.senderId);
                           const senderCustomRoles = (senderMem?.customRoleIds || [])
                             .map((rid) => customRolesById.get(rid))
@@ -1517,66 +1696,76 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           <div
                             key={m.id}
                             onClick={() => setActiveActionMsgId((cur) => (cur === m.id ? null : m.id))}
-                            className="group relative flex gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-[#0d223e]"
+                            className={`group relative flex gap-3 rounded-md px-2 transition-colors hover:bg-white/[0.035] ${
+                              isGrouped ? 'py-0.5' : 'mt-2.5 pt-1 pb-0.5'
+                            }`}
                           >
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenCreatorProfile?.(m.senderId);
-                              }}
-                              className="mt-0.5 shrink-0"
-                            >
-                              <AvatarWithDecor
-                                avatarUrl={m.senderAvatarUrl}
-                                displayName={m.senderDisplayName}
-                                username={m.senderUsername}
-                                size="xs"
-                              />
-                            </button>
+                            {isGrouped ? (
+                              <span className="w-8 shrink-0 text-right font-mono-nums text-[9px] text-transparent transition-colors group-hover:text-[#84B4EC]/70 pt-0.5 select-none">
+                                {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenCreatorProfile?.(m.senderId);
+                                }}
+                                className="mt-0.5 shrink-0"
+                              >
+                                <AvatarWithDecor
+                                  avatarUrl={m.senderAvatarUrl}
+                                  displayName={m.senderDisplayName}
+                                  username={m.senderUsername}
+                                  size="xs"
+                                />
+                              </button>
+                            )}
 
                             <div className="min-w-0 flex-1">
                               {m.replyPreview && (
-                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[#75AFFF]">
+                                <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[#84B4EC]">
                                   <Reply className="h-3 w-3 rotate-180" />
-                                  <span className="font-semibold text-[#ECF6FF]">@{m.replyPreview.senderUsername}</span>
+                                  <span className="font-semibold text-[#EEF6FF]">@{m.replyPreview.senderUsername}</span>
                                   <span className="truncate max-w-xs opacity-80">{m.replyPreview.body}</span>
                                 </div>
                               )}
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenCreatorProfile?.(m.senderId);
-                                  }}
-                                  className={`text-sm font-bold hover:underline ${!primaryColor ? ROLE_COLOR[m.senderRole] || 'text-white' : ''}`}
-                                  style={primaryColor ? { color: primaryColor } : undefined}
-                                >
-                                  {m.senderDisplayName || m.senderUsername}
-                                </button>
-                                <span className="rounded bg-white/10 px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#ECF6FF]">
-                                  {m.senderRole}
-                                </span>
-                                {senderCustomRoles.slice(0, 2).map((r) => (
-                                  <span
-                                    key={r.id}
-                                    className="rounded-full px-1.5 py-0.5 text-[9px] font-bold"
-                                    style={{
-                                      backgroundColor: `${r.color}25`,
-                                      color: r.color,
-                                      border: `1px solid ${r.color}55`,
+                              {!isGrouped && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenCreatorProfile?.(m.senderId);
                                     }}
+                                    className={`text-sm font-bold hover:underline ${!primaryColor ? ROLE_COLOR[m.senderRole] || 'text-white' : ''}`}
+                                    style={primaryColor ? { color: primaryColor } : undefined}
                                   >
-                                    {r.name}
+                                    {m.senderDisplayName || m.senderUsername}
+                                  </button>
+                                  <span className="rounded bg-white/[0.08] px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#C8EBFF]">
+                                    {m.senderRole}
                                   </span>
-                                ))}
-                                {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
-                                <span className="text-[10px] text-[#75AFFF]">
-                                  {formatCommentDateTime(m.createdAt)}
-                                  {m.editedAt ? ' (edited)' : ''}
-                                </span>
-                              </div>
+                                  {senderCustomRoles.slice(0, 2).map((r) => (
+                                    <span
+                                      key={r.id}
+                                      className="rounded-full px-1.5 py-0.5 text-[9px] font-bold"
+                                      style={{
+                                        backgroundColor: `${r.color}25`,
+                                        color: r.color,
+                                        border: `1px solid ${r.color}55`,
+                                      }}
+                                    >
+                                      {r.name}
+                                    </span>
+                                  ))}
+                                  {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
+                                  <span className="text-[10px] text-[#84B4EC]/75">
+                                    {formatCommentDateTime(m.createdAt)}
+                                    {m.editedAt ? ' (edited)' : ''}
+                                  </span>
+                                </div>
+                              )}
 
                               {editingMsgId === m.id ? (
                                 <form

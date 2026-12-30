@@ -8571,6 +8571,7 @@ register('POST', '/api/staff/users/:id/action', async (ctx) => {
     const assignableRoles: PlatformRole[] = [
       'executive',
       'administrator',
+      'developer',
       'moderator',
       'support',
       'triage_lead',
@@ -12373,6 +12374,214 @@ register('GET', '/api/dev/overview', (ctx) => {
     totalBots,
     totalInvocations,
     apiBasePath: '/api/groups/:groupId/bots/:botId/run',
+    hasDevClearance: canTeamManageEngineering(actor.role, actor.teams),
+    role: actor.role,
+  });
+});
+
+// Helper: mask stored secret token cleanly without leaking key material
+function maskSecretToken(raw?: string | null): string {
+  const token = (raw || '').trim();
+  if (!token) return '';
+  if (token.length <= 10) return `${token.slice(0, 2)}••••••`;
+  return `${token.slice(0, 6)}••••••••${token.slice(-4)}`;
+}
+
+// Helper: server-side Puter AI call via Puter API driver endpoint
+async function callPuterAiCompletion(options: {
+  token: string;
+  model: string;
+  prompt: string;
+  systemInstruction?: string;
+}): Promise<{ ok: boolean; reply?: string; error?: string; status?: number }> {
+  const { token, model, prompt, systemInstruction } = options;
+  const messages = [
+    ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+    { role: 'user', content: prompt },
+  ];
+  try {
+    const resp = await fetch('https://api.puter.com/drivers/call', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        interface: 'puter-chat-completion',
+        driver: 'openai-completion',
+        method: 'complete',
+        args: {
+          messages,
+          model: model || 'gpt-4o-mini',
+        },
+      }),
+    });
+    const rawText = await resp.text();
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!resp.ok) {
+      const errMsg =
+        (parsed as { message?: string; error?: string } | null)?.message ||
+        (parsed as { error?: string } | null)?.error ||
+        `Puter AI returned HTTP ${resp.status}`;
+      return { ok: false, error: errMsg, status: resp.status };
+    }
+    const obj = parsed as {
+      result?: { message?: { content?: string }; text?: string };
+      message?: { content?: string };
+      text?: string;
+      success?: boolean;
+      error?: { message?: string } | string;
+    } | null;
+    if (obj?.success === false) {
+      const msg =
+        typeof obj.error === 'string'
+          ? obj.error
+          : obj.error?.message || 'Puter AI rejected the request.';
+      return { ok: false, error: msg, status: 400 };
+    }
+    const reply =
+      obj?.result?.message?.content ||
+      obj?.result?.text ||
+      obj?.message?.content ||
+      obj?.text ||
+      '';
+    if (!reply.trim()) {
+      return { ok: false, error: 'Puter AI returned an empty response.', status: 502 };
+    }
+    return { ok: true, reply: reply.trim() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach Puter AI upstream.',
+      status: 502,
+    };
+  }
+}
+
+// Dev Station: Puter AI token & model configuration (strictly Developer / Founder / Engineering only)
+register('GET', '/api/dev/puter', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const cfg = ctx.db.devConfig || {};
+  const hasToken = Boolean(cfg.puterAiToken && cfg.puterAiToken.trim().length > 0);
+  return jsonResponse({
+    configured: hasToken,
+    tokenMasked: hasToken ? maskSecretToken(cfg.puterAiToken) : '',
+    model: cfg.puterAiModel || 'gpt-4o-mini',
+    enabled: Boolean(cfg.puterAiEnabled && hasToken),
+    updatedAt: cfg.updatedAt || null,
+    updatedBy: cfg.updatedBy || null,
+  });
+});
+
+register('PUT', '/api/dev/puter', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const clearToken = Boolean(body['clearToken']);
+  const incomingToken = typeof body['token'] === 'string' ? body['token'].trim() : '';
+  const allowedModels = [
+    'gpt-4o-mini',
+    'gpt-4o',
+    'claude-3-5-sonnet',
+    'claude-3-7-sonnet',
+    'deepseek-chat',
+    'gemini-2.0-flash',
+    'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo',
+  ];
+  const requestedModel = typeof body['model'] === 'string' ? body['model'].trim() : '';
+  const model = allowedModels.includes(requestedModel)
+    ? requestedModel
+    : ctx.db.devConfig?.puterAiModel || 'gpt-4o-mini';
+
+  const prev = ctx.db.devConfig || {};
+  const nextToken = clearToken
+    ? ''
+    : incomingToken.length > 0
+    ? incomingToken.slice(0, 2048)
+    : prev.puterAiToken || '';
+
+  const enabled = nextToken
+    ? typeof body['enabled'] === 'boolean'
+      ? body['enabled']
+      : prev.puterAiEnabled ?? true
+    : false;
+
+  ctx.db.devConfig = {
+    puterAiToken: nextToken,
+    puterAiModel: model,
+    puterAiEnabled: enabled,
+    updatedAt: new Date().toISOString(),
+    updatedBy: actor.username,
+  };
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    clearToken ? 'PUTER_AI_TOKEN_CLEARED' : incomingToken ? 'PUTER_AI_TOKEN_UPDATED' : 'PUTER_AI_CONFIG_UPDATED',
+    'platform',
+    'puter_ai',
+    `Puter AI updated (model: ${model}, enabled: ${enabled}, token: ${nextToken ? 'configured' : 'cleared'}).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+
+  return jsonResponse({
+    configured: Boolean(nextToken),
+    tokenMasked: nextToken ? maskSecretToken(nextToken) : '',
+    model,
+    enabled,
+    updatedAt: ctx.db.devConfig.updatedAt,
+    updatedBy: ctx.db.devConfig.updatedBy,
+  });
+});
+
+register('POST', '/api/dev/puter/test', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const prompt = String(body['prompt'] || '').trim().slice(0, 2000);
+  if (!prompt) {
+    return jsonResponse({ error: 'Please enter a test prompt.' }, 400);
+  }
+  const cfg = ctx.db.devConfig || {};
+  const token = (cfg.puterAiToken || '').trim();
+  if (!token) {
+    return jsonResponse({ error: 'Save your Puter AI token first before running a live test.' }, 400);
+  }
+  const model = typeof body['model'] === 'string' && body['model'].trim()
+    ? body['model'].trim().slice(0, 80)
+    : cfg.puterAiModel || 'gpt-4o-mini';
+
+  const result = await callPuterAiCompletion({
+    token,
+    model,
+    prompt,
+    systemInstruction: 'You are Puter AI running inside HopPic Dev Station. Respond concisely and clearly.',
+  });
+  if (!result.ok) {
+    return jsonResponse({ error: result.error || 'Puter AI test failed.' }, result.status || 502);
+  }
+  return jsonResponse({
+    reply: result.reply,
+    model,
+    provider: 'puter',
   });
 });
 
@@ -12691,12 +12900,38 @@ async function handleHopPicAiRequest(ctx: Parameters<RouteHandler>[0]): Promise<
     })
     .filter((entry): entry is { role: 'user_input' | 'model_output'; text: string } => entry !== null);
 
+  const puterCfg = ctx.db.devConfig;
+  const puterToken = (puterCfg?.puterAiToken || '').trim();
+  const shouldUsePuter = Boolean(puterCfg?.puterAiEnabled && puterToken);
   const apiKey = getEnvVar('GEMINI_API_KEY', ctx.adapter.env);
+
+  if (!apiKey && shouldUsePuter) {
+    const puterRes = await callPuterAiCompletion({
+      token: puterToken,
+      model: puterCfg?.puterAiModel || 'gpt-4o-mini',
+      prompt,
+      systemInstruction: AI_MODE_INSTRUCTIONS[mode],
+    });
+    if (puterRes.ok && puterRes.reply) {
+      return jsonResponse({
+        reply: puterRes.reply,
+        provider: 'puter',
+        mode,
+        thinkingLevel,
+        model: puterCfg?.puterAiModel || 'gpt-4o-mini',
+      });
+    }
+    return jsonResponse(
+      { error: puterRes.error || 'Puter AI could not respond right now.', provider: 'error' },
+      puterRes.status || 502,
+    );
+  }
+
   if (!apiKey) {
     return jsonResponse(
       {
         error:
-          'HopPic AI is not connected yet because GEMINI_API_KEY is not configured on the server. Browse Offline Quick Guides below while it is offline.',
+          'HopPic AI is not connected yet. Configure GEMINI_API_KEY on the server or paste a Puter AI token inside Dev Station.',
         provider: 'unconfigured',
       },
       503,

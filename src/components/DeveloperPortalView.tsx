@@ -14,12 +14,15 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Globe2,
+  HeartPulse,
   KeyRound,
   Layers,
   Play,
   Plus,
   RefreshCw,
   Save,
+  Send,
   Server,
   Sparkles,
   Terminal,
@@ -27,13 +30,36 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { canTeamManageEngineering } from '../shared/security';
+import { formatRoleLabel } from '../lib/themes';
+import { StaffSeoStudioCard } from './StaffSeoStudioCard';
 import type {
   CommunityBotCommand,
   CommunityBotRecord,
+  PlatformConfigState,
   PrivateAccountDetails,
 } from '../shared/types';
 
-type DevTab = 'apps' | 'commands' | 'runner' | 'docs' | 'oauth';
+type DevTab = 'apps' | 'commands' | 'runner' | 'oauth' | 'docs' | 'puter' | 'health' | 'seo';
+
+const PUTER_MODELS = [
+  { id: 'gpt-4o-mini', label: 'GPT-4o mini (Fast)' },
+  { id: 'gpt-4o', label: 'GPT-4o (Flagship)' },
+  { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet' },
+  { id: 'claude-3-7-sonnet', label: 'Claude 3.7 Sonnet' },
+  { id: 'deepseek-chat', label: 'DeepSeek Chat' },
+  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+  { id: 'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo', label: 'Llama 3.1 70B' },
+];
+
+interface DevSystemHealth {
+  status: string;
+  runtime: string;
+  database: { provider: string; schemaVersion: string };
+  objectStorage: { activeProvider: string; maxDirectUploadBytes: number };
+  cacheAndBandwidth: { hitRatePct: number; bandwidthServedBytes: number };
+  processingQueue: { readyCount: number; pendingCount: number; failedCount: number };
+}
 
 interface DevServerSummary {
   id: string;
@@ -104,6 +130,27 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
   // Docs language selector
   const [docLang, setDocLang] = useState<'curl' | 'js' | 'python'>('js');
 
+  // Dev Station: Puter AI state (server-side token storage, strictly masked on read)
+  const hasDevClearance = Boolean(
+    currentUser && canTeamManageEngineering(currentUser.role, currentUser.teams),
+  );
+  const [puterConfigured, setPuterConfigured] = useState(false);
+  const [puterTokenMasked, setPuterTokenMasked] = useState('');
+  const [puterTokenDraft, setPuterTokenDraft] = useState('');
+  const [puterModel, setPuterModel] = useState('gpt-4o-mini');
+  const [puterEnabled, setPuterEnabled] = useState(false);
+  const [puterUpdatedBy, setPuterUpdatedBy] = useState<string | null>(null);
+  const [puterSaving, setPuterSaving] = useState(false);
+  const [puterPrompt, setPuterPrompt] = useState('Say hello from HopPic Dev Station in one crisp sentence.');
+  const [puterTesting, setPuterTesting] = useState(false);
+  const [puterReply, setPuterReply] = useState<string | null>(null);
+
+  // Dev Station: System Health & SEO config state (moved out of Staff Dashboard)
+  const [healthData, setHealthData] = useState<DevSystemHealth | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [seoConfig, setSeoConfig] = useState<PlatformConfigState | null>(null);
+  const [seoLoading, setSeoLoading] = useState(false);
+
   const notify = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
@@ -148,6 +195,120 @@ export const DeveloperPortalView: React.FC<DeveloperPortalViewProps> = ({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  const loadPuterConfig = useCallback(async () => {
+    if (!currentUser || !hasDevClearance) return;
+    try {
+      const res = await apiRequest<{
+        configured: boolean;
+        tokenMasked: string;
+        model: string;
+        enabled: boolean;
+        updatedBy: string | null;
+      }>('/api/dev/puter');
+      setPuterConfigured(Boolean(res.configured));
+      setPuterTokenMasked(res.tokenMasked || '');
+      setPuterModel(res.model || 'gpt-4o-mini');
+      setPuterEnabled(Boolean(res.enabled));
+      setPuterUpdatedBy(res.updatedBy || null);
+    } catch {
+      // ignore if user lacks clearance
+    }
+  }, [currentUser, hasDevClearance]);
+
+  const loadDevHealth = useCallback(async () => {
+    if (!currentUser || !hasDevClearance) return;
+    setHealthLoading(true);
+    try {
+      const res = await apiRequest<{ health: DevSystemHealth }>('/api/staff/system-health');
+      setHealthData(res.health);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load system health.');
+    } finally {
+      setHealthLoading(false);
+    }
+  }, [currentUser, hasDevClearance]);
+
+  const loadSeoConfig = useCallback(async () => {
+    if (!currentUser || !hasDevClearance) return;
+    setSeoLoading(true);
+    try {
+      const res = await apiRequest<{ config: PlatformConfigState }>('/api/staff/overview');
+      if (res.config) setSeoConfig(res.config);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load SEO configuration.');
+    } finally {
+      setSeoLoading(false);
+    }
+  }, [currentUser, hasDevClearance]);
+
+  useEffect(() => {
+    if (hasDevClearance) {
+      void loadPuterConfig();
+    }
+  }, [hasDevClearance, loadPuterConfig]);
+
+  useEffect(() => {
+    if (devTab === 'health' && hasDevClearance) {
+      void loadDevHealth();
+    }
+    if (devTab === 'seo' && hasDevClearance && !seoConfig) {
+      void loadSeoConfig();
+    }
+  }, [devTab, hasDevClearance, loadDevHealth, loadSeoConfig, seoConfig]);
+
+  async function handleSavePuterConfig(clearToken = false) {
+    setPuterSaving(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{
+        configured: boolean;
+        tokenMasked: string;
+        model: string;
+        enabled: boolean;
+        updatedBy: string | null;
+      }>('/api/dev/puter', {
+        method: 'PUT',
+        body: JSON.stringify({
+          token: clearToken ? '' : puterTokenDraft.trim(),
+          clearToken,
+          model: puterModel,
+          enabled: clearToken ? false : puterEnabled || Boolean(puterTokenDraft.trim()),
+        }),
+      });
+      setPuterConfigured(Boolean(res.configured));
+      setPuterTokenMasked(res.tokenMasked || '');
+      setPuterModel(res.model || 'gpt-4o-mini');
+      setPuterEnabled(Boolean(res.enabled));
+      setPuterUpdatedBy(res.updatedBy || null);
+      setPuterTokenDraft('');
+      notify(clearToken ? 'Puter AI token cleared' : 'Puter AI configuration saved securely');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Puter AI settings.');
+    } finally {
+      setPuterSaving(false);
+    }
+  }
+
+  async function handleTestPuterPrompt(e: React.FormEvent) {
+    e.preventDefault();
+    if (!puterPrompt.trim()) return;
+    setPuterTesting(true);
+    setPuterReply(null);
+    setError(null);
+    try {
+      const res = await apiRequest<{ reply: string; model: string }>('/api/dev/puter/test', {
+        method: 'POST',
+        body: JSON.stringify({ prompt: puterPrompt.trim(), model: puterModel }),
+      });
+      setPuterReply(res.reply);
+      notify(`Puter AI responded (${res.model})`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Puter AI test failed.');
+    } finally {
+      setPuterTesting(false);
+    }
+  }
 
   const activeServer = useMemo(
     () => servers.find((s) => s.id === selectedServerId) || servers[0] || null,
@@ -325,17 +486,17 @@ console.log(payload);`;
             <Terminal className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-black tracking-tight text-[var(--hp-text)]">
-            HopPic Developer Portal
+            HopPic Dev Station
           </h1>
           <p className="text-sm text-[var(--hp-muted)]">
-            Build community bots, configure slash commands, copy API tokens, and test live webhooks across your HopPic servers.
+            Build community bots, configure Puter AI, monitor platform health, and manage search indexing from one unified engineering workspace.
           </p>
           <button
             type="button"
             onClick={onRequireAuth}
             className="min-h-[44px] rounded-xl bg-[#1677FF] px-6 text-sm font-bold text-white transition hover:brightness-110"
           >
-            Sign In to Open Dev Portal
+            Sign In to Open Dev Station
           </button>
         </div>
       </div>
@@ -343,29 +504,38 @@ console.log(payload);`;
   }
 
   return (
-    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-hidden bg-[#060f1f] text-[#ECF6FF] lg:flex-row">
-      {/* Left Discord-Dev-style Navigation Rail */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-white/10 bg-[#071426] p-4 lg:w-64 lg:border-r lg:border-b-0">
+    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-hidden bg-[#040a14] text-[#EEF6FF] lg:flex-row">
+      {/* Left Electric Sapphire 2.0 Navigation Rail */}
+      <aside className="flex w-full shrink-0 flex-col border-b border-white/[0.07] bg-[#071324] p-4 lg:w-64 lg:border-r lg:border-b-0">
         <div className="flex items-center gap-2.5 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] text-[#071426] shadow-md">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#1677FF] via-[#00CFFF] to-[#7C5CFF] text-[#040a14] shadow-md">
             <Code2 className="h-5 w-5" />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-black tracking-tight text-white">
-              Developer Portal
+              Dev Station
             </div>
-            <div className="text-[11px] text-[#75AFFF]">HopPic Bot &amp; API Suite</div>
+            <div className="text-[11px] text-[#84B4EC]">
+              {hasDevClearance ? `${formatRoleLabel(currentUser.role)} Clearance` : 'Bot & API Workspace'}
+            </div>
           </div>
         </div>
 
         <nav className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
           {(
             [
-              { id: 'apps', label: 'Applications', icon: Bot },
-              { id: 'commands', label: 'Commands Editor', icon: Zap },
-              { id: 'runner', label: 'Live API Tester', icon: Play },
-              { id: 'oauth', label: 'Invite Builder', icon: KeyRound },
-              { id: 'docs', label: 'API Docs & SDKs', icon: Layers },
+              ...(hasDevClearance
+                ? [
+                    { id: 'puter' as DevTab, label: 'Puter AI', icon: Sparkles },
+                    { id: 'health' as DevTab, label: 'System Health', icon: HeartPulse },
+                    { id: 'seo' as DevTab, label: 'SEO & Indexing', icon: Globe2 },
+                  ]
+                : []),
+              { id: 'apps' as DevTab, label: 'Applications', icon: Bot },
+              { id: 'commands' as DevTab, label: 'Commands Editor', icon: Zap },
+              { id: 'runner' as DevTab, label: 'Live API Tester', icon: Play },
+              { id: 'oauth' as DevTab, label: 'Invite Builder', icon: KeyRound },
+              { id: 'docs' as DevTab, label: 'API Docs & SDKs', icon: Layers },
             ] as Array<{ id: DevTab; label: string; icon: typeof Bot }>
           ).map((item) => {
             const Icon = item.icon;
@@ -377,8 +547,8 @@ console.log(payload);`;
                 onClick={() => setDevTab(item.id)}
                 className={`inline-flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   active
-                    ? 'bg-[#1677FF] text-white shadow-sm'
-                    : 'text-[#B8E7FF]/80 hover:bg-white/5 hover:text-white'
+                    ? 'bg-gradient-to-r from-[#1677FF] to-[#0095ff] text-white shadow-sm'
+                    : 'text-[#C8EBFF]/80 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -388,19 +558,27 @@ console.log(payload);`;
           })}
         </nav>
 
-        <div className="mt-4 hidden space-y-2 border-t border-white/10 pt-4 lg:block">
-          <div className="flex items-center justify-between text-[11px] text-[#75AFFF]">
+        <div className="mt-4 hidden space-y-2 border-t border-white/[0.07] pt-4 lg:block">
+          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
             <span>Managed Servers</span>
             <span className="font-mono-nums font-bold text-white">{servers.length}</span>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[#75AFFF]">
+          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
             <span>Active Bots</span>
             <span className="font-mono-nums font-bold text-white">{totalBots}</span>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[#75AFFF]">
+          <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
             <span>Total Runs</span>
             <span className="font-mono-nums font-bold text-[#00CFFF]">{totalInvocations}</span>
           </div>
+          {hasDevClearance && (
+            <div className="flex items-center justify-between text-[11px] text-[#84B4EC]">
+              <span>Puter AI</span>
+              <span className={`font-semibold ${puterConfigured && puterEnabled ? 'text-emerald-400' : 'text-amber-300'}`}>
+                {puterConfigured ? (puterEnabled ? 'Active' : 'Saved') : 'Unset'}
+              </span>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -408,17 +586,20 @@ console.log(payload);`;
       <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-24 sm:p-6 lg:p-8">
         <div className="w-full space-y-6">
           {/* Top Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
             <div className="min-w-0">
               <h1 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+                {devTab === 'puter' && 'Puter AI Integration'}
+                {devTab === 'health' && 'System Health & Diagnostics'}
+                {devTab === 'seo' && 'Search Engine Indexing & SEO'}
                 {devTab === 'apps' && 'My Applications & Bots'}
                 {devTab === 'commands' && 'Slash Command Builder'}
                 {devTab === 'runner' && 'Live Bot API Tester'}
                 {devTab === 'oauth' && 'OAuth2 & Server Invite Builder'}
                 {devTab === 'docs' && 'HopPic Bot REST API'}
               </h1>
-              <p className="mt-0.5 text-xs text-[#75AFFF]">
-                Everything for bots, tokens, webhooks, and integrations — separated cleanly from community chat.
+              <p className="mt-0.5 text-xs text-[#84B4EC]">
+                All engineering tools, AI tokens, SEO indexing, and bot APIs live exclusively inside Dev Station.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -455,8 +636,217 @@ console.log(payload);`;
             </div>
           )}
 
-          {/* Server Selector Bar */}
-          {servers.length === 0 && !loading ? (
+          {/* DEV-ONLY TAB: PUTER AI TOKEN & LIVE TESTER */}
+          {devTab === 'puter' && hasDevClearance && (
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+              <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5 sm:p-6">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-white">Puter AI Credentials</h2>
+                    <p className="text-xs text-[#84B4EC]">
+                      Paste your Puter AI token below. It is saved strictly server-side and never exposed to browsers.
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+                      puterConfigured
+                        ? puterEnabled
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                        : 'bg-white/10 text-[#C8EBFF]'
+                    }`}
+                  >
+                    {puterConfigured ? (puterEnabled ? 'Connected' : 'Paused') : 'Not Set'}
+                  </span>
+                </div>
+
+                {puterConfigured && puterTokenMasked && (
+                  <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-2">
+                    <span className="truncate font-mono">Saved token: {puterTokenMasked}</span>
+                    {puterUpdatedBy && <span className="shrink-0 text-[10px] opacity-80">by @{puterUpdatedBy}</span>}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <label className="text-[11px] font-semibold text-[#C8EBFF]">
+                    {puterConfigured ? 'Replace Puter AI Token' : 'Paste Puter AI Token'}
+                  </label>
+                  <input
+                    type="password"
+                    value={puterTokenDraft}
+                    onChange={(e) => setPuterTokenDraft(e.target.value)}
+                    placeholder="Paste your Puter auth token..."
+                    autoComplete="off"
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white placeholder:text-[#84B4EC]/60 focus:border-[#00CFFF] focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] font-semibold text-[#C8EBFF]">Default Model</label>
+                  <select
+                    value={puterModel}
+                    onChange={(e) => setPuterModel(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[#040a14] px-3.5 text-sm text-white focus:border-[#00CFFF] focus:outline-none"
+                  >
+                    {PUTER_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2.5 rounded-xl bg-[#040a14]/70 px-3.5 py-2.5 text-xs text-[#EEF6FF] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={puterEnabled}
+                    onChange={(e) => setPuterEnabled(e.target.checked)}
+                    className="h-4 w-4 accent-[#1677FF]"
+                  />
+                  <span>Enable Puter AI as HopPic AI fallback when no server Gemini key is set</span>
+                </label>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={puterSaving}
+                    onClick={() => void handleSavePuterConfig(false)}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{puterSaving ? 'Saving...' : 'Save Token & Settings'}</span>
+                  </button>
+                  {puterConfigured && (
+                    <button
+                      type="button"
+                      disabled={puterSaving}
+                      onClick={() => void handleSavePuterConfig(true)}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-4 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Clear Token</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleTestPuterPrompt(e)}
+                className="flex flex-col space-y-4 rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5 sm:p-6"
+              >
+                <div>
+                  <h2 className="text-base font-bold text-white">Live Prompt Sandbox</h2>
+                  <p className="text-xs text-[#84B4EC]">
+                    Verify your saved Puter AI token directly through the secure server-side proxy.
+                  </p>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={puterPrompt}
+                  onChange={(e) => setPuterPrompt(e.target.value)}
+                  placeholder="Enter a test prompt..."
+                  className="w-full rounded-xl border border-white/10 bg-[#040a14] p-3.5 text-sm text-white placeholder:text-[#84B4EC]/60 focus:border-[#00CFFF] focus:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  disabled={puterTesting || !puterConfigured}
+                  className="inline-flex h-10 w-fit items-center gap-2 rounded-xl bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-5 text-xs font-bold text-[#040a14] transition hover:opacity-95 disabled:opacity-40"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{puterTesting ? 'Sending...' : 'Test Puter AI'}</span>
+                </button>
+
+                {puterReply && (
+                  <div className="rounded-xl border border-[#00CFFF]/25 bg-[#040a14] p-4 text-xs leading-relaxed text-[#EEF6FF] whitespace-pre-wrap">
+                    <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#00CFFF]">
+                      Puter AI Response · {puterModel}
+                    </div>
+                    {puterReply}
+                  </div>
+                )}
+              </form>
+            </div>
+          )}
+
+          {/* DEV-ONLY TAB: SYSTEM HEALTH (moved out of Staff Dashboard) */}
+          {devTab === 'health' && hasDevClearance && (
+            <div className="space-y-4">
+              {healthLoading && !healthData ? (
+                <div className="flex items-center gap-2 text-xs text-[#84B4EC]">
+                  <RefreshCw className="h-4 w-4 animate-spin" /> Loading live diagnostics...
+                </div>
+              ) : healthData ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Runtime</div>
+                    <div className="mt-1.5 text-lg font-black text-white">
+                      {healthData.runtime === 'cloudflare_worker' ? 'Cloudflare Worker' : 'Node.js Express'}
+                    </div>
+                    <div className="mt-1 text-xs font-semibold text-emerald-400 uppercase">{healthData.status}</div>
+                  </div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Database</div>
+                    <div className="mt-1.5 text-lg font-black text-white">{healthData.database.provider}</div>
+                    <div className="mt-1 text-xs font-mono text-[#84B4EC]">{healthData.database.schemaVersion}</div>
+                  </div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Storage</div>
+                    <div className="mt-1.5 text-lg font-black text-white">{healthData.objectStorage.activeProvider}</div>
+                    <div className="mt-1 text-xs text-[#84B4EC]">
+                      Cap: {Math.round((healthData.objectStorage.maxDirectUploadBytes || 0) / (1024 * 1024))} MB
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#0b1b32]/85 p-5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#84B4EC]">Queue &amp; Cache</div>
+                    <div className="mt-1.5 text-lg font-black text-[#00CFFF] font-mono-nums">
+                      {(healthData.cacheAndBandwidth.hitRatePct || 0).toFixed(1)}% hit
+                    </div>
+                    <div className="mt-1 text-xs text-[#84B4EC]">
+                      Ready {healthData.processingQueue.readyCount} · Pending {healthData.processingQueue.pendingCount} · Failed {healthData.processingQueue.failedCount}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void loadDevHealth()}
+                  className="rounded-xl bg-[#1677FF] px-4 py-2 text-xs font-bold text-white"
+                >
+                  Load Diagnostics
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* DEV-ONLY TAB: SEO & INDEXING (moved out of Staff Dashboard) */}
+          {devTab === 'seo' && hasDevClearance && (
+            <div className="w-full">
+              {seoLoading && !seoConfig ? (
+                <div className="flex items-center gap-2 text-xs text-[#84B4EC]">
+                  <RefreshCw className="h-4 w-4 animate-spin" /> Loading SEO configuration...
+                </div>
+              ) : seoConfig ? (
+                <StaffSeoStudioCard
+                  config={seoConfig}
+                  isFounder={Boolean(currentUser?.role === 'founder' || currentUser?.role === 'developer')}
+                  onConfigUpdated={(cfg) => setSeoConfig(cfg)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void loadSeoConfig()}
+                  className="rounded-xl bg-[#1677FF] px-4 py-2 text-xs font-bold text-white"
+                >
+                  Load SEO Studio
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Server Selector Bar (Bot tabs only) */}
+          {['apps', 'commands', 'runner', 'oauth', 'docs'].includes(devTab) && (servers.length === 0 && !loading ? (
             <div className="rounded-2xl border border-white/10 bg-[#091b33] p-8 text-center">
               <Server className="mx-auto h-10 w-10 text-[#75AFFF]" />
               <h2 className="mt-3 text-base font-bold text-white">No Managed Servers Yet</h2>
@@ -882,7 +1272,7 @@ console.log(payload);`;
                 </div>
               )}
             </>
-          )}
+          ))}
         </div>
       </main>
 

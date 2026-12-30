@@ -150,6 +150,7 @@ interface StaffDashboardViewProps {
   onConfigUpdated: (config: PlatformConfigState) => void;
   onOpenVideoInFeed: (videoId: string) => void;
   onVideoUpdated?: (video: VideoRecord) => void;
+  onOpenDevStation?: () => void;
 }
 
 export type StaffSectionId =
@@ -222,6 +223,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
   onConfigUpdated,
   onOpenVideoInFeed,
   onVideoUpdated,
+  onOpenDevStation,
 }) => {
   const [data, setData] = useState<StaffOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -451,7 +453,6 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
     const canUsers = Boolean(p.canViewUsers ?? (p.canModerate || p.isFounder || data.role === 'support' || data.role === 'administrator' || data.role === 'executive'));
     const canVideos = Boolean(p.canManageVideos ?? (p.canModerate || p.canPushViral || p.isFounder || data.role === 'administrator' || data.role === 'executive'));
     const canAnalytics = Boolean(p.canViewAnalytics ?? (p.canModerate || p.canManageEngineering || p.canReviewCreator || p.canPushViral || p.isFounder));
-    const canHealth = Boolean(p.canViewSystemHealth ?? (p.canManageEngineering || p.canModerate || p.isFounder));
     const canActivity = Boolean(p.canViewActivity ?? (p.canModerate || p.canManageEngineering || p.isFounder));
     const canSettings = Boolean(p.canEditSettings ?? (p.isFounder || p.canManageEngineering || p.canModerate));
     const canModQueue = p.canReviewAgeVerification || p.canReviewCreator || p.isFounder || Boolean(data.promoteQueue);
@@ -471,12 +472,10 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
       { id: 'moderationQueue' as StaffSectionId, label: 'Moderation Queue', icon: UserCheck, visible: canModQueue, badge: modQueueBadge },
       { id: 'enforcement' as StaffSectionId, label: 'Enforcement History', icon: Gavel, visible: p.canModerate || p.isFounder, badge: stats.pendingAppealsCount || 0 },
       { id: 'analytics' as StaffSectionId, label: 'Platform Analytics', icon: BarChart3, visible: canAnalytics, badge: 0 },
-      { id: 'systemHealth' as StaffSectionId, label: 'System Health', icon: HeartPulse, visible: canHealth, badge: stats.pendingProcessingJobsCount || 0 },
       { id: 'staffActivity' as StaffSectionId, label: 'Staff Activity', icon: History, visible: canActivity, badge: 0 },
       { id: 'moderationHq' as StaffSectionId, label: 'Moderation HQ', icon: GraduationCap, visible: true, badge: 0 },
       { id: 'teamOps' as StaffSectionId, label: 'Team Operations', icon: HeartHandshake, visible: true, badge: 0 },
-      { id: 'seo' as StaffSectionId, label: 'Search & SEO', icon: Globe2, visible: canSettings, badge: 0 },
-      { id: 'settings' as StaffSectionId, label: 'Settings', icon: Settings, visible: canSettings, badge: 0 },
+      { id: 'settings' as StaffSectionId, label: 'Platform Settings', icon: Settings, visible: canSettings, badge: 0 },
     ].filter((item) => item.visible);
   }, [data]);
 
@@ -1148,20 +1147,32 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                void loadOverview();
-                if (section === 'users') void loadUsers();
-                if (section === 'videos') void loadVideos();
-                if (section === 'analytics') void loadAnalytics();
-                if (section === 'systemHealth') void loadSystemHealth();
-              }}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh Live Data</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenDevStation && (data?.permissions?.canManageEngineering || currentUser.role === 'developer' || currentUser.role === 'founder') && (
+                <button
+                  type="button"
+                  onClick={onOpenDevStation}
+                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#00CFFF]/35 bg-[#1677FF]/20 px-4 text-xs font-bold text-[#C8EBFF] transition hover:bg-[#1677FF]/35 hover:text-white"
+                >
+                  <Globe2 className="h-3.5 w-3.5 text-[#00CFFF]" />
+                  <span>Open Dev Station →</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  void loadOverview();
+                  if (section === 'users') void loadUsers();
+                  if (section === 'videos') void loadVideos();
+                  if (section === 'analytics') void loadAnalytics();
+                  if (section === 'systemHealth') void loadSystemHealth();
+                }}
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-white/[0.07] px-4 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/[0.14]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh Live Data</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1726,6 +1737,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                                       { value: 'triage_lead', label: 'Triage Lead' },
                                       { value: 'support', label: 'Support' },
                                       { value: 'moderator', label: 'Moderator' },
+                                      { value: 'developer', label: 'Developer' },
                                       { value: 'administrator', label: 'Administrator' },
                                       { value: 'executive', label: 'Executive' },
                                     ]}

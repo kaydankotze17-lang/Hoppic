@@ -174,6 +174,8 @@ export function formatRoleLabel(role: PlatformRole): string {
       return 'Executive';
     case 'administrator':
       return 'Administrator';
+    case 'developer':
+      return 'Developer';
     case 'moderator':
       return 'Moderator';
     case 'support':

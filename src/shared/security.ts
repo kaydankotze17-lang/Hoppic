@@ -294,6 +294,7 @@ export function isStaffOrFounder(role: PlatformRole): boolean {
     role === 'founder' ||
     role === 'executive' ||
     role === 'administrator' ||
+    role === 'developer' ||
     role === 'moderator' ||
     role === 'support' ||
     role === 'triage_lead' ||
@@ -563,7 +564,13 @@ export function canTeamPushViralVideo(role: PlatformRole, teams: TeamId[] = []):
 }
 
 export function canTeamManageEngineering(role: PlatformRole, teams: TeamId[] = []): boolean {
-  return role === 'founder' || role === 'executive' || role === 'administrator' || teams.includes('engineering');
+  return (
+    role === 'founder' ||
+    role === 'executive' ||
+    role === 'administrator' ||
+    role === 'developer' ||
+    teams.includes('engineering')
+  );
 }
 
 export function validateTeamApplicationAnswers(

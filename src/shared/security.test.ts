@@ -1691,5 +1691,158 @@ test('Staff RBAC routes enforce permissions, protect private internalNotes, and 
   assert.equal(db.videoProcessingJobs[0].attempts, 2);
 });
 
+test('Developer role grants Dev Station clearance and Puter AI endpoints mask tokens & enforce RBAC', async () => {
+  const { isStaffOrFounder, canTeamManageEngineering } = await import('./security');
+  assert.equal(isStaffOrFounder('developer'), true);
+  assert.equal(canTeamManageEngineering('developer', []), true);
+  assert.equal(canTeamManageEngineering('standard', []), false);
+  assert.equal(formatRoleLabel('developer'), 'Developer');
+
+  const env = {
+    HOPPIC_ENVIRONMENT: 'production',
+    APP_URL: 'https://hoppic.example.workers.dev',
+    HOPPIC_SESSION_SECRET: 'dev_station_test_secret_value_123456789',
+  };
+  const db = createCleanInitialDatabase(0, env);
+  const now = new Date().toISOString();
+  db.users.push(
+    {
+      id: 'usr_dev',
+      email: 'dev@example.com',
+      username: 'hopdev',
+      displayName: 'Hop Dev',
+      passwordHash: '',
+      authProvider: 'email',
+      isVerifiedEmail: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'developer',
+      triageBadge: null,
+      teams: [],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'none',
+      ageCategory: 'adult',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'sapphire',
+      profileFont: 'system',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: now,
+    },
+    {
+      id: 'usr_std',
+      email: 'std@example.com',
+      username: 'stduser',
+      displayName: 'Std User',
+      passwordHash: '',
+      authProvider: 'email',
+      isVerifiedEmail: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'standard',
+      triageBadge: null,
+      teams: [],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'none',
+      ageCategory: 'adult',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: '',
+      profileTheme: 'sapphire',
+      profileFont: 'system',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: true,
+      readReceiptsEnabled: true,
+      typingIndicatorsEnabled: true,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: null,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      createdAt: now,
+    },
+  );
+  db.sessions.push(
+    { id: 'sid_dev', userId: 'usr_dev', userAgent: 'Test', createdAt: now, lastSeenAt: now },
+    { id: 'sid_std', userId: 'usr_std', userAgent: 'Test', createdAt: now, lastSeenAt: now },
+  );
+  const adapter: WebApiPlatformAdapter = {
+    runtime: 'worker',
+    env,
+    loadDb: async () => db,
+    saveDb: async () => undefined,
+    getScrapeStatus: async () => db.scrapeState,
+    runScrapeBatch: async () => db.scrapeState,
+  };
+  const devCookie = `hoppic_sid=${encodeURIComponent(signSessionId('sid_dev', env))}`;
+  const stdCookie = `hoppic_sid=${encodeURIComponent(signSessionId('sid_std', env))}`;
+
+  // Standard user blocked from Puter AI config
+  const stdResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/dev/puter', { headers: { Cookie: stdCookie } }),
+    adapter,
+  );
+  assert.equal(stdResp.status, 403);
+
+  // Developer can save token and read back ONLY masked version
+  const secretToken = 'puter_secret_token_998877665544332211';
+  const putResp = await handleWebApiRequest(
+    new Request('https://hoppic.example.workers.dev/api/dev/puter', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hoppic.example.workers.dev',
+        Cookie: devCookie,
+      },
+      body: JSON.stringify({ token: secretToken, model: 'gpt-4o-mini', enabled: true }),
+    }),
+    adapter,
+  );
+  assert.equal(putResp.status, 200);
+  const putJson = (await putResp.json()) as { configured: boolean; tokenMasked: string; enabled: boolean };
+  assert.equal(putJson.configured, true);
+  assert.equal(putJson.enabled, true);
+  assert.equal(putJson.tokenMasked.includes('998877665544'), false);
+  assert.ok(putJson.tokenMasked.includes('••••'));
+  assert.equal(db.devConfig?.puterAiToken, secretToken);
+});
+
 
 

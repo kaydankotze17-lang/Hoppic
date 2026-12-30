@@ -294,6 +294,13 @@ export interface StoredDatabase {
   videoViews?: Record<string, string>;
   userPets?: HopPetRecord[];
   pulsePosts?: PulsePostRecord[];
+  devConfig?: {
+    puterAiToken?: string;
+    puterAiModel?: string;
+    puterAiEnabled?: boolean;
+    updatedAt?: string;
+    updatedBy?: string;
+  };
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }

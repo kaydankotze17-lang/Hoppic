@@ -2339,10 +2339,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                       </div>
                     )}
 
-                    {/* RIGHT EDGE ACTION RAIL — anchored strictly in the lower thumb zone */}
+                    {/* RIGHT EDGE ACTION RAIL — anchored strictly above bottom nav with safe-area inset */}
                     <div
                       data-testid="video-action-rail"
-                      className="absolute right-2 bottom-[62px] z-30 flex flex-col items-center gap-1.5 lg:bottom-4"
+                      className="hp-video-rail-anchor absolute right-2.5 z-30 flex flex-col items-center gap-2"
                     >
                       <div className="flex flex-col items-center">
                         <button
@@ -2350,13 +2350,13 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           onClick={() => handleAction(video, 'like')}
                           aria-label={video.viewerHasLiked ? 'Unlike video' : 'Like video'}
                           data-testid="video-like-btn"
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-transform active:scale-95 hover:bg-black/70"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
                         >
                           <Heart
-                            className={`h-[18px] w-[18px] ${video.viewerHasLiked ? 'fill-rose-500 text-rose-500' : ''}`}
+                            className={`h-[19px] w-[19px] ${video.viewerHasLiked ? 'fill-rose-500 text-rose-500' : ''}`}
                           />
                         </button>
-                        <span className="mt-0.5 font-mono-nums text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                        <span className="mt-0.5 font-mono-nums text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
                           {video.likesCount}
                         </span>
                       </div>
@@ -2366,11 +2366,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           type="button"
                           onClick={() => setCommentsOpenMobile(true)}
                           aria-label="Open comments"
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-transform active:scale-95 hover:bg-black/70"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
                         >
-                          <MessageCircle className="h-[18px] w-[18px]" />
+                          <MessageCircle className="h-[19px] w-[19px]" />
                         </button>
-                        <span className="mt-0.5 font-mono-nums text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                        <span className="mt-0.5 font-mono-nums text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
                           {video.commentsCount}
                         </span>
                       </div>
@@ -2380,13 +2380,13 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           type="button"
                           onClick={() => handleAction(video, 'save')}
                           aria-label="Save video to collection"
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-transform active:scale-95 hover:bg-black/70"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
                         >
                           <Bookmark
-                            className={`h-[18px] w-[18px] ${video.viewerHasSaved ? 'fill-amber-400 text-amber-400' : ''}`}
+                            className={`h-[19px] w-[19px] ${video.viewerHasSaved ? 'fill-amber-400 text-amber-400' : ''}`}
                           />
                         </button>
-                        <span className="mt-0.5 font-mono-nums text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                        <span className="mt-0.5 font-mono-nums text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
                           {video.savesCount}
                         </span>
                       </div>
@@ -2396,11 +2396,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           type="button"
                           onClick={() => handleShare(video)}
                           aria-label="Share video"
-                          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md transition-transform active:scale-95 hover:bg-black/70"
+                          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-transform active:scale-95 hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
                         >
-                          <Share2 className="h-[17px] w-[17px]" />
+                          <Share2 className="h-[18px] w-[18px]" />
                         </button>
-                        <span className="mt-0.5 text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                        <span className="mt-0.5 text-[10px] leading-none font-semibold text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
                           Share
                         </span>
                       </div>
@@ -2409,14 +2409,14 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         type="button"
                         onClick={() => openThreeDotMenu(video)}
                         aria-label="More video options"
-                        className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md hover:bg-black/70"
+                        className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full border border-white/18 bg-[#06101f]/65 text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] hover:border-[#00CFFF]/40 hover:bg-[#0b1b32]/85"
                       >
                         <MoreVertical className="h-4 w-4" />
                       </button>
                     </div>
 
                     {/* BOTTOM-LEFT CREATOR, ENGAGEMENT & UTILITY DOCK */}
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/65 to-transparent pl-3.5 pr-[64px] pt-14 pb-[64px] sm:pl-4 sm:pr-[68px] lg:pb-4">
+                    <div className="hp-video-dock-anchor pointer-events-none absolute inset-x-0 bottom-0 z-20 max-h-[52%] bg-gradient-to-t from-[#040a14]/95 via-[#06101f]/65 to-transparent pl-3.5 pr-[68px] pt-16 sm:pl-4 sm:pr-[72px]">
                       {(video.viralBoostActive || video.isForKids) && (
                         <div className="mb-2 flex flex-wrap items-center gap-1.5">
                           {video.viralBoostActive && (

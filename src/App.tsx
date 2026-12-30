@@ -1187,7 +1187,7 @@ export default function App() {
   ];
 
   const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
-    { id: 'dev', label: 'Developer Portal', icon: Code2 },
+    { id: 'dev', label: 'Dev Station', icon: Code2 },
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
     { id: 'report', label: 'Report & Safety', icon: ShieldAlert },
@@ -1413,11 +1413,11 @@ export default function App() {
       {/* MAIN WORKSPACE VIEWPORT */}
       <main
         className={`relative h-full min-h-0 flex-1 overflow-x-hidden ${
-          !soundLibraryOpen && activeTab === 'home'
+          !soundLibraryOpen && ['home', 'communities', 'ai'].includes(activeTab)
             ? 'overflow-hidden'
             : activeTab === 'inbox' && mobileInConversation
-            ? 'overflow-y-auto'
-            : 'overflow-y-auto pb-16 lg:pb-0'
+            ? 'overflow-hidden'
+            : 'overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom,0px))] lg:pb-0'
         }`}
       >
         {!isOnline && (
@@ -1974,6 +1974,7 @@ export default function App() {
                   onConfigUpdated={handleStaffConfigUpdated}
                   onOpenVideoInFeed={openVideoInFeed}
                   onVideoUpdated={handleVideoUpdated}
+                  onOpenDevStation={() => setActiveTab('dev')}
                 />
               )}
 
@@ -2083,11 +2084,11 @@ export default function App() {
       {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav
         aria-label="Mobile primary navigation"
-        className={`fixed inset-x-0 bottom-0 z-40 ${
+        className={`hp-mobile-nav fixed inset-x-0 bottom-0 z-40 ${
           activeTab === 'inbox' && mobileInConversation ? 'hidden' : 'grid'
-        } h-14 grid-cols-6 items-center lg:hidden ${
+        } grid-cols-6 items-center lg:hidden ${
           !soundLibraryOpen && activeTab === 'home' && videos.length > 0
-            ? 'border-t border-transparent bg-gradient-to-t from-black/75 via-black/35 to-transparent text-white'
+            ? 'border-t border-white/10 bg-gradient-to-t from-[#040a14]/92 via-[#06101f]/75 to-transparent text-white backdrop-blur-md'
             : 'hp-glass border-t border-[var(--hp-border)] text-[var(--hp-text)]'
         }`}
       >
@@ -2108,20 +2109,23 @@ export default function App() {
                 if (item.id === 'profile') setViewingProfileId(null);
                 setActiveTab(item.id);
               }}
-              className={`flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              className={`relative flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
                 item.id === 'upload'
                   ? 'text-white'
                   : overlayNav
                   ? active
-                    ? 'text-white font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
-                    : 'text-white/70 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                    ? 'text-[#00CFFF] font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                    : 'text-white/75 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
                   : active
-                  ? 'text-[var(--hp-text)] font-semibold'
+                  ? 'text-[var(--hp-brand-strong)] font-semibold'
                   : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
+              {active && item.id !== 'upload' && (
+                <span className="absolute top-0 h-[2px] w-7 rounded-full bg-gradient-to-r from-[#1677FF] to-[#00CFFF]" />
+              )}
               {item.id === 'upload' ? (
-                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-white text-[#071426] shadow-md">
+                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#040a14] shadow-[0_4px_14px_rgba(0,207,255,0.28)]">
                   <Icon className="h-5 w-5" />
                 </span>
               ) : (
@@ -2164,7 +2168,7 @@ export default function App() {
         />
       )}
 
-      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'ai'].includes(activeTab) && (
+      {!['upload', 'staff-apply', 'appearance', 'promote', 'report', 'pets', 'settings', 'ai', 'dev', 'communities', 'staff'].includes(activeTab) && (
         <StaffRecruitmentPopup
           isAlreadyStaff={canSeeStaff}
           suppressOnMobile={activeTab === 'home' || activeTab === 'communities'}

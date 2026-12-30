@@ -2,31 +2,36 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --hp-bg: #071426;
-  --hp-surface: #0D223E;
-  --hp-surface-2: #123B68;
-  --hp-border: rgba(117, 175, 255, 0.20);
-  --hp-border-strong: rgba(0, 207, 255, 0.34);
+  --hp-bg: #06101f;
+  --hp-bg-deep: #040a14;
+  --hp-surface: #0b1b32;
+  --hp-surface-2: #112a4e;
+  --hp-surface-elevated: #0e223d;
+  --hp-border: rgba(117, 175, 255, 0.16);
+  --hp-border-strong: rgba(0, 207, 255, 0.30);
   --hp-accent: #1677FF;
   --hp-accent-text: #FFFFFF;
   --hp-cyan: #00CFFF;
-  --hp-ice: #B8E7FF;
+  --hp-violet: #7C5CFF;
+  --hp-ice: #C8EBFF;
   --hp-brand: #1677FF;
   --hp-brand-strong: #00CFFF;
-  --hp-brand-soft: rgba(22, 119, 255, 0.18);
-  --hp-text: #ECF6FF;
-  --hp-muted: #75AFFF;
+  --hp-brand-soft: rgba(22, 119, 255, 0.16);
+  --hp-text: #EEF6FF;
+  --hp-muted: #84B4EC;
   --hp-text-muted: var(--hp-muted);
   --hp-accent-2: var(--hp-brand-strong);
   --hp-danger-text: #FF8A9B;
-  --hp-danger-bg: rgba(255, 92, 119, 0.15);
-  --hp-danger-border: rgba(255, 138, 155, 0.38);
+  --hp-danger-bg: rgba(255, 92, 119, 0.14);
+  --hp-danger-border: rgba(255, 138, 155, 0.34);
   --hp-warn-text: #FCD34D;
   --hp-font-body: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --hp-font-display: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --hp-panel-bg: rgba(13, 34, 62, 0.78);
-  --hp-panel-blur: 12px;
-  --hp-custom-bg: radial-gradient(circle at 12% 0%, rgba(22, 119, 255, 0.16), transparent 46%), radial-gradient(circle at 88% 12%, rgba(0, 207, 255, 0.12), transparent 42%);
+  --hp-panel-bg: rgba(11, 27, 50, 0.80);
+  --hp-panel-blur: 14px;
+  --hp-shadow-sm: 0 4px 16px rgba(2, 8, 20, 0.32);
+  --hp-shadow-md: 0 12px 32px rgba(2, 8, 20, 0.45);
+  --hp-custom-bg: radial-gradient(circle at 10% 0%, rgba(22, 119, 255, 0.14), transparent 44%), radial-gradient(circle at 88% 8%, rgba(124, 92, 255, 0.08), transparent 38%), radial-gradient(circle at 60% 100%, rgba(0, 207, 255, 0.06), transparent 42%);
 }
 
 html,
@@ -66,14 +71,33 @@ html:not(.dark) select {
 }
 
 .hp-below-nav {
-  height: calc(100vh - 56px);
-  height: calc(100dvh - 56px);
+  height: calc(100vh - 56px - env(safe-area-inset-bottom, 0px));
+  height: calc(100dvh - 56px - env(safe-area-inset-bottom, 0px));
+}
+
+.hp-mobile-nav {
+  height: calc(56px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.hp-video-rail-anchor {
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
+.hp-video-dock-anchor {
+  padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 1024px) {
   .hp-below-nav {
     height: 100vh;
     height: 100dvh;
+  }
+  .hp-video-rail-anchor {
+    bottom: 20px;
+  }
+  .hp-video-dock-anchor {
+    padding-bottom: 20px;
   }
 }
 
