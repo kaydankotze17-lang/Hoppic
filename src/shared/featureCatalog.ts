@@ -34,7 +34,7 @@ export interface PatchNoteEntry {
   }>;
 }
 
-export const PLATFORM_VERSION = '2.4.0';
+export const PLATFORM_VERSION = '2.4.1';
 export const FEATURE_CATALOG_UPDATED_AT = '2026-12-30';
 
 export const FEATURE_CATEGORIES: FeatureCategory[] = [
@@ -101,8 +101,8 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
       },
       {
         id: 'comm-hero',
-        name: 'Banner-Led Community Spaces',
-        summary: 'Each community opens to a full-width hero header with member count, level & hype meter, Join/Leave, Invite, and horizontal tabs.',
+        name: 'Mobile-First Full-Height Community Chat',
+        summary: 'Compact 48px single top bar keeps chat spacious and edge-to-edge on mobile phones, with an expandable left Channels panel.',
         status: 'live',
       },
       {
@@ -113,8 +113,8 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
       },
       {
         id: 'comm-voice',
-        name: 'Live Voice & Video Lounges',
-        summary: 'One-tap in-app WebRTC group audio and video lounges directly inside each community.',
+        name: 'Voice Channels with Live VC Rosters',
+        summary: 'See exactly who is currently in each voice channel nested right under the channel name in the expandable panel and Members drawer, with mute/camera icons and one-tap join.',
         status: 'live',
       },
       {
@@ -131,8 +131,8 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
       },
       {
         id: 'comm-members-roles',
-        name: 'Member Directory & Custom Roles',
-        summary: 'Searchable member list with custom colored roles, permissions, role assignments, and moderation controls.',
+        name: 'Top-Right Members Drawer & Custom Roles',
+        summary: 'Toggleable right Members panel from the top-right corner showing live VC users, searchable role-grouped roster, custom role colors, and moderation tools.',
         status: 'live',
       },
       {
@@ -333,6 +333,32 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_4_1',
+    version: '2.4.1',
+    releasedAt: '2026-12-30',
+    title: 'Mobile-First Community Chat, Expandable Channels & Live VC Rosters',
+    summary:
+      'Gave mobile community chat full-screen breathing room with a compact top bar, an expandable Channels & Voice side panel showing live VC members, and a top-right Members button.',
+    changes: [
+      {
+        type: 'improved',
+        text: 'Replaced the stacked community hero header and tabs inside chat with one sleek 48px bar so messages fill the screen on mobile.',
+      },
+      {
+        type: 'new',
+        text: 'Added an expandable left Channels panel (slide-out drawer on mobile, collapsible sidebar on desktop) listing text rooms, voice channels, Events, Giveaways, Perks, and Roles.',
+      },
+      {
+        type: 'new',
+        text: 'Voice channels now show live participants nested directly underneath with avatar, mute, and camera indicators — powered by real-time updates.',
+      },
+      {
+        type: 'new',
+        text: 'Added a Members button in the top-right corner that opens the searchable, role-grouped Members drawer with an active In Voice section at the top.',
+      },
+    ],
+  },
   {
     id: 'patch_2_4_0',
     version: '2.4.0',
