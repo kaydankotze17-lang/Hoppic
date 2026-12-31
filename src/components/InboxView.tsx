@@ -44,6 +44,9 @@ import type {
 import { formatChatDateSeparator, formatCommentDateTime } from '../shared/videoPlayback';
 import { GifPickerModal } from './GifPickerModal';
 import { SecretWarningDialog } from './SecretWarningDialog';
+import { SwipeableRow } from './ui/SwipeableRow';
+import { useHorizontalSwipe } from '../hooks/useSwipeGesture';
+import { isLeftEdgeTouch } from '../shared/gestures';
 
 interface InboxViewProps {
   currentUser: PrivateAccountDetails | null;
@@ -148,6 +151,18 @@ export const InboxView: React.FC<InboxViewProps> = ({
   const isNearBottomRef = useRef(true);
   const skipNextAutoScrollRef = useRef(false);
   const prevThreadIdRef = useRef<string | null>(null);
+
+  const threadBackSwipe = useHorizontalSwipe({
+    minDistance: 68,
+    minFlickDistance: 38,
+    minVelocity: 0.44,
+    disabled: !mobileThreadOpen,
+    canStart: (startX) => {
+      if (typeof window === 'undefined' || window.innerWidth >= 1024) return false;
+      return isLeftEdgeTouch(startX, 46);
+    },
+    onSwipeRight: () => setMobileThreadOpen(false),
+  });
 
   const loadInbox = useCallback(
     async (threadIdToFetch?: string | null) => {
@@ -857,22 +872,23 @@ export const InboxView: React.FC<InboxViewProps> = ({
           </div>
         </section>
 
-        {/* RIGHT PANE: FULL-SCREEN CONVERSATION VIEW */}
+        {/* RIGHT PANE: FULL-SCREEN CONVERSATION VIEW (swipe right from left edge to go back on mobile) */}
         <section
+          {...threadBackSwipe.handlers}
           className={`flex min-h-0 flex-col bg-[var(--hp-bg)]/40 lg:col-span-8 ${
-            mobileThreadOpen ? 'flex' : 'hidden lg:flex'
+            mobileThreadOpen ? 'hp-drawer-right-in flex' : 'hidden lg:flex'
           }`}
         >
           {activeThread ? (
             <>
               {/* Conversation Header */}
-              <div className="flex items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-3.5 py-3 sm:px-5">
+              <div className="flex items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 px-3.5 py-3 backdrop-blur-md sm:px-5">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setMobileThreadOpen(false)}
                     aria-label="Back to messages list"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-text)] lg:hidden"
+                    className="hp-tap flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-text)] lg:hidden"
                   >
                     <ArrowLeft className="h-4 w-4" />
                   </button>
@@ -979,7 +995,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                   const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
                   isNearBottomRef.current = dist < 140;
                 }}
-                className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-4 sm:px-5"
+                className="hp-scroll-contain min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-3.5 py-4 sm:px-5"
               >
                 {hasMoreHistory && (
                   <div className="flex justify-center pb-2">
@@ -1031,6 +1047,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
                             </span>
                           </div>
                         )}
+                        <SwipeableRow
+                          disabled={Boolean(m.isSystemTrustSafety)}
+                          onSwipeRight={m.isSystemTrustSafety ? undefined : () => setReplyingTo(m)}
+                        >
                         <div
                           className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${
                             groupedWithPrev ? 'pt-0' : 'pt-2'
@@ -1280,6 +1300,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                           )}
                         </div>
                         </div>
+                        </SwipeableRow>
                       </React.Fragment>
                     );
                   })

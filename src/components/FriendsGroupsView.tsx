@@ -63,6 +63,9 @@ import { AvatarWithDecor } from './AvatarWithDecor';
 import { CommunityHubDrawer } from './CommunityHubDrawer';
 import { ServerRolesModal } from './ServerRolesModal';
 import { CustomSelect } from './ui/CustomSelect';
+import { SwipeableRow } from './ui/SwipeableRow';
+import { triggerHaptic, useHorizontalSwipe } from '../hooks/useSwipeGesture';
+import { isLeftEdgeTouch, isRightEdgeTouch } from '../shared/gestures';
 
 interface RoomMemberSummary {
   userId: string;
@@ -202,6 +205,34 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
 
   // Live Voice Channel participants keyed by voice roomId (`grp_${groupId}_${channelId}`)
   const [voiceParticipantsByRoom, setVoiceParticipantsByRoom] = useState<Record<string, VoiceParticipant[]>>({});
+
+  // Mobile swipe gestures: edge swipe right opens Channels, edge swipe left opens Members
+  const workspaceSwipe = useHorizontalSwipe({
+    minDistance: 64,
+    minFlickDistance: 36,
+    minVelocity: 0.42,
+    canStart: (startX) => {
+      if (typeof window === 'undefined' || window.innerWidth >= 768) return false;
+      if (channelsOpenMobile || membersOpen) return false;
+      return isLeftEdgeTouch(startX, 44) || isRightEdgeTouch(startX, window.innerWidth, 44);
+    },
+    onSwipeRight: () => setChannelsOpenMobile(true),
+    onSwipeLeft: () => setMembersOpen(true),
+  });
+  const channelsDrawerSwipe = useHorizontalSwipe({
+    minDistance: 56,
+    minFlickDistance: 32,
+    minVelocity: 0.4,
+    disabled: !channelsOpenMobile,
+    onSwipeLeft: () => setChannelsOpenMobile(false),
+  });
+  const membersDrawerSwipe = useHorizontalSwipe({
+    minDistance: 56,
+    minFlickDistance: 32,
+    minVelocity: 0.4,
+    disabled: !membersOpen,
+    onSwipeRight: () => setMembersOpen(false),
+  });
 
   const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
   const [msgSearchOpen, setMsgSearchOpen] = useState(false);
@@ -1675,7 +1706,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
         </div>
       ) : activeGroup ? (
         /* === MOBILE-FIRST FULL-HEIGHT COMMUNITY WORKSPACE === */
-        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[var(--hp-bg)]">
+        <div
+          className="relative flex min-h-0 flex-1 overflow-hidden bg-[var(--hp-bg)]"
+          {...workspaceSwipe.handlers}
+        >
           {/* Desktop Expandable Left Channels & VC Sidebar */}
           {channelsOpenDesktop && (
             <aside className="hidden h-full w-60 shrink-0 flex-col border-r border-[var(--hp-border)] md:flex">
@@ -1683,17 +1717,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             </aside>
           )}
 
-          {/* Mobile Slide-Out Channels & VC Drawer */}
+          {/* Mobile Slide-Out Channels & VC Drawer (swipe left to close) */}
           {channelsOpenMobile && (
-            <div className="absolute inset-0 z-40 flex md:hidden">
-              <div className="h-full w-[272px] max-w-[82vw] border-r border-[var(--hp-border-strong)] shadow-2xl">
+            <div className="absolute inset-0 z-40 flex md:hidden" {...channelsDrawerSwipe.handlers}>
+              <div className="hp-drawer-left-in h-full w-[276px] max-w-[82vw] border-r border-[var(--hp-border-strong)] shadow-2xl">
                 {renderChannelsPanelContent(true)}
               </div>
               <button
                 type="button"
                 aria-label="Dismiss channels drawer"
                 onClick={() => setChannelsOpenMobile(false)}
-                className="flex-1 bg-black/55 backdrop-blur-[1px]"
+                className="hp-backdrop-in flex-1 bg-black/55 backdrop-blur-[2px]"
               />
             </div>
           )}
@@ -1701,7 +1735,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
           {/* Main Full-Height Stage (Chat / Voice / Events / Giveaways / Perks) */}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--hp-bg)]">
             {/* SINGLE COMPACT 48px TOP BAR — gives maximum vertical space to chat on mobile! */}
-            <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-2 sm:px-3">
+            <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 px-2 backdrop-blur-md sm:px-3">
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 {/* Expandable Channels Panel Button */}
                 <button
@@ -1709,13 +1743,14 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   aria-label="Toggle channels panel"
                   title="Channels & Voice"
                   onClick={() => {
+                    triggerHaptic(8);
                     if (typeof window !== 'undefined' && window.innerWidth >= 768) {
                       setChannelsOpenDesktop((v) => !v);
                     } else {
                       setChannelsOpenMobile((v) => !v);
                     }
                   }}
-                  className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  className="hp-tap relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
                 >
                   <PanelLeft className="h-4 w-4" />
                   {totalInVc > 0 && (
@@ -1804,10 +1839,13 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   type="button"
                   aria-label="Toggle members list"
                   title="Members"
-                  onClick={() => setMembersOpen((v) => !v)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${
+                  onClick={() => {
+                    triggerHaptic(8);
+                    setMembersOpen((v) => !v);
+                  }}
+                  className={`hp-tap inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold ${
                     membersOpen
-                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-sm'
                       : 'text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
                   }`}
                 >
@@ -1884,8 +1922,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   </div>
                 )}
 
-                {/* Full-Width Edge-to-Edge Message Stream */}
-                <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-4 space-y-0.5">
+                {/* Full-Width Edge-to-Edge Message Stream (swipe right on any message to reply) */}
+                <div className="hp-scroll-contain flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 sm:px-4 space-y-0.5">
                   {!activeGroup.viewerJoined ? (
                     <div className="m-2 rounded-2xl border border-[var(--hp-accent)]/40 bg-[var(--hp-surface)] p-6 text-center space-y-3">
                       <Bell className="mx-auto h-7 w-7 text-[var(--hp-cyan)]" />
@@ -1932,11 +1970,17 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         Boolean(currentUser && ['admin', 'founder', 'super_admin', 'moderator'].includes(currentUser.role));
                       const actionsOpen = activeActionMsgId === m.id;
                       return (
-                        <div
+                        <SwipeableRow
                           key={m.id}
+                          onSwipeRight={() => {
+                            setReplyingTo(m);
+                            setActiveActionMsgId(null);
+                          }}
+                        >
+                        <div
                           onClick={() => setActiveActionMsgId((cur) => (cur === m.id ? null : m.id))}
-                          className={`group relative flex gap-2.5 rounded-xl px-1.5 transition-colors hover:bg-[var(--hp-surface)]/80 ${
-                            isGrouped ? 'py-0.5' : 'mt-2.5 pt-1 pb-0.5'
+                          className={`group relative flex gap-2.5 rounded-xl px-1.5 transition-colors hover:bg-[var(--hp-surface)]/75 ${
+                            isGrouped ? 'py-0.5' : 'mt-3 pt-1 pb-0.5'
                           }`}
                         >
                           {isGrouped ? (
@@ -1971,7 +2015,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             )}
 
                             {!isGrouped && (
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug">
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1983,24 +2027,24 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 >
                                   {m.senderDisplayName || m.senderUsername}
                                 </button>
-                                <span className="rounded bg-[var(--hp-surface)] px-1 py-0.2 text-[9px] font-bold uppercase text-[var(--hp-muted)]">
+                                <span aria-hidden="true" className="text-[10px] text-[var(--hp-muted)]/60">·</span>
+                                <span className="text-[11px] font-medium text-[var(--hp-muted)]">
                                   {m.senderRole}
                                 </span>
                                 {senderCustomRoles.slice(0, 1).map((r) => (
-                                  <span
-                                    key={r.id}
-                                    className="rounded px-1.5 py-0.2 text-[9px] font-bold"
-                                    style={{
-                                      backgroundColor: `${r.color}25`,
-                                      color: r.color,
-                                      border: `1px solid ${r.color}55`,
-                                    }}
-                                  >
-                                    {r.name}
-                                  </span>
+                                  <React.Fragment key={r.id}>
+                                    <span aria-hidden="true" className="text-[10px] text-[var(--hp-muted)]/60">·</span>
+                                    <span
+                                      className="text-[11px] font-semibold"
+                                      style={{ color: r.color }}
+                                    >
+                                      {r.name}
+                                    </span>
+                                  </React.Fragment>
                                 ))}
-                                {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
-                                <span className="text-[10px] text-[var(--hp-muted)]">
+                                {m.pinned && <Pin className="h-3 w-3 text-amber-300" aria-label="Pinned message" />}
+                                <span aria-hidden="true" className="text-[10px] text-[var(--hp-muted)]/60">·</span>
+                                <span className="font-mono-nums text-[10px] text-[var(--hp-muted)]">
                                   {formatCommentDateTime(m.createdAt)}
                                   {m.editedAt ? ' (edited)' : ''}
                                 </span>
@@ -2081,9 +2125,9 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                           {/* Floating action bar (hover on desktop, tap on mobile) */}
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className={`absolute right-1 -top-3 z-10 items-center gap-0.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] p-0.5 shadow-lg ${
-                              actionsOpen ? 'flex' : 'hidden group-hover:flex'
-                            }`}
+                            className={`absolute right-1 z-10 items-center gap-0.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] p-0.5 shadow-lg ${
+                              idx === 0 ? 'top-full mt-1' : '-top-7'
+                            } ${actionsOpen ? 'flex' : 'hidden group-hover:flex'}`}
                           >
                             <button
                               type="button"
@@ -2188,6 +2232,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                             </div>
                           )}
                         </div>
+                        </SwipeableRow>
                       );
                     })
                   )}
@@ -2226,7 +2271,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       type="submit"
                       disabled={!activeGroup.viewerJoined || sendingRoomMsg || !roomMessageInput.trim()}
                       aria-label="Send message"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-text)] disabled:opacity-40"
+                      className="hp-tap flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-text)] disabled:opacity-40"
                     >
                       <Send className="h-4 w-4" />
                     </button>
@@ -2488,14 +2533,14 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               <aside className="hidden h-full w-64 shrink-0 border-l border-[var(--hp-border)] md:flex md:flex-col">
                 {renderMembersPanelContent()}
               </aside>
-              <div className="absolute inset-0 z-40 flex justify-end md:hidden">
+              <div className="absolute inset-0 z-40 flex justify-end md:hidden" {...membersDrawerSwipe.handlers}>
                 <button
                   type="button"
                   aria-label="Dismiss members drawer"
                   onClick={() => setMembersOpen(false)}
-                  className="flex-1 bg-black/55 backdrop-blur-[1px]"
+                  className="hp-backdrop-in flex-1 bg-black/55 backdrop-blur-[2px]"
                 />
-                <div className="h-full w-[280px] max-w-[85vw] border-l border-[var(--hp-border-strong)] shadow-2xl">
+                <div className="hp-drawer-right-in h-full w-[280px] max-w-[85vw] border-l border-[var(--hp-border-strong)] shadow-2xl">
                   {renderMembersPanelContent()}
                 </div>
               </div>

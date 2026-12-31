@@ -544,6 +544,109 @@ video {
   animation: hp-pop-tap 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* ============================================================================
+ * MOBILE-FIRST DRAWERS, SHEETS, GESTURES & REFINED UI POLISH
+ * ============================================================================ */
+@keyframes hp-drawer-left-in {
+  0% {
+    opacity: 0.7;
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hp-drawer-right-in {
+  0% {
+    opacity: 0.7;
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hp-sheet-up-in {
+  0% {
+    opacity: 0.75;
+    transform: translate3d(0, 28px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hp-heart-burst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.45) rotate(-10deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18) rotate(4deg);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate(-50%, -58%) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -72%) scale(1.32) rotate(-3deg);
+  }
+}
+
+.hp-drawer-left-in {
+  animation: hp-drawer-left-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hp-drawer-right-in {
+  animation: hp-drawer-right-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hp-sheet-up-in {
+  animation: hp-sheet-up-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hp-heart-burst {
+  animation: hp-heart-burst 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.hp-tap {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+
+.hp-tap:active {
+  transform: scale(0.96);
+}
+
+.hp-scroll-contain {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Subtle refined thin scrollbars for dark & light themes */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--hp-muted) 28%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--hp-muted) 48%, transparent);
+}
+
 @media print {
   aside,
   nav,

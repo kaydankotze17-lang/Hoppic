@@ -34,8 +34,8 @@ export interface PatchNoteEntry {
   }>;
 }
 
-export const PLATFORM_VERSION = '2.4.1';
-export const FEATURE_CATALOG_UPDATED_AT = '2026-12-30';
+export const PLATFORM_VERSION = '2.4.2';
+export const FEATURE_CATALOG_UPDATED_AT = '2026-12-31';
 
 export const FEATURE_CATEGORIES: FeatureCategory[] = [
   {
@@ -84,6 +84,12 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
         id: 'pulse-topics',
         name: 'Hashtags & Creator Mentions',
         summary: 'Filter conversations by tag and jump directly to creator profiles or shared clips from any post.',
+        status: 'live',
+      },
+      {
+        id: 'pulse-gestures',
+        name: 'Swipe Tabs, Pull-to-Refresh & Double-Tap Likes',
+        summary: 'Swipe horizontally between Pulse feeds, pull down to refresh the timeline, and double-tap posts to like with a heart burst animation.',
         status: 'live',
       },
     ],
@@ -333,6 +339,36 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_4_2',
+    version: '2.4.2',
+    releasedAt: '2026-12-31',
+    title: 'Touch Gestures, Smoother Drawers & Cleaner Chat UI',
+    summary:
+      'Added native-feeling swipe, pull-to-refresh, and double-tap gestures across Communities, DMs, and Pulse alongside smoother drawer animations and cleaner message styling.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Swipe from the left or right edge inside Communities to open the Channels or Members drawer, and swipe opposite to close with smooth spring motion.',
+      },
+      {
+        type: 'new',
+        text: 'Swipe right on any Community chat message or Inbox DM to quick-reply with haptic feedback and a reveal icon.',
+      },
+      {
+        type: 'new',
+        text: 'Swipe right from the left edge inside an open mobile DM conversation to smoothly return to your messages list.',
+      },
+      {
+        type: 'new',
+        text: 'Pulse now supports horizontal swipe between tabs, pull-to-refresh at the top of the feed, and double-tap liking with a heart burst.',
+      },
+      {
+        type: 'improved',
+        text: 'Cleaned up Community chat message headers to unboxed inline metadata, added subtle tactile press feedback on navigation controls, and refined scrollbars.',
+      },
+    ],
+  },
   {
     id: 'patch_2_4_1',
     version: '2.4.1',

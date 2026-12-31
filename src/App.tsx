@@ -2125,7 +2125,7 @@ export default function App() {
                 if (item.id === 'profile') setViewingProfileId(null);
                 setActiveTab(item.id);
               }}
-              className={`relative flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              className={`hp-tap relative flex h-full min-w-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
                 item.id === 'upload'
                   ? 'text-white'
                   : overlayNav
@@ -2138,10 +2138,10 @@ export default function App() {
               }`}
             >
               {active && item.id !== 'upload' && (
-                <span className="absolute top-0 h-[2px] w-7 rounded-full bg-[var(--hp-brand-strong)]" />
+                <span className="absolute top-0 h-[2.5px] w-8 rounded-b-full bg-[var(--hp-brand-strong)] transition-all" />
               )}
               {item.id === 'upload' ? (
-                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-sm">
+                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-sm transition-transform">
                   <Icon className="h-5 w-5" />
                 </span>
               ) : (

@@ -14,6 +14,7 @@ import {
   Hash,
   Heart,
   Image as ImageIcon,
+  Loader2,
   MessageCircle,
   Repeat2,
   Search,
@@ -26,6 +27,8 @@ import {
 import { apiRequest } from '../lib/api';
 import { AvatarWithDecor } from './AvatarWithDecor';
 import { GifPickerModal } from './GifPickerModal';
+import { triggerHaptic, useHorizontalSwipe, usePullToRefresh } from '../hooks/useSwipeGesture';
+import { shouldTriggerDoubleTap } from '../shared/gestures';
 import type { GifItem, PrivateAccountDetails, PulsePostRecord } from '../shared/types';
 
 interface PulseViewProps {
@@ -38,6 +41,7 @@ interface PulseViewProps {
 type PulseTab = 'for_you' | 'following' | 'trending' | 'bookmarks';
 
 const MAX_CHARS = 280;
+const PULSE_TABS: PulseTab[] = ['for_you', 'following', 'trending', 'bookmarks'];
 const STARTER_TAGS = ['edits', 'gaming', 'anime', 'music', 'live', 'communities'];
 const STARTER_PROMPTS = [
   { label: 'Share your latest edit', text: 'Just dropped a new edit on HopPic — who wants a breakdown? #edits' },
@@ -79,6 +83,9 @@ export function PulseView({
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [poppingKey, setPoppingKey] = useState<string | null>(null);
+  const [burstHeartPostId, setBurstHeartPostId] = useState<string | null>(null);
+  const lastPostTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+  const pulseScrollRef = useRef<HTMLDivElement | null>(null);
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
@@ -232,10 +239,101 @@ export function PulseView({
     [posts],
   );
 
+  const tabSwipe = useHorizontalSwipe({
+    minDistance: 68,
+    minFlickDistance: 40,
+    minVelocity: 0.45,
+    onSwipeLeft: () => {
+      const idx = PULSE_TABS.indexOf(tab);
+      if (idx < PULSE_TABS.length - 1) {
+        setTab(PULSE_TABS[idx + 1]);
+        setActiveTag('');
+      }
+    },
+    onSwipeRight: () => {
+      const idx = PULSE_TABS.indexOf(tab);
+      if (idx > 0) {
+        setTab(PULSE_TABS[idx - 1]);
+        setActiveTag('');
+      }
+    },
+  });
+
+  const pullRefresh = usePullToRefresh({
+    scrollRef: pulseScrollRef,
+    onRefresh: async () => {
+      await loadPosts();
+    },
+  });
+
+  function handlePostDoubleTap(e: React.MouseEvent, post: PulsePostRecord) {
+    if (
+      e.target instanceof Element &&
+      e.target.closest('button, a, input, textarea, select, label')
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const isSame = lastPostTapRef.current.id === post.id;
+    if (isSame && shouldTriggerDoubleTap(lastPostTapRef.current.time, now, 300)) {
+      lastPostTapRef.current = { id: '', time: 0 };
+      triggerHaptic(14);
+      setBurstHeartPostId(post.id);
+      window.setTimeout(() => {
+        setBurstHeartPostId((curr) => (curr === post.id ? null : curr));
+      }, 720);
+      const alreadyLiked = Boolean(currentUser && post.likeUserIds.includes(currentUser.id));
+      if (!alreadyLiked) {
+        void toggleAction(post.id, 'like');
+      }
+    } else {
+      lastPostTapRef.current = { id: post.id, time: now };
+    }
+  }
+
   return (
-    <div className="flex min-h-full w-full max-w-full overflow-x-hidden bg-[var(--hp-bg)] pb-6">
+    <div
+      ref={pulseScrollRef}
+      className="hp-scroll-contain flex min-h-full w-full max-w-full overflow-x-hidden bg-[var(--hp-bg)] pb-6"
+      onTouchStart={(e) => {
+        tabSwipe.handlers.onTouchStart(e);
+        pullRefresh.handlers.onTouchStart(e);
+      }}
+      onTouchMove={(e) => {
+        tabSwipe.handlers.onTouchMove(e);
+        pullRefresh.handlers.onTouchMove(e);
+      }}
+      onTouchEnd={(e) => {
+        tabSwipe.handlers.onTouchEnd(e);
+        void pullRefresh.handlers.onTouchEnd();
+      }}
+      onTouchCancel={() => {
+        tabSwipe.handlers.onTouchCancel();
+        pullRefresh.handlers.onTouchCancel();
+      }}
+    >
       {/* Main Full-Screen X/Twitter-style Timeline Column */}
-      <div className="min-w-0 flex-1 border-r border-[var(--hp-border)] bg-[var(--hp-bg)]">
+      <div className="relative min-w-0 flex-1 border-r border-[var(--hp-border)] bg-[var(--hp-bg)]">
+        {/* Pull-to-refresh indicator */}
+        {(pullRefresh.pullOffset > 6 || pullRefresh.refreshing) && (
+          <div
+            aria-live="polite"
+            className="pointer-events-none flex items-center justify-center overflow-hidden text-xs font-semibold text-[var(--hp-muted)] transition-transform"
+            style={{
+              height: pullRefresh.refreshing ? 40 : Math.min(48, pullRefresh.pullOffset * 0.65),
+            }}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Loader2
+                className={`h-4 w-4 text-[var(--hp-accent)] ${pullRefresh.refreshing ? 'animate-spin' : ''}`}
+                style={{
+                  transform: pullRefresh.refreshing ? undefined : `rotate(${pullRefresh.pullProgress * 270}deg)`,
+                }}
+              />
+              {pullRefresh.refreshing ? 'Refreshing...' : pullRefresh.pullReady ? 'Release to refresh' : 'Pull to refresh'}
+            </span>
+          </div>
+        )}
         {/* Sticky Glass Header + Tab Bar */}
         <header
           className="sticky top-0 z-20 border-b border-[var(--hp-border)] backdrop-blur-xl"
@@ -280,7 +378,7 @@ export function PulseView({
                     setTab(t.id);
                     setActiveTag('');
                   }}
-                  className={`relative py-3 transition-colors ${
+                  className={`hp-tap relative py-3 transition-colors ${
                     active
                       ? 'font-bold text-[var(--hp-text)]'
                       : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface)]/50 hover:text-[var(--hp-text)]'
@@ -554,8 +652,17 @@ export function PulseView({
               return (
                 <article
                   key={post.id}
-                  className="hp-step-in px-4 py-4 transition-colors hover:bg-[var(--hp-surface)]/45"
+                  onClick={(e) => handlePostDoubleTap(e, post)}
+                  className="hp-step-in relative px-4 py-4 transition-colors hover:bg-[var(--hp-surface)]/45"
                 >
+                  {burstHeartPostId === post.id && (
+                    <span
+                      aria-hidden="true"
+                      className="hp-heart-burst pointer-events-none absolute left-1/2 top-1/2 z-10 text-rose-500 drop-shadow-lg"
+                    >
+                      <Heart className="h-14 w-14 fill-current" />
+                    </span>
+                  )}
                   <div className="flex gap-3">
                     {/* Avatar + subtle thread line when replies are open */}
                     <div className="flex flex-col items-center">
