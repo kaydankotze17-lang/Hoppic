@@ -1237,7 +1237,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     setEditWatermarkCreator(video.watermarkIncludeCreator !== false);
   }
 
-  async function handleDownloadVideo(video: VideoRecord) {
+  async function handleDownloadVideo(
+    video: VideoRecord,
+    options?: { includeWatermark?: boolean },
+  ) {
     setDownloadError(null);
     const policy = canDownloadHopPicVideo(video, currentUser?.id || null);
     if (!policy.allowed) {
@@ -1245,11 +1248,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       return;
     }
 
+    const useWatermark = options?.includeWatermark ?? false;
     const watermarkLabel = formatDownloadWatermarkLabel(video);
     setDownloadProgress({
       videoId: video.id,
       percent: 0,
-      label: `Downloading (${watermarkLabel})...`,
+      label: useWatermark ? `Downloading (${watermarkLabel})...` : 'Downloading HD (No watermark)...',
     });
 
     try {
@@ -1305,7 +1309,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       let finalBlob = blob;
       let finalExt = ext;
       let wasWatermarked = false;
-      if (policy.watermarked) {
+      if (policy.watermarked && useWatermark) {
         setDownloadProgress({
           videoId: video.id,
           percent: 5,
@@ -1345,7 +1349,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         percent: 100,
         label: wasWatermarked
           ? `Saved with ${watermarkLabel} watermark`
-          : `Downloaded · ${watermarkLabel}`,
+          : 'Saved without watermark',
       });
       setTimeout(() => {
         setDownloadProgress((curr) => (curr?.videoId === video.id ? null : curr));
@@ -2327,25 +2331,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           playsInline
                           loop
                           muted={false}
+                          disablePictureInPicture
+                          controlsList="nodownload noplaybackrate noremoteplayback"
+                          onContextMenu={(e) => e.preventDefault()}
                           style={videoFilterCss !== 'none' ? { filter: videoFilterCss } : undefined}
                           preload={getVideoPreloadLevel({
                             index: idx,
                             activeIndex: clampedIndex,
                             dataSaverMode: Boolean(currentUser?.dataSaverMode),
                           })}
-                          onClick={() => {
-                            if (suppressClickRef.current) {
-                              suppressClickRef.current = false;
-                              return;
-                            }
-                            togglePlayPause(video);
-                          }}
-                          onDoubleClick={(e) => handleDoubleTapLike(video, e)}
-                          onPointerDown={(e) => handleVideoPointerDown(video, e)}
-                          onPointerMove={(e) => handleVideoPointerMove(video, e)}
-                          onPointerUp={(e) => handleVideoPointerUp(video, e)}
-                          onPointerCancel={() => handleVideoPointerCancel(video)}
-                          onPointerLeave={() => handleVideoPointerCancel(video)}
                           onLoadedMetadata={(e) => {
                             const restoreAt = pendingSeekRestoreRef.current[video.id];
                             if (restoreAt != null && restoreAt > 0.25 && Number.isFinite(e.currentTarget.duration)) {
@@ -2438,7 +2432,30 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               [video.id]: 'This video could not be played in this browser.',
                             }));
                           }}
-                          className="h-full w-full cursor-pointer object-cover"
+                          className="pointer-events-none h-full w-full select-none object-cover"
+                        />
+                        {/* Transparent gesture overlay above <video> prevents Android Chrome native Download/Copy video frame context menu during 2x long-press */}
+                        <div
+                          aria-label={pausedById[video.id] ? 'Play video' : 'Pause video'}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+                          onClick={() => {
+                            if (suppressClickRef.current) {
+                              suppressClickRef.current = false;
+                              return;
+                            }
+                            togglePlayPause(video);
+                          }}
+                          onDoubleClick={(e) => handleDoubleTapLike(video, e)}
+                          onPointerDown={(e) => handleVideoPointerDown(video, e)}
+                          onPointerMove={(e) => handleVideoPointerMove(video, e)}
+                          onPointerUp={(e) => handleVideoPointerUp(video, e)}
+                          onPointerCancel={() => handleVideoPointerCancel(video)}
+                          onPointerLeave={() => handleVideoPointerCancel(video)}
+                          className="absolute inset-0 z-[5] cursor-pointer select-none touch-pan-y"
                         />
                         {video.externalAudioUrl && (
                           <audio
@@ -3318,26 +3335,40 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                       )}
 
                       {menuVideo.rightsBasis !== 'authorised_embed' && (
-                        <button
-                          type="button"
-                          disabled={!dlPolicy.allowed}
-                          onClick={() => void handleDownloadVideo(menuVideo)}
-                          className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-left text-sm font-medium hover:bg-[var(--hp-surface-2)] disabled:opacity-55"
-                        >
-                          <span className="flex items-center gap-3">
-                            <Download className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
-                            <span>
-                              {dlPolicy.allowed
-                                ? 'Download video'
-                                : 'Downloads disabled by creator'}
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            disabled={!dlPolicy.allowed}
+                            onClick={() => void handleDownloadVideo(menuVideo, { includeWatermark: false })}
+                            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-left text-sm font-medium hover:bg-[var(--hp-surface-2)] disabled:opacity-55"
+                          >
+                            <span className="flex items-center gap-3">
+                              <Download className="h-4 w-4 shrink-0 text-[var(--hp-cyan)]" />
+                              <span>
+                                {dlPolicy.allowed
+                                  ? 'Download video'
+                                  : 'Downloads disabled by creator'}
+                              </span>
                             </span>
-                          </span>
+                            {dlPolicy.allowed && (
+                              <span className="text-[11px] font-semibold text-emerald-400">
+                                No watermark
+                              </span>
+                            )}
+                          </button>
                           {dlPolicy.allowed && (
-                            <span className="text-[11px] text-[var(--hp-muted)]">
-                              With HopPic watermark
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadVideo(menuVideo, { includeWatermark: true })}
+                              className="flex min-h-[40px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)]/70 px-3.5 text-left text-xs font-medium text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <Download className="h-3.5 w-3.5 shrink-0" />
+                                <span>Download with HopPic watermark</span>
+                              </span>
+                            </button>
                           )}
-                        </button>
+                        </div>
                       )}
 
                       <div className="grid grid-cols-2 gap-2">

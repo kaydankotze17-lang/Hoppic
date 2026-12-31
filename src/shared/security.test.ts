@@ -438,7 +438,7 @@ test('External social video parser upgrades YouTube, Shorts, Vimeo, TikTok, and 
   assert.match(ytShorts.embedUrl || '', /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?/);
   assert.match(ytShorts.embedUrl || '', /controls=0/);
   assert.match(ytShorts.embedUrl || '', /enablejsapi=1/);
-  assert.equal(ytShorts.fallbackPosterUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
+  assert.equal(ytShorts.fallbackPosterUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
 
   const ytWatch = parseExternalSocialVideo('https://youtu.be/M7lc1UVf-VE');
   assert.equal(ytWatch.valid, true);
@@ -505,25 +505,25 @@ test('Feed scroll playback only commits when user lets go of gesture', () => {
   assert.deepEqual(afterRelease, { commit: true, targetIndex: 1 });
 });
 
-test('10,000-video external scrape quotas follow 2K Meme -> 2K Anime/Movie -> 2K Educational -> 4K Random order', () => {
-  assert.equal(SCRAPE_TOTAL_TARGET, 10000);
+test('20,000-video external scrape quotas follow 4K Meme -> 4K Anime/Movie -> 4K Educational -> 8K Random order', () => {
+  assert.equal(SCRAPE_TOTAL_TARGET, 20000);
   assert.deepEqual(SCRAPE_CATEGORY_ORDER, ['meme', 'anime_movie_edits', 'educational', 'random']);
   assert.deepEqual(SCRAPE_CATEGORY_TARGETS, {
-    meme: 2000,
-    anime_movie_edits: 2000,
-    educational: 2000,
-    random: 4000,
+    meme: 4000,
+    anime_movie_edits: 4000,
+    educational: 4000,
+    random: 8000,
   });
 
-  assert.equal(getNextScrapeCategory({ meme: 1999, anime_movie_edits: 0, educational: 0, random: 0 }), 'meme');
-  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 10, educational: 0, random: 0 }), 'anime_movie_edits');
-  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 2000, educational: 5, random: 0 }), 'educational');
-  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 2000, educational: 2000, random: 3999 }), 'random');
-  assert.equal(getNextScrapeCategory({ meme: 2000, anime_movie_edits: 2000, educational: 2000, random: 4000 }), null);
+  assert.equal(getNextScrapeCategory({ meme: 3999, anime_movie_edits: 0, educational: 0, random: 0 }), 'meme');
+  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 10, educational: 0, random: 0 }), 'anime_movie_edits');
+  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 4000, educational: 5, random: 0 }), 'educational');
+  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 4000, educational: 4000, random: 7999 }), 'random');
+  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 4000, educational: 4000, random: 8000 }), null);
 
-  const rem = getRemainingScrapeQuotas({ meme: 500, anime_movie_edits: 2000, educational: 1500, random: 100 });
-  assert.deepEqual(rem, { meme: 1500, anime_movie_edits: 0, educational: 500, random: 3900 });
-  assert.equal(getTotalScrapeCount({ meme: 500, anime_movie_edits: 2000, educational: 1500, random: 100 }), 4100);
+  const rem = getRemainingScrapeQuotas({ meme: 500, anime_movie_edits: 4000, educational: 1500, random: 100 });
+  assert.deepEqual(rem, { meme: 3500, anime_movie_edits: 0, educational: 2500, random: 7900 });
+  assert.equal(getTotalScrapeCount({ meme: 500, anime_movie_edits: 4000, educational: 1500, random: 100 }), 6100);
 });
 
 import {
@@ -568,7 +568,7 @@ test('Cloudinary signing and mobile URL optimization produce deterministic outpu
   );
   assert.equal(
     optimized,
-    'https://res.cloudinary.com/demo/video/upload/f_auto,q_auto:good/v1700000000/hoppic/clip.mp4',
+    'https://res.cloudinary.com/demo/video/upload/f_auto:video,q_auto:best/v1700000000/hoppic/clip.mp4',
   );
   assert.equal(toOptimizedCloudinaryUrl(optimized, 'video'), optimized);
 });

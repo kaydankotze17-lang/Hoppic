@@ -34,7 +34,7 @@ export interface PatchNoteEntry {
   }>;
 }
 
-export const PLATFORM_VERSION = '2.5.0';
+export const PLATFORM_VERSION = '2.5.1';
 export const FEATURE_CATALOG_UPDATED_AT = '2026-12-31';
 
 export const FEATURE_CATEGORIES: FeatureCategory[] = [
@@ -339,6 +339,36 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_5_1',
+    version: '2.5.1',
+    releasedAt: '2026-12-31',
+    title: 'Modern DM Redesign, Drill-Down Community Settings & HD Video Upgrades',
+    summary:
+      'Refreshed DM chats with clean bubbles and long-press reaction menus, redesigned Community Settings to match Personal Settings, removed the browser hold-to-download popup, added watermark-free downloads, and expanded the 2026 HD video catalog to 20,000 slots.',
+    changes: [
+      {
+        type: 'improved',
+        text: 'Community Settings now matches Personal Settings with a clean full-screen drill-down list and dedicated sub-pages.',
+      },
+      {
+        type: 'improved',
+        text: 'Redesigned DM chats with vibrant blue sent bubbles, clean dark slate received bubbles, blue-framed GIF/media cards, a floating long-press reaction & action menu, and a thread overflow menu with Mute, Search, and Delete Chat.',
+      },
+      {
+        type: 'fixed',
+        text: 'Holding a video for 2× speed no longer triggers Chrome’s native Download video popup.',
+      },
+      {
+        type: 'new',
+        text: 'Choose between downloading HopPic videos with no watermark or with a HopPic watermark.',
+      },
+      {
+        type: 'improved',
+        text: 'Upgraded video quality defaults (best Cloudinary video encoding, YouTube HD 1080p hints, higher-res posters) and doubled the 2026 YouTube video scraping catalog to 20,000 videos.',
+      },
+    ],
+  },
   {
     id: 'patch_2_5_0',
     version: '2.5.0',

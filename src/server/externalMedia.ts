@@ -278,11 +278,11 @@ export async function inspectExternalVideoSource(rawUrl: string): Promise<Extern
   // 2) Upgrade YouTube poster to borderless 16:9 HD thumbnail (avoids letterboxed 4:3 hqdefault bars)
   if (parsed.providerKind === 'youtube' && parsed.externalId) {
     const maxResUrl = `https://i.ytimg.com/vi/${parsed.externalId}/maxresdefault.jpg`;
-    const mqUrl = `https://i.ytimg.com/vi/${parsed.externalId}/mqdefault.jpg`;
+    const hqUrl = `https://i.ytimg.com/vi/${parsed.externalId}/hqdefault.jpg`;
     if (await isImageAvailable(maxResUrl)) {
       posterUrl = maxResUrl;
     } else {
-      posterUrl = mqUrl;
+      posterUrl = hqUrl;
     }
   }
 

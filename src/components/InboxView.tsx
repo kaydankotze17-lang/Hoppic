@@ -7,15 +7,18 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
+  Bell,
+  BellOff,
   Check,
   CheckCheck,
+  ChevronLeft,
   Copy,
   Film,
   Flag,
-  ImagePlus,
+  Image as ImageIcon,
   Loader2,
   Lock,
+  MoreVertical,
   Phone,
   Play,
   Plus,
@@ -24,8 +27,6 @@ import {
   Search,
   Send,
   ShieldCheck,
-  Smile,
-  SmilePlus,
   Sparkles,
   Trash2,
   Undo2,
@@ -69,7 +70,6 @@ interface InboxViewProps {
 }
 
 const REACTION_EMOJIS = ['❤️', '😂', '👍', '🔥', '😮'];
-const QUICK_EMOJIS = ['😀', '❤️', '🔥', '👏', '😂', '🎉', '🙌', '💙'];
 
 interface PendingMessagePayload {
   messageType: 'text' | 'image' | 'video' | 'gif' | 'shared_video';
@@ -87,20 +87,22 @@ function renderAvatar(
   online = false,
 ) {
   return (
-    <div className="relative h-11 w-11 shrink-0">
-      <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border border-[var(--hp-border)] bg-[var(--hp-bg)] text-xs font-bold text-[var(--hp-text)]">
+    <div className="relative h-10 w-10 shrink-0">
+      <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#111827] text-xs font-bold text-slate-100 ring-1 ring-[#3b82f6]/45">
         {isSystem ? (
-          <ShieldCheck className="h-5 w-5 text-[var(--hp-brand)]" />
+          <ShieldCheck className="h-5 w-5 text-[#60a5fa]" />
         ) : avatarUrl ? (
           <img src={avatarUrl} alt={label} className="h-full w-full object-cover" />
         ) : (
-          label.replace(/^@/, '').slice(0, 2).toUpperCase() || 'HP'
+          <span className="text-[#f43f5e]">
+            {label.replace(/^@/, '').slice(0, 2).toUpperCase() || 'HP'}
+          </span>
         )}
       </div>
       {online && !isSystem && (
         <span
           aria-label="Online"
-          className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[var(--hp-surface)] bg-emerald-500"
+          className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#0b101d] bg-emerald-500"
         />
       )}
     </div>
@@ -134,9 +136,20 @@ export const InboxView: React.FC<InboxViewProps> = ({
   const [sending, setSending] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [gifModalOpen, setGifModalOpen] = useState(false);
-  const [emojiBarOpen, setEmojiBarOpen] = useState(false);
   const [replyingTo, setReplyingTo] = useState<DirectMessageRecord | null>(null);
-  const [reactionMenuMsgId, setReactionMenuMsgId] = useState<string | null>(null);
+  const [contextMenuMsgId, setContextMenuMsgId] = useState<string | null>(null);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
+  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
+  const [msgSearchQuery, setMsgSearchQuery] = useState('');
+  const [mutedThreadIds, setMutedThreadIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('hoppic_muted_threads');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [copiedNotice, setCopiedNotice] = useState(false);
   const [typingByThread, setTypingByThread] = useState<Record<string, { username: string; until: number }>>({});
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -151,6 +164,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
   const isNearBottomRef = useRef(true);
   const skipNextAutoScrollRef = useRef(false);
   const prevThreadIdRef = useRef<string | null>(null);
+  const msgHoldTimerRef = useRef<number | null>(null);
+  const suppressBubbleClickRef = useRef(false);
 
   const threadBackSwipe = useHorizontalSwipe({
     minDistance: 68,
@@ -461,9 +476,18 @@ export const InboxView: React.FC<InboxViewProps> = ({
   });
 
   const activeThread = threads.find((t) => t.id === selectedThreadId) || visibleThreads[0] || null;
-  const activeMessages = messages
+  const activeMessagesRaw = messages
     .filter((m) => m.threadId === activeThread?.id)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const activeMessages = msgSearchQuery.trim()
+    ? activeMessagesRaw.filter((m) =>
+        (m.body || '').toLowerCase().includes(msgSearchQuery.trim().toLowerCase()),
+      )
+    : activeMessagesRaw;
+  const isActiveThreadMuted = Boolean(activeThread && mutedThreadIds.includes(activeThread.id));
+  const contextMenuMsg = contextMenuMsgId
+    ? activeMessagesRaw.find((m) => m.id === contextMenuMsgId) || null
+    : null;
 
   const activeTyping = activeThread ? typingByThread[activeThread.id] : undefined;
   const showTypingBanner = Boolean(activeTyping && activeTyping.until > Date.now());
@@ -551,7 +575,6 @@ export const InboxView: React.FC<InboxViewProps> = ({
         ),
       );
       if (payload.messageType === 'text') setDraft('');
-      setEmojiBarOpen(false);
       setReplyingTo(null);
       setSecretWarningOpen(false);
     } catch (err) {
@@ -598,7 +621,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
   }
 
   async function handleToggleReaction(messageId: string, emoji: string) {
-    setReactionMenuMsgId(null);
+    setContextMenuMsgId(null);
     try {
       const res = await apiRequest<{ reactions: Record<string, string[]> }>(
         `/api/inbox/messages/${messageId}/react`,
@@ -630,12 +653,46 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
   async function handleClearThread(threadId: string) {
     setError(null);
+    setThreadMenuOpen(false);
     try {
       await apiRequest(`/api/inbox/threads/${threadId}/clear`, { method: 'POST' });
       setMobileThreadOpen(false);
       await loadInbox();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to clear conversation.');
+    }
+  }
+
+  function toggleMuteThread(threadId: string) {
+    setMutedThreadIds((prev) => {
+      const next = prev.includes(threadId)
+        ? prev.filter((id) => id !== threadId)
+        : [...prev, threadId];
+      try {
+        window.localStorage.setItem('hoppic_muted_threads', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+    setThreadMenuOpen(false);
+  }
+
+  function startMsgHold(messageId: string) {
+    if (msgHoldTimerRef.current) {
+      window.clearTimeout(msgHoldTimerRef.current);
+      msgHoldTimerRef.current = null;
+    }
+    msgHoldTimerRef.current = window.setTimeout(() => {
+      suppressBubbleClickRef.current = true;
+      setContextMenuMsgId(messageId);
+    }, 320);
+  }
+
+  function cancelMsgHold() {
+    if (msgHoldTimerRef.current) {
+      window.clearTimeout(msgHoldTimerRef.current);
+      msgHoldTimerRef.current = null;
     }
   }
 
@@ -823,6 +880,9 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       setSelectedThreadId(t.id);
                       setMobileThreadOpen(true);
                       setReplyingTo(null);
+                      setThreadMenuOpen(false);
+                      setMsgSearchOpen(false);
+                      setMsgSearchQuery('');
                       void loadInbox(t.id);
                     }}
                     className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
@@ -875,22 +935,22 @@ export const InboxView: React.FC<InboxViewProps> = ({
         {/* RIGHT PANE: FULL-SCREEN CONVERSATION VIEW (swipe right from left edge to go back on mobile) */}
         <section
           {...threadBackSwipe.handlers}
-          className={`flex min-h-0 flex-col bg-[var(--hp-bg)]/40 lg:col-span-8 ${
+          className={`relative flex min-h-0 flex-col bg-[#070b14] lg:col-span-8 ${
             mobileThreadOpen ? 'hp-drawer-right-in flex' : 'hidden lg:flex'
           }`}
         >
           {activeThread ? (
             <>
-              {/* Conversation Header */}
-              <div className="flex items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 px-3.5 py-3 backdrop-blur-md sm:px-5">
-                <div className="flex min-w-0 items-center gap-2.5">
+              {/* Conversation Header (Reference match: clean borderless back chevron, ring avatar + dot, icon-only Call/Video/Menu) */}
+              <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0b101d]/95 px-2.5 py-2.5 backdrop-blur-md sm:px-4">
+                <div className="flex min-w-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setMobileThreadOpen(false)}
                     aria-label="Back to messages list"
-                    className="hp-tap flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-text)] lg:hidden"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10 lg:hidden"
                   >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ChevronLeft className="h-5 w-5" />
                   </button>
                   {renderAvatar(
                     activeThread.otherAvatarUrl,
@@ -898,30 +958,33 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     activeThread.isTrustSafetySystem,
                     Boolean(activeThread.otherIsOnline),
                   )}
-                  <div className="min-w-0">
+                  <div className="min-w-0 pl-0.5">
                     <div className="flex items-center gap-1.5">
                       {activeThread.otherUserId && onOpenCreatorProfile ? (
                         <button
                           type="button"
                           onClick={() => onOpenCreatorProfile(activeThread.otherUserId!)}
-                          className="truncate text-sm font-bold text-[var(--hp-text)] hover:underline"
+                          className="truncate text-[15px] font-bold text-white hover:underline"
                         >
                           {activeThread.otherDisplayName || activeThread.title}
                         </button>
                       ) : (
-                        <span className="truncate text-sm font-bold text-[var(--hp-text)]">
+                        <span className="truncate text-[15px] font-bold text-white">
                           {activeThread.title}
                         </span>
                       )}
+                      {isActiveThreadMuted && (
+                        <BellOff className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Muted" />
+                      )}
                       {activeThread.isTrustSafetySystem && (
-                        <span className="rounded bg-[var(--hp-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--hp-brand)]">
+                        <span className="rounded bg-[var(--hp-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[#60a5fa]">
                           Official
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-[11px] text-[var(--hp-muted)]">
+                    <div className="truncate text-[11px] text-slate-400">
                       {showTypingBanner
-                        ? `@${activeTyping?.username} is typing...`
+                        ? 'Typing...'
                         : activeThread.isTrustSafetySystem
                         ? 'System notices · Read-only'
                         : activeThread.otherIsOnline
@@ -934,7 +997,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 </div>
 
                 {!activeThread.isTrustSafetySystem && (
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="relative flex shrink-0 items-center gap-0.5">
                     {activeThread.otherUserId && onStartDmCall && (
                       <>
                         <button
@@ -948,12 +1011,11 @@ export const InboxView: React.FC<InboxViewProps> = ({
                               mode: 'audio',
                             })
                           }
-                          title="Start voice call"
+                          title="Voice call"
                           aria-label="Start voice call"
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--hp-surface-2)] px-2.5 text-xs font-semibold text-[var(--hp-text)] transition hover:brightness-110"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10"
                         >
-                          <Phone className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">Call</span>
+                          <Phone className="h-[18px] w-[18px]" />
                         </button>
                         <button
                           type="button"
@@ -966,26 +1028,111 @@ export const InboxView: React.FC<InboxViewProps> = ({
                               mode: 'video',
                             })
                           }
-                          title="Start video call"
+                          title="Video call"
                           aria-label="Start video call"
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--hp-brand-soft)] px-2.5 text-xs font-semibold text-[var(--hp-cyan)] transition hover:brightness-110"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10"
                         >
-                          <Video className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">Video</span>
+                          <Video className="h-[19px] w-[19px]" />
                         </button>
                       </>
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleClearThread(activeThread.id)}
-                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full bg-[var(--hp-surface-2)] px-2.5 text-xs text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                      onClick={() => setThreadMenuOpen((v) => !v)}
+                      aria-label="Chat options"
+                      aria-expanded={threadMenuOpen}
+                      className={`flex h-9 w-9 items-center justify-center rounded-full text-slate-200 transition ${
+                        threadMenuOpen ? 'bg-white/12' : 'hover:bg-white/10'
+                      }`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Clear chat</span>
+                      <MoreVertical className="h-[18px] w-[18px]" />
                     </button>
+
+                    {threadMenuOpen && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Close chat options"
+                          onClick={() => setThreadMenuOpen(false)}
+                          className="fixed inset-0 z-10 cursor-default"
+                        />
+                        <div
+                          role="menu"
+                          className="absolute top-11 right-0 z-20 w-56 overflow-hidden rounded-2xl border border-white/10 bg-[#111827]/95 py-1.5 text-sm shadow-2xl backdrop-blur-xl"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => toggleMuteThread(activeThread.id)}
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-slate-100 transition hover:bg-white/[0.06]"
+                          >
+                            {isActiveThreadMuted ? (
+                              <Bell className="h-4 w-4 text-slate-400" />
+                            ) : (
+                              <BellOff className="h-4 w-4 text-slate-400" />
+                            )}
+                            <span>{isActiveThreadMuted ? 'Unmute Notifications' : 'Mute Notifications'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMsgSearchOpen(true);
+                              setThreadMenuOpen(false);
+                            }}
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-slate-100 transition hover:bg-white/[0.06]"
+                          >
+                            <Search className="h-4 w-4 text-slate-400" />
+                            <span>Search Messages</span>
+                          </button>
+                          <div className="my-1 border-t border-white/10" />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => void handleClearThread(activeThread.id)}
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-rose-400 transition hover:bg-rose-500/10"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            <span>Delete Chat</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
+
+              {/* Optional inline message search bar */}
+              {msgSearchOpen && (
+                <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] bg-[#0b101d] px-3.5 py-2">
+                  <Search className="h-4 w-4 shrink-0 text-slate-400" />
+                  <input
+                    type="search"
+                    autoFocus
+                    value={msgSearchQuery}
+                    onChange={(e) => setMsgSearchQuery(e.target.value)}
+                    placeholder="Search in this conversation..."
+                    className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Close message search"
+                    onClick={() => {
+                      setMsgSearchQuery('');
+                      setMsgSearchOpen(false);
+                    }}
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {copiedNotice && (
+                <div className="pointer-events-none absolute top-16 left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/10 bg-[#111827] px-3.5 py-1 text-xs font-medium text-slate-100 shadow-lg">
+                  Message copied
+                </div>
+              )}
 
               {/* Message Feed */}
               <div
@@ -1011,16 +1158,22 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 )}
 
                 {activeMessages.length === 0 ? (
-                  <div className="flex h-full min-h-[200px] flex-col items-center justify-center text-center text-xs text-[var(--hp-muted)]">
-                    <Sparkles className="mb-2 h-6 w-6 text-[var(--hp-cyan)]" />
-                    <p>Say hi or send a GIF to start the conversation.</p>
+                  <div className="flex h-full min-h-[200px] flex-col items-center justify-center text-center text-xs text-slate-400">
+                    <Sparkles className="mb-2 h-6 w-6 text-[#60a5fa]" />
+                    <p>
+                      {msgSearchQuery.trim()
+                        ? 'No matching messages found.'
+                        : 'Say hi or send a GIF to start the conversation.'}
+                    </p>
                   </div>
                 ) : (
                   activeMessages.map((m, idx) => {
                     const prevMsg = idx > 0 ? activeMessages[idx - 1] : undefined;
+                    const nextMsg = idx < activeMessages.length - 1 ? activeMessages[idx + 1] : undefined;
                     const showDateDivider =
                       !prevMsg || getCalendarDayKey(prevMsg.createdAt) !== getCalendarDayKey(m.createdAt);
                     const groupedWithPrev = shouldGroupMessages(prevMsg, m);
+                    const groupedWithNext = Boolean(nextMsg && shouldGroupMessages(m, nextMsg));
                     const mine = m.senderId === currentUser.id && !m.senderDeletedAccount;
                     const isLastOwn =
                       mine &&
@@ -1037,12 +1190,16 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     const reactionEntries = Object.entries(m.reactions || {}).filter(
                       ([, uids]) => Array.isArray(uids) && uids.length > 0,
                     );
+                    const isPureMedia =
+                      (m.messageType === 'image' || m.messageType === 'gif' || m.messageType === 'video') &&
+                      !m.body?.trim() &&
+                      !m.replyPreview;
 
                     return (
                       <React.Fragment key={m.id}>
                         {showDateDivider && (
-                          <div className="flex justify-center py-2">
-                            <span className="rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-0.5 text-[11px] font-medium text-[var(--hp-muted)]">
+                          <div className="flex justify-center py-3">
+                            <span className="rounded-full border border-white/10 bg-[#101828]/80 px-3.5 py-1 text-[11px] font-medium text-slate-400">
                               {formatChatDateSeparator(m.createdAt)}
                             </span>
                           </div>
@@ -1051,130 +1208,152 @@ export const InboxView: React.FC<InboxViewProps> = ({
                           disabled={Boolean(m.isSystemTrustSafety)}
                           onSwipeRight={m.isSystemTrustSafety ? undefined : () => setReplyingTo(m)}
                         >
-                        <div
-                          className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${
-                            groupedWithPrev ? 'pt-0' : 'pt-2'
-                          }`}
-                        >
-                          {!mine && (
-                            <div
-                              className={`mb-4 h-7 w-7 shrink-0 overflow-hidden rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[10px] font-bold flex items-center justify-center ${
-                                groupedWithPrev ? 'opacity-0 pointer-events-none' : ''
-                              }`}
-                            >
-                              {m.senderAvatarUrl ? (
-                                <img
-                                  src={m.senderAvatarUrl}
-                                  alt={m.senderName}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : m.isSystemTrustSafety ? (
-                                <ShieldCheck className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
-                              ) : (
-                                (m.senderUsername || m.senderName).slice(0, 2).toUpperCase()
-                              )}
-                            </div>
-                          )}
-
-                          <div className={`max-w-[82%] sm:max-w-[70%] ${mine ? 'items-end' : 'items-start'} flex flex-col`}>
                           <div
-                            className={`relative rounded-2xl text-sm ${
-                              (m.messageType === 'image' || m.messageType === 'gif' || m.messageType === 'video') &&
-                              !m.body?.trim() &&
-                              !m.replyPreview
-                                ? 'bg-transparent p-0 border-0 shadow-none'
-                                : m.isSystemTrustSafety
-                                ? 'border border-white/15 bg-[var(--hp-surface)] px-3.5 py-2.5 text-[var(--hp-text)] shadow-sm'
-                                : mine
-                                ? 'rounded-br-sm bg-[var(--hp-accent)] px-3.5 py-2.5 text-[var(--hp-accent-text)] shadow-sm'
-                                : 'rounded-bl-sm border border-white/10 bg-[var(--hp-surface)] px-3.5 py-2.5 text-[var(--hp-text)] shadow-sm'
+                            className={`flex flex-col ${mine ? 'items-end' : 'items-start'} ${
+                              groupedWithPrev ? 'pt-0.5' : 'pt-2.5'
                             }`}
                           >
-                            {/* Reply quote snippet */}
-                            {m.replyPreview && (
-                              <div className="mb-2 rounded-lg border-l-2 border-white/30 bg-black/15 px-2.5 py-1.5 text-[11px] opacity-90">
-                                <div className="font-semibold">{m.replyPreview.senderName}</div>
-                                <div className="truncate">{m.replyPreview.body}</div>
-                              </div>
-                            )}
+                            <div
+                              onContextMenu={(e) => {
+                                if (m.isSystemTrustSafety) return;
+                                e.preventDefault();
+                                setContextMenuMsgId(m.id);
+                              }}
+                              onPointerDown={() => {
+                                if (m.isSystemTrustSafety) return;
+                                startMsgHold(m.id);
+                              }}
+                              onPointerMove={() => cancelMsgHold()}
+                              onPointerUp={() => cancelMsgHold()}
+                              onPointerCancel={() => cancelMsgHold()}
+                              onClick={() => {
+                                if (m.isSystemTrustSafety) return;
+                                if (suppressBubbleClickRef.current) {
+                                  suppressBubbleClickRef.current = false;
+                                  return;
+                                }
+                                setContextMenuMsgId(m.id);
+                              }}
+                              style={
+                                !isPureMedia && !m.isSystemTrustSafety && mine
+                                  ? {
+                                      background: 'linear-gradient(135deg, #2563eb 0%, #6366f1 100%)',
+                                      WebkitTouchCallout: 'none',
+                                    }
+                                  : { WebkitTouchCallout: 'none' }
+                              }
+                              className={`relative max-w-[80%] select-none text-[14px] transition active:scale-[0.985] sm:max-w-[68%] ${
+                                m.isSystemTrustSafety ? '' : 'cursor-pointer'
+                              } ${
+                                isPureMedia
+                                  ? 'bg-transparent p-0'
+                                  : m.isSystemTrustSafety
+                                  ? 'rounded-[22px] border border-white/12 bg-[#141c2c] px-4 py-2.5 text-slate-100'
+                                  : mine
+                                  ? `rounded-[22px] ${groupedWithPrev ? 'rounded-tr-md' : ''} ${
+                                      groupedWithNext ? 'rounded-br-md' : ''
+                                    } px-4 py-2.5 text-white shadow-sm`
+                                  : `rounded-[22px] ${groupedWithPrev ? 'rounded-tl-md' : ''} ${
+                                      groupedWithNext ? 'rounded-bl-md' : ''
+                                    } border border-white/[0.06] bg-[#141c2c] px-4 py-2.5 text-slate-100`
+                              }`}
+                            >
+                              {/* Reply quote snippet */}
+                              {m.replyPreview && (
+                                <div className="mb-1.5 rounded-xl border-l-2 border-white/35 bg-black/20 px-2.5 py-1.5 text-[11px] opacity-90">
+                                  <div className="font-semibold">{m.replyPreview.senderName}</div>
+                                  <div className="truncate">{m.replyPreview.body}</div>
+                                </div>
+                              )}
 
-                            {/* Media Payloads: GIF, Image, Video, Shared Feed Video */}
-                            {m.messageType === 'gif' && m.mediaUrl && (
-                              <div className={`${m.body?.trim() ? 'mb-1.5' : ''} overflow-hidden rounded-2xl bg-black/60 shadow-md`}>
-                                <img
-                                  src={m.mediaUrl}
-                                  alt={m.body || 'GIF'}
-                                  referrerPolicy="no-referrer"
-                                  className="block max-h-60 w-full object-cover"
-                                />
-                                {m.gifProvider && (
-                                  <div className="bg-black/75 px-2.5 py-1 text-[10px] text-white/75">
-                                    via {m.gifProvider === 'klipy' ? 'Klipy' : 'GIPHY'}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            {m.messageType === 'image' && m.mediaUrl && (
-                              <div className={`${m.body?.trim() ? 'mb-1.5' : ''} overflow-hidden rounded-2xl bg-black/60 shadow-md`}>
-                                <img
-                                  src={m.mediaUrl}
-                                  alt={m.body || 'Shared photo'}
-                                  referrerPolicy="no-referrer"
-                                  className="block max-h-72 w-full object-cover"
-                                />
-                              </div>
-                            )}
-
-                            {m.messageType === 'video' && m.mediaUrl && (
-                              <div className="mb-1.5 overflow-hidden rounded-xl bg-black">
-                                <video
-                                  src={m.mediaUrl}
-                                  controls
-                                  playsInline
-                                  preload="metadata"
-                                  className="max-h-72 w-full object-cover"
-                                />
-                              </div>
-                            )}
-
-                            {m.messageType === 'shared_video' && m.sharedVideoSnapshot && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenVideoInFeed?.(m.sharedVideoSnapshot!.id)}
-                                className="mb-1.5 flex w-full min-w-[210px] items-center gap-3 rounded-xl border border-white/15 bg-black/35 p-2 text-left hover:bg-black/50"
-                              >
-                                <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-black">
-                                  {m.sharedVideoSnapshot.posterUrl ? (
-                                    <img
-                                      src={m.sharedVideoSnapshot.posterUrl}
-                                      alt={m.sharedVideoSnapshot.title}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  ) : (
-                                    <Film className="m-auto h-5 w-5 text-white/60" />
-                                  )}
-                                  <span className="absolute inset-0 flex items-center justify-center bg-black/30">
-                                    <Play className="h-4 w-4 fill-white text-white" />
+                              {/* Media Payloads: GIF, Image, Video framed in crisp blue outline per reference */}
+                              {m.messageType === 'gif' && m.mediaUrl && (
+                                <div
+                                  className={`${
+                                    m.body?.trim() ? 'mb-1.5' : ''
+                                  } relative overflow-hidden rounded-2xl border-2 border-[#3b82f6] bg-[#0c1322] shadow-md`}
+                                >
+                                  <img
+                                    src={m.mediaUrl}
+                                    alt={m.body || 'GIF'}
+                                    referrerPolicy="no-referrer"
+                                    className="block max-h-60 min-w-[160px] w-full object-cover"
+                                  />
+                                  <span className="absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-white">
+                                    GIF
                                   </span>
                                 </div>
-                                <div className="min-w-0 flex-1 text-white">
-                                  <div className="truncate text-xs font-semibold">
-                                    {m.sharedVideoSnapshot.title}
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-white/75">
-                                    @{m.sharedVideoSnapshot.creatorUsername} · Tap to watch
-                                  </div>
+                              )}
+
+                              {m.messageType === 'image' && m.mediaUrl && (
+                                <div
+                                  className={`${
+                                    m.body?.trim() ? 'mb-1.5' : ''
+                                  } overflow-hidden rounded-2xl border-2 border-[#3b82f6] bg-[#0c1322] shadow-md`}
+                                >
+                                  <img
+                                    src={m.mediaUrl}
+                                    alt={m.body || 'Shared photo'}
+                                    referrerPolicy="no-referrer"
+                                    className="block max-h-72 w-full object-cover"
+                                  />
                                 </div>
-                              </button>
-                            )}
+                              )}
 
-                            {m.body && (
-                              <p className="leading-relaxed break-words whitespace-pre-wrap">{m.body}</p>
-                            )}
+                              {m.messageType === 'video' && m.mediaUrl && (
+                                <div className="mb-1.5 overflow-hidden rounded-2xl border-2 border-[#3b82f6] bg-black">
+                                  <video
+                                    src={m.mediaUrl}
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    className="max-h-72 w-full object-cover"
+                                  />
+                                </div>
+                              )}
 
+                              {m.messageType === 'shared_video' && m.sharedVideoSnapshot && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenVideoInFeed?.(m.sharedVideoSnapshot!.id);
+                                  }}
+                                  className="mb-1.5 flex w-full min-w-[210px] items-center gap-3 rounded-xl border border-white/15 bg-black/35 p-2 text-left hover:bg-black/50"
+                                >
+                                  <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-black">
+                                    {m.sharedVideoSnapshot.posterUrl ? (
+                                      <img
+                                        src={m.sharedVideoSnapshot.posterUrl}
+                                        alt={m.sharedVideoSnapshot.title}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <Film className="m-auto h-5 w-5 text-white/60" />
+                                    )}
+                                    <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+                                      <Play className="h-4 w-4 fill-white text-white" />
+                                    </span>
+                                  </div>
+                                  <div className="min-w-0 flex-1 text-white">
+                                    <div className="truncate text-xs font-semibold">
+                                      {m.sharedVideoSnapshot.title}
+                                    </div>
+                                    <div className="mt-0.5 text-[11px] text-white/75">
+                                      @{m.sharedVideoSnapshot.creatorUsername} · Tap to watch
+                                    </div>
+                                  </div>
+                                </button>
+                              )}
+
+                              {m.body && (
+                                <p className="leading-snug break-words whitespace-pre-wrap">{m.body}</p>
+                              )}
+                            </div>
+
+                            {/* Reaction pill overlapping bottom edge of bubble */}
                             {reactionEntries.length > 0 && (
-                              <div className="mt-1.5 flex flex-wrap gap-1">
+                              <div className={`relative z-10 -mt-2 flex flex-wrap gap-1 ${mine ? 'mr-2' : 'ml-2'}`}>
                                 {reactionEntries.map(([emoji, uids]) => {
                                   const reacted = uids.includes(currentUser.id);
                                   return (
@@ -1182,10 +1361,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                       key={emoji}
                                       type="button"
                                       onClick={() => void handleToggleReaction(m.id, emoji)}
-                                      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] ${
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] shadow-md transition ${
                                         reacted
-                                          ? 'border-[var(--hp-brand)] bg-[var(--hp-brand-soft)] text-[var(--hp-text)]'
-                                          : 'border-white/20 bg-black/20 text-white'
+                                          ? 'border-[#3b82f6]/60 bg-[#172554] text-white'
+                                          : 'border-white/10 bg-[#141c2c] text-slate-200'
                                       }`}
                                     >
                                       <span>{emoji}</span>
@@ -1195,111 +1374,25 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                 })}
                               </div>
                             )}
-                          </div>
 
-                          {/* Timestamp, Read State, Reactions & Reply/Delete Actions */}
-                          <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[10px] text-[var(--hp-muted)]">
-                            <span>{formatCommentDateTime(m.createdAt)}</span>
-                            {isLastOwn && (
-                              <span className="inline-flex items-center gap-0.5 font-medium text-[var(--hp-brand)]">
-                                {readByOther ? (
-                                  <>
-                                    <CheckCheck className="h-3 w-3" />
-                                    <span>Read</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Check className="h-3 w-3" />
-                                    <span>Sent</span>
-                                  </>
+                            {/* Clean minimal timestamp + Seen status beneath last message in a group */}
+                            {(!groupedWithNext || isLastOwn) && (
+                              <div className={`mt-1 flex items-center gap-1.5 px-1 text-[10px] text-slate-400 ${mine ? 'justify-end' : 'justify-start'}`}>
+                                <span>{formatCommentDateTime(m.createdAt)}</span>
+                                {isLastOwn && (
+                                  <span className="inline-flex items-center gap-0.5 font-medium text-[#60a5fa]">
+                                    <span>·</span>
+                                    <span>{readByOther ? 'Seen' : 'Sent'}</span>
+                                    {readByOther ? (
+                                      <CheckCheck className="h-3 w-3" />
+                                    ) : (
+                                      <Check className="h-3 w-3" />
+                                    )}
+                                  </span>
                                 )}
-                              </span>
-                            )}
-                            {!m.isSystemTrustSafety && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReactionMenuMsgId((cur) => (cur === m.id ? null : m.id))
-                                  }
-                                  title="React"
-                                  className="hover:text-[var(--hp-text)]"
-                                >
-                                  <SmilePlus className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setReplyingTo(m)}
-                                  title="Reply"
-                                  className="hover:text-[var(--hp-text)]"
-                                >
-                                  <Reply className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void navigator.clipboard?.writeText(m.body || '');
-                                  }}
-                                  title="Copy message"
-                                  className="inline-flex items-center gap-0.5 hover:text-[var(--hp-text)]"
-                                >
-                                  <Copy className="h-2.5 w-2.5" />
-                                  Copy
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteMessage(m.id, 'self')}
-                                  className="inline-flex items-center gap-0.5 hover:text-rose-300 hover:underline"
-                                >
-                                  <Trash2 className="h-2.5 w-2.5" />
-                                  Delete
-                                </button>
-                                {mine && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteMessage(m.id, 'unsend')}
-                                    className="inline-flex items-center gap-0.5 hover:text-rose-300 hover:underline"
-                                  >
-                                    <Undo2 className="h-2.5 w-2.5" />
-                                    Unsend
-                                  </button>
-                                )}
-                                {onReportMessage && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onReportMessage({
-                                        targetType: 'message',
-                                        targetId: m.id,
-                                        targetLabel: `Message excerpt: "${m.body.slice(0, 60)}"`,
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-0.5 hover:text-amber-300 hover:underline"
-                                  >
-                                    <Flag className="h-2.5 w-2.5" />
-                                    Report
-                                  </button>
-                                )}
-                              </>
+                              </div>
                             )}
                           </div>
-
-                          {reactionMenuMsgId === m.id && (
-                            <div className="mt-1 flex items-center gap-1 rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2 py-1 shadow-lg">
-                              {REACTION_EMOJIS.map((emoji) => (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  onClick={() => void handleToggleReaction(m.id, emoji)}
-                                  className="rounded-full px-1.5 py-0.5 text-sm hover:bg-[var(--hp-surface-2)]"
-                                >
-                                  {emoji}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                        </div>
                         </SwipeableRow>
                       </React.Fragment>
                     );
@@ -1333,14 +1426,14 @@ export const InboxView: React.FC<InboxViewProps> = ({
                   This account was deleted. Replies are disabled.
                 </div>
               ) : (
-                <div className="border-t border-[var(--hp-border)] bg-[var(--hp-surface)] p-3">
+                <div className="shrink-0 border-t border-white/[0.06] bg-[#0b101d] px-3 py-2.5 sm:px-4">
                   {replyingTo && (
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border-l-2 border-[var(--hp-brand)] bg-[var(--hp-bg)] px-3 py-1.5 text-xs">
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border-l-2 border-[#3b82f6] bg-[#141c2c] px-3 py-1.5 text-xs">
                       <div className="min-w-0">
-                        <span className="font-semibold text-[var(--hp-brand)]">
+                        <span className="font-semibold text-[#60a5fa]">
                           Replying to {replyingTo.senderName}
                         </span>
-                        <p className="truncate text-[var(--hp-muted)]">
+                        <p className="truncate text-slate-400">
                           {replyingTo.body || replyingTo.messageType}
                         </p>
                       </div>
@@ -1348,29 +1441,15 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         type="button"
                         onClick={() => setReplyingTo(null)}
                         aria-label="Cancel reply"
-                        className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                        className="text-slate-400 hover:text-white"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   )}
 
-                  {emojiBarOpen && (
-                    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 py-1.5">
-                      {QUICK_EMOJIS.map((em) => (
-                        <button
-                          key={em}
-                          type="button"
-                          onClick={() => setDraft((d) => `${d}${em}`)}
-                          className="rounded-lg px-2 py-1 text-base hover:bg-[var(--hp-surface-2)]"
-                        >
-                          {em}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-1.5 sm:gap-2">
+                  {/* Reference pill composer: [ (Gallery) Message... [GIF] ] (Send) */}
+                  <div className="flex items-center gap-2">
                     <input
                       ref={mediaInputRef}
                       type="file"
@@ -1378,80 +1457,186 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       onChange={(e) => void handleSelectMediaFile(e)}
                       className="sr-only"
                     />
-                    <button
-                      type="button"
-                      disabled={uploadingMedia || sending}
-                      onClick={() => mediaInputRef.current?.click()}
-                      title="Share image or video"
-                      aria-label="Attach photo or video"
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)] disabled:opacity-50"
-                    >
-                      {uploadingMedia ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ImagePlus className="h-4 w-4" />
-                      )}
-                    </button>
+                    <div className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-full border border-white/10 bg-[#111827] px-2.5 py-1">
+                      <button
+                        type="button"
+                        disabled={uploadingMedia || sending}
+                        onClick={() => mediaInputRef.current?.click()}
+                        title="Share image or video"
+                        aria-label="Attach photo or video"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                      >
+                        {uploadingMedia ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ImageIcon className="h-[18px] w-[18px]" />
+                        )}
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={sending}
-                      onClick={() => setGifModalOpen(true)}
-                      title="Send Klipy or GIPHY GIF"
-                      aria-label="Open GIF picker"
-                      className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-xs font-bold text-[var(--hp-cyan)] hover:bg-[var(--hp-surface-2)]"
-                    >
-                      GIF
-                    </button>
+                      <input
+                        type="text"
+                        aria-label="Send direct message"
+                        value={draft}
+                        onChange={(e) => {
+                          setDraft(e.target.value);
+                          emitTypingPing();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void sendPayload({ messageType: 'text', body: draft });
+                          }
+                        }}
+                        placeholder="Message..."
+                        className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                      />
 
-                    <button
-                      type="button"
-                      onClick={() => setEmojiBarOpen((v) => !v)}
-                      title="Emoji"
-                      aria-label="Insert emoji"
-                      className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
-                    >
-                      <Smile className="h-4 w-4" />
-                    </button>
-
-                    <input
-                      type="text"
-                      aria-label="Send direct message"
-                      value={draft}
-                      onChange={(e) => {
-                        setDraft(e.target.value);
-                        emitTypingPing();
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void sendPayload({ messageType: 'text', body: draft });
-                        }
-                      }}
-                      placeholder="Message..."
-                      className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm text-[var(--hp-text)]"
-                    />
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => setGifModalOpen(true)}
+                        title="Send GIF"
+                        aria-label="Open GIF picker"
+                        className="flex h-7 shrink-0 items-center rounded-md border border-white/15 bg-white/[0.04] px-2 text-[10px] font-bold tracking-wider text-slate-200 transition hover:bg-white/10"
+                      >
+                        GIF
+                      </button>
+                    </div>
 
                     <button
                       type="button"
                       disabled={sending || !draft.trim()}
                       onClick={() => void sendPayload({ messageType: 'text', body: draft })}
                       aria-label="Send message"
-                      className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] disabled:opacity-50"
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition ${
+                        draft.trim()
+                          ? 'bg-[#2563eb] text-white shadow-md shadow-blue-900/40 hover:bg-[#3b82f6]'
+                          : 'bg-[#1a2234] text-slate-400 disabled:opacity-70'
+                      }`}
                     >
-                      <Send className="h-4 w-4" />
+                      <Send className="h-[18px] w-[18px]" />
                     </button>
                   </div>
                 </div>
               )}
             </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-[var(--hp-muted)]">
+            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-slate-400">
               <p>Select a conversation or tap New to start messaging.</p>
             </div>
           )}
         </section>
       </div>
+
+      {/* Blurred Floating Message Context Menu (Matches Reference Screenshot 10:47) */}
+      {contextMenuMsg && (
+        <div
+          className="fixed inset-0 z-[120] flex flex-col items-center justify-center gap-3 bg-black/65 p-6 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Message actions"
+          onClick={() => setContextMenuMsgId(null)}
+        >
+          {/* Floating Emoji Reaction Pill Bar */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex items-center gap-1 rounded-full border border-white/10 bg-[#111827]/95 px-3 py-2 shadow-2xl"
+          >
+            {REACTION_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                aria-label={`React with ${emoji}`}
+                onClick={() => void handleToggleReaction(contextMenuMsg.id, emoji)}
+                className="flex h-10 w-10 items-center justify-center rounded-full text-2xl transition hover:scale-110 hover:bg-white/10 active:scale-95"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+
+          {/* Floating Action Card */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-64 overflow-hidden rounded-2xl border border-white/10 bg-[#111827]/95 text-sm shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setReplyingTo(contextMenuMsg);
+                setContextMenuMsgId(null);
+              }}
+              className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-white transition hover:bg-white/[0.06]"
+            >
+              <span>Reply</span>
+              <Reply className="h-4 w-4 text-slate-400" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(contextMenuMsg.body || '');
+                setContextMenuMsgId(null);
+                setCopiedNotice(true);
+                window.setTimeout(() => setCopiedNotice(false), 1800);
+              }}
+              className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-white transition hover:bg-white/[0.06]"
+            >
+              <span>Copy</span>
+              <Copy className="h-4 w-4 text-slate-400" />
+            </button>
+
+            <div className="border-t border-white/10" />
+
+            <button
+              type="button"
+              onClick={() => {
+                const id = contextMenuMsg.id;
+                setContextMenuMsgId(null);
+                void handleDeleteMessage(id, 'self');
+              }}
+              className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-rose-400 transition hover:bg-rose-500/10"
+            >
+              <span>Delete</span>
+              <Trash2 className="h-4 w-4" />
+            </button>
+
+            {contextMenuMsg.senderId === currentUser.id && !contextMenuMsg.senderDeletedAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenuMsg.id;
+                  setContextMenuMsgId(null);
+                  void handleDeleteMessage(id, 'unsend');
+                }}
+                className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-rose-400 transition hover:bg-rose-500/10"
+              >
+                <span>Unsend</span>
+                <Undo2 className="h-4 w-4" />
+              </button>
+            )}
+
+            {onReportMessage && (
+              <button
+                type="button"
+                onClick={() => {
+                  const msgToReport = contextMenuMsg;
+                  setContextMenuMsgId(null);
+                  onReportMessage({
+                    targetType: 'message',
+                    targetId: msgToReport.id,
+                    targetLabel: `Message excerpt: "${(msgToReport.body || '').slice(0, 60)}"`,
+                  });
+                }}
+                className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-slate-200 transition hover:bg-white/[0.06]"
+              >
+                <span>Report</span>
+                <Flag className="h-4 w-4 text-slate-400" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <GifPickerModal
         isOpen={gifModalOpen}

@@ -102,7 +102,7 @@ export function toOptimizedCloudinaryUrl(url: string, kind: 'video' | 'image' = 
     return url;
   }
   if (url.includes('/upload/f_auto')) return url;
-  const transform = kind === 'video' ? 'f_auto,q_auto:good' : 'f_auto,q_auto:good';
+  const transform = kind === 'video' ? 'f_auto:video,q_auto:best' : 'f_auto,q_auto:good';
   return url.replace('/upload/', `/upload/${transform}/`);
 }
 

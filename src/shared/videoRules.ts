@@ -240,6 +240,7 @@ export function parseExternalSocialVideo(rawUrl: string | null | undefined): Par
         iv_load_policy: '3',
         disablekb: '1',
         enablejsapi: '1',
+        hd: '1',
         vq: 'hd1080',
       });
       return {
@@ -248,7 +249,7 @@ export function parseExternalSocialVideo(rawUrl: string | null | undefined): Par
         platformName: isShorts ? 'YouTube Shorts' : 'YouTube',
         embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?${embedParams.toString()}`,
         directVideoUrl: null,
-        fallbackPosterUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+        fallbackPosterUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         playbackMode: 'upgraded_embed',
         providerKind: 'youtube',
         externalId: videoId,

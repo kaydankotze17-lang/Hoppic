@@ -1,7 +1,7 @@
 /**
  * @file src/shared/feedScrollRules.ts
  * @description Pure deterministic rules for gesture-release feed playback commit
- * and 10,000-video categorized external scraping quotas.
+ * and 20,000-video categorized external scraping quotas.
  */
 
 export type ScrapeCategory = 'meme' | 'anime_movie_edits' | 'educational' | 'random';
@@ -14,10 +14,10 @@ export const SCRAPE_CATEGORY_ORDER: readonly ScrapeCategory[] = [
 ];
 
 export const SCRAPE_CATEGORY_TARGETS: Record<ScrapeCategory, number> = {
-  meme: 2000,
-  anime_movie_edits: 2000,
-  educational: 2000,
-  random: 4000,
+  meme: 4000,
+  anime_movie_edits: 4000,
+  educational: 4000,
+  random: 8000,
 };
 
 export const SCRAPE_TOTAL_TARGET =
