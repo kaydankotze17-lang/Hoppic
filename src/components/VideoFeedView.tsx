@@ -549,22 +549,30 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           ? info.playerState
           : undefined;
 
+      const isYouTubeOrigin =
+        event.origin.includes('youtube-nocookie.com') || event.origin.includes('youtube.com');
+
       if (
-        ytState === 1 ||
-        payload.event === 'onReady' ||
-        payload.event === 'ready' ||
-        payload.event === 'loaded' ||
-        payload.event === 'playProgress' ||
-        payload.event === 'timeupdate' ||
-        payload.event === 'apiready' ||
-        payload.event === 'start' ||
-        payload.event === 'play' ||
-        payload.event === 'playing' ||
-        payload.event === 'video_start' ||
-        payload.type === 'onStateChange'
+        isYouTubeOrigin
+          ? ytState === 1
+          : ytState === 1 ||
+            payload.event === 'onReady' ||
+            payload.event === 'ready' ||
+            payload.event === 'loaded' ||
+            payload.event === 'playProgress' ||
+            payload.event === 'timeupdate' ||
+            payload.event === 'apiready' ||
+            payload.event === 'start' ||
+            payload.event === 'play' ||
+            payload.event === 'playing' ||
+            payload.event === 'video_start' ||
+            payload.type === 'onStateChange'
       ) {
         setEmbedPlayingById((prev) => (prev[matchedId] ? prev : { ...prev, [matchedId]: true }));
         setEmbedBlockedById((prev) => (prev[matchedId] ? { ...prev, [matchedId]: false } : prev));
+      } else if (isYouTubeOrigin && (ytState === 0 || ytState === 2)) {
+        // Hide YouTube paused/ended chrome & "More videos" behind HopPic poster
+        setEmbedPlayingById((prev) => (prev[matchedId] ? { ...prev, [matchedId]: false } : prev));
       } else if (payload.event === 'onError' || payload.event === 'error') {
         setEmbedPlayingById((prev) => ({ ...prev, [matchedId]: false }));
         setEmbedBlockedById((prev) => ({ ...prev, [matchedId]: true }));
@@ -575,19 +583,17 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  // Give upgraded embeds up to 9s to settle if they never fire onLoad/handshake
+  // Give non-YouTube upgraded embeds a short settle window (YouTube must confirm ytState === 1 so bot-walls & title bars stay hidden)
   useEffect(() => {
     if (!currentVideo || currentVideo.playbackMode !== 'upgraded_embed' || !currentVideo.externalEmbedUrl) return;
     if (embedPlayingById[currentVideo.id]) return;
+    const hint = `${currentVideo.externalPlatform || ''} ${currentVideo.externalSourceUrl || ''} ${currentVideo.externalEmbedUrl || ''}`.toLowerCase();
+    const isYouTube =
+      hint.includes('youtube-nocookie.com') || hint.includes('youtube.com') || hint.includes('youtu.be');
+    if (isYouTube) return;
     const targetId = currentVideo.id;
     const timer = setTimeout(() => {
-      setEmbedPlayingById((prev) => {
-        if (!prev[targetId]) {
-          // Reveal the live iframe cleanly instead of trapping mobile WebViews behind a static poster
-          return { ...prev, [targetId]: true };
-        }
-        return prev;
-      });
+      setEmbedPlayingById((prev) => (prev[targetId] ? prev : { ...prev, [targetId]: true }));
     }, 2800);
     return () => clearTimeout(timer);
   }, [currentVideo?.id, embedPlayingById]);
@@ -2200,6 +2206,15 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         sourceHint.includes('/shorts/') ||
                         sourceHint.includes('youtube shorts') ||
                         sourceHint.includes('/reel/');
+                      const isYouTubeEmbed =
+                        sourceHint.includes('youtube-nocookie.com') ||
+                        sourceHint.includes('youtube.com') ||
+                        sourceHint.includes('youtu.be');
+                      const showLiveEmbed =
+                        idx === clampedIndex &&
+                        Boolean(embedPlayingById[video.id]) &&
+                        !embedBlockedById[video.id] &&
+                        !(isYouTubeEmbed && isPaused);
                       return (
                         <div
                           className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black"
@@ -2238,22 +2253,28 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                                   setTimeout(() => sendEmbedCommand(video, 'handshake'), 600);
                                   sendEmbedCommand(video, !isPaused ? 'play' : 'pause');
                                   sendEmbedCommand(video, 'unmute');
-                                  window.setTimeout(() => {
-                                    setEmbedPlayingById((prev) =>
-                                      prev[video.id] ? prev : { ...prev, [video.id]: true },
-                                    );
-                                  }, 1400);
+                                  if (!isYouTubeEmbed) {
+                                    window.setTimeout(() => {
+                                      setEmbedPlayingById((prev) =>
+                                        prev[video.id] ? prev : { ...prev, [video.id]: true },
+                                      );
+                                    }, 1400);
+                                  }
                                 }}
-                                className="pointer-events-none h-full w-full border-0"
+                                className={`pointer-events-none h-full w-full border-0 ${
+                                  isYouTubeEmbed
+                                    ? isPortraitEmbed
+                                      ? 'scale-[1.12]'
+                                      : 'scale-[1.16]'
+                                    : ''
+                                }`}
                               />
                             </div>
                           )}
-                        {/* Native HopPic HD poster cover shields third-party loading/bot UI until embed settles */}
+                        {/* Native HopPic HD poster cover shields third-party loading, pause chrome & bot UI */}
                         <div
                           className={`pointer-events-none absolute inset-0 z-[2] bg-[#141518] transition-opacity duration-300 ${
-                            idx === clampedIndex && embedPlayingById[video.id] && !embedBlockedById[video.id]
-                              ? 'opacity-0'
-                              : 'opacity-100'
+                            showLiveEmbed ? 'opacity-0' : 'opacity-100'
                           }`}
                         >
                           {video.posterUrl && (
@@ -2276,11 +2297,25 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               suppressClickRef.current = false;
                               return;
                             }
+                            if (isYouTubeEmbed && !embedPlayingById[video.id]) {
+                              setPausedById((prev) => ({ ...prev, [video.id]: false }));
+                              sendEmbedCommand(video, 'handshake');
+                              sendEmbedCommand(video, 'play');
+                              sendEmbedCommand(video, 'unmute');
+                              return;
+                            }
                             togglePlayPause(video);
                           }}
                           onDoubleClick={(e) => handleDoubleTapLike(video, e)}
                           className="absolute inset-0 z-10 cursor-pointer bg-transparent"
                         />
+                        {isYouTubeEmbed && !showLiveEmbed && !embedBlockedById[video.id] && idx === clampedIndex && (
+                          <div className="pointer-events-none absolute inset-0 z-[11] flex items-center justify-center">
+                            <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-black/50 text-white shadow-2xl backdrop-blur-md">
+                              <Play className="ml-0.5 h-7 w-7 fill-white" />
+                            </span>
+                          </div>
+                        )}
                         {embedBlockedById[video.id] && (
                           <div className="pointer-events-none absolute inset-0 z-[12] flex items-center justify-center px-6">
                             <button

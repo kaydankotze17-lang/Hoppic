@@ -7,23 +7,31 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.http.SslError
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,13 +51,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var webView: WebView
+    private lateinit var loadingView: LinearLayout
     private lateinit var offlineView: LinearLayout
+    private lateinit var offlineTitle: TextView
+    private lateinit var offlineSubtitle: TextView
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
     private var lastManifestCheckMs: Long = 0L
+    private var didAutoCacheReset = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var blankScreenWatchdog: Runnable? = null
 
     private val bgDark = Color.parseColor("#071426")
     private val accentCyan = Color.parseColor("#00CFFF")
@@ -105,8 +119,72 @@ class MainActivity : AppCompatActivity() {
             setProgressBackgroundColorSchemeColor(surfaceBlue)
         }
 
-        webView = WebView(this).apply {
+        webView = createConfiguredWebView()
+        loadingView = buildLoadingView()
+        offlineView = buildOfflineRetryView()
+
+        swipeRefresh.isEnabled = false
+        swipeRefresh.addView(webView)
+        swipeRefresh.setOnRefreshListener {
+            checkForWebOtaSync(force = true)
+            forceFreshReload(BuildConfig.HOPPIC_BASE_URL)
+        }
+
+        rootContainer.addView(
+            swipeRefresh,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        rootContainer.addView(
+            loadingView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        rootContainer.addView(
+            offlineView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
+
+        // Android 15 (targetSdk 35) enforces edge-to-edge; pad for system bars so top tabs & bottom nav never clip
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            if (fullscreenView != null) {
+                view.setPadding(0, 0, 0, 0)
+            } else {
+                val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            }
+            windowInsets
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    fullscreenView != null -> exitFullscreenVideo()
+                    webView.canGoBack() -> webView.goBack()
+                    else -> finish()
+                }
+            }
+        })
+
+        val initialUrl = intent?.dataString?.takeIf { it.startsWith("http") } ?: BuildConfig.HOPPIC_BASE_URL
+        loadInitialUrl(initialUrl)
+        checkForWebOtaSync(force = true)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createConfiguredWebView(): WebView {
+        return WebView(this).apply {
             setBackgroundColor(bgDark)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.apply {
                 javaScriptEnabled = true
                 javaScriptCanOpenWindowsAutomatically = true
@@ -133,13 +211,11 @@ class MainActivity : AppCompatActivity() {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
-                    // Never hijack subframe/iframe requests (YouTube, Coub, Vimeo, TikTok video embeds)
                     if (request?.isForMainFrame != true) return false
                     val uri = request.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: ""
                     if (scheme == "blob" || scheme == "data" || scheme == "about") return false
                     val host = uri.host?.lowercase() ?: ""
-                    // Open Google OAuth in Chrome Custom Tabs for policy compliance
                     if (host.endsWith("accounts.google.com") || host.endsWith("googleusercontent.com")) {
                         CustomTabsIntent.Builder()
                             .setShowTitle(true)
@@ -147,7 +223,6 @@ class MainActivity : AppCompatActivity() {
                             .launchUrl(this@MainActivity, uri)
                         return true
                     }
-                    // Allow HopPic origin and embedded video/media hosts inside WebView
                     val allowedEmbedHosts = listOf(
                         "youtube.com",
                         "youtube-nocookie.com",
@@ -173,12 +248,19 @@ class MainActivity : AppCompatActivity() {
                     return false
                 }
 
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (offlineView.visibility == View.VISIBLE) {
+                        offlineView.visibility = View.GONE
+                    }
+                    scheduleBlankScreenWatchdog(url ?: BuildConfig.HOPPIC_BASE_URL)
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     swipeRefresh.isRefreshing = false
                     if (url != null && !url.startsWith("about:blank")) {
-                        offlineView.visibility = View.GONE
-                        webView.visibility = View.VISIBLE
+                        verifyPageRendered(view, url)
                     }
                 }
 
@@ -188,9 +270,58 @@ class MainActivity : AppCompatActivity() {
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
+                        cancelBlankScreenWatchdog()
                         swipeRefresh.isRefreshing = false
-                        showOfflineScreen()
+                        showOfflineScreen(
+                            "Unable to load HopPic",
+                            "Check your internet connection and tap Retry."
+                        )
                     }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
+                        cancelBlankScreenWatchdog()
+                        swipeRefresh.isRefreshing = false
+                        showOfflineScreen(
+                            "HopPic is temporarily unavailable",
+                            "Server returned HTTP ${errorResponse?.statusCode}. Tap Retry to reconnect."
+                        )
+                    }
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?
+                ) {
+                    handler?.cancel()
+                    cancelBlankScreenWatchdog()
+                    swipeRefresh.isRefreshing = false
+                    showOfflineScreen(
+                        "Secure connection failed",
+                        "Could not verify the SSL certificate. Check your date/time or network and retry."
+                    )
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        cancelBlankScreenWatchdog()
+                        swipeRefresh.removeAllViews()
+                        view?.destroy()
+                        webView = createConfiguredWebView()
+                        swipeRefresh.addView(webView)
+                        forceFreshReload(BuildConfig.HOPPIC_BASE_URL)
+                        return true
+                    }
+                    return false
                 }
             }
 
@@ -265,59 +396,123 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
 
-        offlineView = buildOfflineRetryView()
-        swipeRefresh.isEnabled = false
-        swipeRefresh.addView(webView)
-        swipeRefresh.setOnRefreshListener {
-            checkForWebOtaSync(force = true)
-            webView.reload()
-        }
+    private fun loadInitialUrl(url: String) {
+        loadingView.visibility = View.VISIBLE
+        offlineView.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+        webView.loadUrl(url)
+        scheduleBlankScreenWatchdog(url)
+    }
 
-        rootContainer.addView(
-            swipeRefresh,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        rootContainer.addView(
-            offlineView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        setContentView(rootContainer)
-
-        // Android 15 (targetSdk 35) enforces edge-to-edge; pad for system bars so top tabs & bottom nav never clip
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
-            if (fullscreenView != null) {
-                view.setPadding(0, 0, 0, 0)
-            } else {
-                val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-                view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-            }
-            windowInsets
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    fullscreenView != null -> exitFullscreenVideo()
-                    webView.canGoBack() -> webView.goBack()
-                    else -> finish()
+    private fun forceFreshReload(url: String) {
+        cancelBlankScreenWatchdog()
+        loadingView.visibility = View.VISIBLE
+        offlineView.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+        webView.evaluateJavascript(
+            """
+            (function(){
+              try {
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.unregister(); }); });
                 }
+                if ('caches' in window) {
+                  caches.keys().then(function(ks){ ks.forEach(function(k){ caches.delete(k); }); });
+                }
+              } catch(e){}
+            })();
+            """.trimIndent(),
+            null
+        )
+        webView.clearCache(true)
+        webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        webView.loadUrl(url)
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
             }
-        })
+        }, 4000L)
+        scheduleBlankScreenWatchdog(url)
+    }
 
-        val initialUrl = intent?.dataString?.takeIf { it.startsWith("http") } ?: BuildConfig.HOPPIC_BASE_URL
-        webView.loadUrl(initialUrl)
-        checkForWebOtaSync(force = true)
+    private fun verifyPageRendered(view: WebView?, url: String, attempt: Int = 0) {
+        val target = view ?: return
+        target.evaluateJavascript(
+            "(function(){var r=document.getElementById('root');return r && r.childElementCount > 0 ? '1' : '0';})()"
+        ) { result ->
+            if (isFinishing || isDestroyed) return@evaluateJavascript
+            if (result == "\"1\"" || result == "1") {
+                cancelBlankScreenWatchdog()
+                loadingView.visibility = View.GONE
+                offlineView.visibility = View.GONE
+                webView.visibility = View.VISIBLE
+            } else if (attempt < 6) {
+                mainHandler.postDelayed({ verifyPageRendered(target, url, attempt + 1) }, 900L)
+            } else if (!didAutoCacheReset) {
+                didAutoCacheReset = true
+                forceFreshReload(url)
+            } else {
+                showOfflineScreen(
+                    "App failed to finish loading",
+                    "We cleared stale cache automatically. Tap Retry to reload HopPic."
+                )
+            }
+        }
+    }
+
+    private fun scheduleBlankScreenWatchdog(url: String) {
+        cancelBlankScreenWatchdog()
+        val runnable = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            verifyPageRendered(webView, url, attempt = 6)
+        }
+        blankScreenWatchdog = runnable
+        mainHandler.postDelayed(runnable, 12_000L)
+    }
+
+    private fun cancelBlankScreenWatchdog() {
+        blankScreenWatchdog?.let { mainHandler.removeCallbacks(it) }
+        blankScreenWatchdog = null
+    }
+
+    private fun buildLoadingView(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bgDark)
+            setPadding(72, 72, 72, 72)
+
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+            })
+
+            addView(TextView(this@MainActivity).apply {
+                text = "Loading HopPic..."
+                textSize = 14f
+                setTextColor(Color.parseColor("#9CC5FF"))
+                gravity = Gravity.CENTER
+                setPadding(0, 28, 0, 0)
+            })
+        }
     }
 
     private fun buildOfflineRetryView(): LinearLayout {
+        offlineTitle = TextView(this@MainActivity).apply {
+            text = "You're offline"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        offlineSubtitle = TextView(this@MainActivity).apply {
+            text = "Check your internet connection and tap Retry to reopen HopPic."
+            textSize = 14f
+            setTextColor(Color.parseColor("#9CC5FF"))
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 48)
+        }
+
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -325,20 +520,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(72, 72, 72, 72)
             visibility = View.GONE
 
-            addView(TextView(this@MainActivity).apply {
-                text = "You're offline"
-                textSize = 22f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-            })
-
-            addView(TextView(this@MainActivity).apply {
-                text = "Check your internet connection and tap Retry to reopen HopPic."
-                textSize = 14f
-                setTextColor(Color.parseColor("#9CC5FF"))
-                gravity = Gravity.CENTER
-                setPadding(0, 24, 0, 48)
-            })
+            addView(offlineTitle)
+            addView(offlineSubtitle)
 
             addView(Button(this@MainActivity).apply {
                 text = "Retry Connection"
@@ -346,16 +529,18 @@ class MainActivity : AppCompatActivity() {
                 setBackgroundColor(accentCyan)
                 setPadding(56, 24, 56, 24)
                 setOnClickListener {
-                    offlineView.visibility = View.GONE
-                    webView.visibility = View.VISIBLE
-                    webView.loadUrl(BuildConfig.HOPPIC_BASE_URL)
+                    didAutoCacheReset = false
+                    forceFreshReload(BuildConfig.HOPPIC_BASE_URL)
                 }
             })
         }
     }
 
-    private fun showOfflineScreen() {
+    private fun showOfflineScreen(title: String, subtitle: String) {
+        loadingView.visibility = View.GONE
         webView.visibility = View.GONE
+        offlineTitle.text = title
+        offlineSubtitle.text = subtitle
         offlineView.visibility = View.VISIBLE
     }
 
@@ -386,11 +571,16 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        cancelBlankScreenWatchdog()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val url = intent.dataString
         if (!url.isNullOrBlank() && url.startsWith("http")) {
-            webView.loadUrl(url)
+            loadInitialUrl(url)
         }
     }
 
@@ -417,8 +607,8 @@ class MainActivity : AppCompatActivity() {
                         if (saved != null && saved != latestVersion) {
                             prefs.edit().putString("last_web_version", latestVersion).apply()
                             runOnUiThread {
-                                webView.clearCache(true)
-                                webView.reload()
+                                didAutoCacheReset = false
+                                forceFreshReload(BuildConfig.HOPPIC_BASE_URL)
                             }
                         } else if (saved == null) {
                             prefs.edit().putString("last_web_version", latestVersion).apply()

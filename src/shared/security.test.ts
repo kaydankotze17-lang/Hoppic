@@ -13,6 +13,7 @@ import {
   canManageFounderPromos,
   validateCommentAttachmentMime,
   calculateGroupLevel,
+  getGroupHypeProgress,
   getGroupUploadCapBytes,
   TEAM_CATALOG,
   validateTeamApplicationAnswers,
@@ -190,6 +191,28 @@ test('Group level and upload cap scale along provisional Hype thresholds', () =>
   assert.equal(calculateGroupLevel(150), 10);
   assert.equal(getGroupUploadCapBytes(0), 10 * 1024 * 1024);
   assert.equal(getGroupUploadCapBytes(10), 250 * 1024 * 1024);
+
+  assert.deepEqual(getGroupHypeProgress(0), {
+    level: 0,
+    currentMin: 0,
+    nextMin: 2,
+    progressPct: 0,
+    isMaxLevel: false,
+  });
+  assert.equal(getGroupHypeProgress(1).progressPct, 50);
+  assert.equal(getGroupHypeProgress(2).level, 1);
+  assert.equal(getGroupHypeProgress(2).progressPct, 0);
+  assert.equal(getGroupHypeProgress(15).level, 4);
+  assert.equal(getGroupHypeProgress(15).progressPct, 0);
+  assert.equal(getGroupHypeProgress(20).level, 4);
+  assert.equal(getGroupHypeProgress(20).progressPct, 50);
+  assert.deepEqual(getGroupHypeProgress(150), {
+    level: 10,
+    currentMin: 150,
+    nextMin: null,
+    progressPct: 100,
+    isMaxLevel: true,
+  });
 });
 
 test('Storage pool classification, duplicate detection, reference checks, and 30/60/90/120d+ advisories behave safely', () => {

@@ -34,7 +34,7 @@ export interface PatchNoteEntry {
   }>;
 }
 
-export const PLATFORM_VERSION = '2.5.1';
+export const PLATFORM_VERSION = '2.5.2';
 export const FEATURE_CATALOG_UPDATED_AT = '2026-12-31';
 
 export const FEATURE_CATEGORIES: FeatureCategory[] = [
@@ -339,6 +339,32 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_5_2',
+    version: '2.5.2',
+    releasedAt: '2026-12-31',
+    title: 'Redesigned Voice Rooms, Call Screens, Hype Leveling & Android Stability',
+    summary:
+      'Refreshed Community Voice Chat, active DM call, and incoming call screens with midnight gradient styling, fixed Community Hype leveling stuck at 0%, shielded YouTube embeds behind HopPic posters until playback starts, and resolved the Android blank launch screen.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Redesigned Community Voice Channels, active DM Voice/Video Calls, and Incoming Call screens with glowing avatar rings, live speaker equalizers, call duration timer, deafen control, and floating pill docks.',
+      },
+      {
+        type: 'fixed',
+        text: 'Community Hype leveling now advances accurately along Hype thresholds instead of getting reset to 0% by organic perk tiering.',
+      },
+      {
+        type: 'improved',
+        text: 'YouTube embeds stay shielded behind the HopPic HD poster with subtle overscan framing until playback actively starts, hiding native title bars, pause chrome, and bot walls.',
+      },
+      {
+        type: 'fixed',
+        text: 'Disabled stale service-worker caching inside the Android WebView shell and added hardware acceleration, loading state, and automatic blank-screen recovery (Android app v1.2.1).',
+      },
+    ],
+  },
   {
     id: 'patch_2_5_1',
     version: '2.5.1',

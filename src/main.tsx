@@ -44,11 +44,22 @@ window.addEventListener('unhandledrejection', (event) => {
   }
 });
 
-// Clean up any legacy dev Service Workers in development or preview so stale bundles never persist
-if (import.meta.env.DEV && 'serviceWorker' in navigator) {
+const isAndroidWebView =
+  typeof navigator !== 'undefined' && /HopPicAndroid/i.test(navigator.userAgent || '');
+
+// Clean up legacy dev SWs and disable SW inside the native Android WebView shell
+// to prevent stale Workbox chunk deadlocks or reload loops that produce a blank screen.
+if ((import.meta.env.DEV || isAndroidWebView) && 'serviceWorker' in navigator) {
   void navigator.serviceWorker
     .getRegistrations()
-    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .then((regs) => {
+      if (regs.length === 0) return;
+      return Promise.all(regs.map((r) => r.unregister())).then(() => {
+        if ('caches' in window) {
+          return caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+        }
+      });
+    })
     .catch(() => {});
 } else if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   let refreshing = false;

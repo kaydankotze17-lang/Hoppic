@@ -4940,7 +4940,7 @@ register('GET', '/api/groups', (ctx) => {
         coverUrl: g.coverUrl || g.bannerUrl || '',
         roomChatEnabled: g.roomChatEnabled !== false,
         memberCount,
-        level: perks.level,
+        level: calculateGroupLevel(g.hypePoints || 0),
         perkLevel: perks.level,
         ageDays: perks.ageDays,
         ageWeeks: perks.ageWeeks,
@@ -5190,7 +5190,7 @@ register('GET', '/api/groups/:id/room', (ctx) => {
       ...group,
       coverUrl: group.coverUrl || group.bannerUrl || '',
       memberCount: members.length,
-      level: perkStatus.level,
+      level: calculateGroupLevel(group.hypePoints || 0),
       perkLevel: perkStatus.level,
       ageDays: perkStatus.ageDays,
       ageWeeks: perkStatus.ageWeeks,
@@ -12146,7 +12146,7 @@ register('PATCH', '/api/groups/:id/settings', async (ctx) => {
     }
     group.accentHex = body['accentHex'].trim().toLowerCase();
   }
-  group.level = perkStatus.level;
+  group.level = calculateGroupLevel(group.hypePoints || 0);
   await ctx.adapter.saveDb(db);
   return jsonResponse({
     ok: true,

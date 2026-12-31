@@ -66,6 +66,7 @@ import { CustomSelect } from './ui/CustomSelect';
 import { SwipeableRow } from './ui/SwipeableRow';
 import { triggerHaptic, useHorizontalSwipe } from '../hooks/useSwipeGesture';
 import { isLeftEdgeTouch, isRightEdgeTouch } from '../shared/gestures';
+import { getGroupHypeProgress } from '../shared/security';
 
 interface RoomMemberSummary {
   userId: string;
@@ -788,12 +789,31 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
     e.preventDefault();
     if (!activeGroup || !currentUser || !promoInput.trim()) return;
     try {
-      await apiRequest(`/api/groups/${activeGroup.id}/hype-redeem`, {
+      const prevLevel = activeGroup.level || 0;
+      const prevHype = activeGroup.hypePoints || 0;
+      const res = await apiRequest<{ group: CommunityGroupRecord }>(`/api/groups/${activeGroup.id}/hype-redeem`, {
         method: 'POST',
         body: JSON.stringify({ code: promoInput.trim() }),
       });
       setPromoInput('');
-      flashFeedback('Hype code redeemed! Community boosted.');
+      if (res?.group) {
+        const updated = res.group;
+        setGroups((prev) =>
+          prev.map((g) =>
+            g.id === updated.id
+              ? { ...g, hypePoints: updated.hypePoints, level: updated.level }
+              : g,
+          ),
+        );
+        const gained = Math.max(0, (updated.hypePoints || 0) - prevHype);
+        const levelMsg =
+          (updated.level || 0) > prevLevel
+            ? ` Leveled up to Level ${updated.level}!`
+            : ` (Level ${updated.level || 0})`;
+        flashFeedback(`+${gained} Hype added!${levelMsg}`);
+      } else {
+        flashFeedback('Hype code redeemed! Community boosted.');
+      }
       await loadGroups();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid hype code.');
@@ -879,9 +899,8 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       return b.hypePoints - a.hypePoints;
     });
 
-  const hypeProgressPct = activeGroup
-    ? Math.min(100, Math.round(((activeGroup.hypePoints % 250) / 250) * 100))
-    : 0;
+  const hypeProgress = activeGroup ? getGroupHypeProgress(activeGroup.hypePoints || 0) : null;
+  const hypeProgressPct = hypeProgress?.progressPct ?? 0;
 
   const activeVoiceParticipants =
     activeGroup && activeChannel?.kind === 'voice'
@@ -2280,46 +2299,55 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
               </>
             )}
 
-            {/* === STAGE: VOICE CHANNEL (shows live VC roster + join controls) === */}
+            {/* === STAGE: VOICE CHANNEL (midnight VC lobby matching live call room) === */}
             {stage === 'voice' && activeChannel && (
-              <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-6 text-center space-y-5">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 ring-4 ring-emerald-500/15">
-                  <Volume2 className="h-8 w-8" />
+              <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[radial-gradient(ellipse_at_50%_20%,#1b1035_0%,#090e1d_55%,#060a14_100%)] p-6 text-center space-y-6">
+                <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-tr from-violet-600 via-fuchsia-500 to-sky-400 p-[2.5px] shadow-[0_0_40px_rgba(139,92,246,0.35)]">
+                  <div className="flex h-full w-full items-center justify-center rounded-full bg-[#090e1d]">
+                    <Volume2 className="h-9 w-9 text-sky-300" />
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-xl font-black text-[var(--hp-text)]">{activeChannel.name}</h2>
-                  <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                    {activeChannel.description || `Live audio & video channel in ${activeGroup.name}.`}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300/90">
+                    {activeGroup.name}
+                  </div>
+                  <h2 className="text-2xl font-black tracking-tight text-white">{activeChannel.name}</h2>
+                  <p className="mx-auto max-w-sm text-xs text-slate-400">
+                    {activeChannel.description || `Live audio & video lounge in ${activeGroup.name}.`}
                   </p>
                 </div>
 
                 {/* Live Participants currently in this VC */}
                 {activeVoiceParticipants.length > 0 ? (
-                  <div className="w-full max-w-md space-y-2 rounded-2xl border border-emerald-500/30 bg-[var(--hp-surface)] p-4">
-                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                  <div className="w-full max-w-md space-y-3 rounded-2xl border border-violet-500/25 bg-[#0e1526]/90 p-4 shadow-xl">
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
                       <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                      {activeVoiceParticipants.length} currently in voice
+                      {activeVoiceParticipants.length} in voice
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
                       {activeVoiceParticipants.map((p) => (
                         <div
                           key={p.userId}
-                          className="flex flex-col items-center gap-1.5 rounded-xl bg-[var(--hp-bg-deep)] p-2.5"
+                          className={`flex flex-col items-center gap-2 rounded-2xl border bg-[#11192e] p-3.5 ${
+                            p.muted ? 'border-white/10' : 'border-violet-400/50 shadow-[0_0_20px_rgba(139,92,246,0.2)]'
+                          }`}
                         >
-                          <div className="relative">
-                            <AvatarWithDecor
-                              avatarUrl={p.avatarUrl}
-                              displayName={p.displayName}
-                              username={p.username}
-                              size="sm"
-                            />
+                          <div className="relative rounded-full bg-gradient-to-tr from-fuchsia-500 via-violet-500 to-sky-400 p-[2px]">
+                            <div className="rounded-full bg-[#090e1d] p-[2px]">
+                              <AvatarWithDecor
+                                avatarUrl={p.avatarUrl}
+                                displayName={p.displayName}
+                                username={p.username}
+                                size="md"
+                              />
+                            </div>
                             {p.muted && (
-                              <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white">
+                              <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#0e1526] bg-rose-500 text-white">
                                 <MicOff className="h-2.5 w-2.5" />
                               </span>
                             )}
                           </div>
-                          <span className="w-full truncate text-[11px] font-semibold text-[var(--hp-text)]">
+                          <span className="w-full truncate text-xs font-bold text-white">
                             {p.displayName || p.username}
                           </span>
                         </div>
@@ -2327,10 +2355,12 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-[var(--hp-muted)]">Nobody is in this voice channel yet — be the first!</p>
+                  <div className="rounded-full border border-white/10 bg-[#0e1526]/80 px-4 py-1.5 text-xs text-slate-400">
+                    Nobody in voice yet — hop in and start the lounge
+                  </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -2341,7 +2371,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         mode: 'audio',
                       });
                     }}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--hp-accent)] px-6 text-xs font-bold text-[var(--hp-accent-text)] hover:brightness-110"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 px-6 text-xs font-bold text-[#04241a] shadow-[0_0_24px_rgba(16,185,129,0.3)] transition hover:brightness-110"
                   >
                     <Volume2 className="h-4 w-4" /> Join Voice
                   </button>
@@ -2355,9 +2385,9 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                         mode: 'video',
                       });
                     }}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-5 text-xs font-bold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-white/15 bg-[#0e1526] px-5 text-xs font-bold text-white transition hover:bg-[#16203a]"
                   >
-                    <Video className="h-4 w-4 text-[var(--hp-cyan)]" /> Join with Video
+                    <Video className="h-4 w-4 text-sky-400" /> Join Video
                   </button>
                 </div>
               </div>
@@ -2483,21 +2513,32 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             )}
 
             {/* === STAGE: PERKS === */}
-            {stage === 'perks' && (
+            {stage === 'perks' && hypeProgress && (
               <div className="flex-1 overflow-y-auto p-4 sm:p-6">
                 <div className="mx-auto max-w-4xl space-y-4">
                   <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-base font-bold">Level {activeGroup.level} Community</h2>
-                        <p className="text-xs text-[var(--hp-muted)]">{activeGroup.hypePoints} total Hype</p>
+                        <h2 className="text-base font-bold">Level {hypeProgress.level} Community</h2>
+                        <p className="text-xs text-[var(--hp-muted)]">
+                          {activeGroup.hypePoints || 0} total Hype
+                          {typeof activeGroup.perkLevel === 'number' && (
+                            <span> · Organic Perk Tier {activeGroup.perkLevel}</span>
+                          )}
+                        </p>
                       </div>
                       <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300">
-                        <Flame className="h-3.5 w-3.5" /> {hypeProgressPct}% to Lv.{activeGroup.level + 1}
+                        <Flame className="h-3.5 w-3.5" />
+                        {hypeProgress.isMaxLevel
+                          ? 'MAX LEVEL'
+                          : `${hypeProgress.progressPct}% to Lv.${hypeProgress.level + 1} (${hypeProgress.nextMin} Hype)`}
                       </span>
                     </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-[var(--hp-bg-deep)]">
-                      <div className="h-full rounded-full bg-[var(--hp-accent)]" style={{ width: `${hypeProgressPct}%` }} />
+                    <div className="h-2.5 overflow-hidden rounded-full bg-[var(--hp-bg-deep)]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[var(--hp-accent)] to-amber-400 transition-[width] duration-500"
+                        style={{ width: `${Math.max(hypeProgress.progressPct, (activeGroup.hypePoints || 0) > 0 && !hypeProgress.isMaxLevel ? 4 : 0)}%` }}
+                      />
                     </div>
                     {activeGroup.viewerJoined && (
                       <form onSubmit={(e) => void handleRedeemPromo(e)} className="flex gap-2">
@@ -2508,7 +2549,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {PERK_TIERS.map((tier) => {
-                      const unlocked = activeGroup.level >= tier.level;
+                      const unlocked = hypeProgress.level >= tier.level;
                       return (
                         <div key={tier.level} className={`rounded-2xl border p-4 ${unlocked ? 'border-[var(--hp-cyan)]/45 bg-[var(--hp-surface-2)]' : 'border-[var(--hp-border)] bg-[var(--hp-surface)] opacity-75'}`}>
                           <div className="flex items-center justify-between gap-2">

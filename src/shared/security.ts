@@ -354,17 +354,38 @@ export function evaluateOneTimeCodeStatus(options: {
  * Provisional Hype thresholds (Spec Section 11):
  * L0 0; L1 2; L2 5; L3 10; L4 15; L5 25; L6 35; L7 50; L8 75; L9 100; L10 150.
  */
-const HYPE_THRESHOLDS = [0, 2, 5, 10, 15, 25, 35, 50, 75, 100, 150];
+export const HYPE_THRESHOLDS = [0, 2, 5, 10, 15, 25, 35, 50, 75, 100, 150];
 const LEVEL_UPLOAD_CAPS_MB = [10, 15, 20, 30, 40, 50, 75, 100, 150, 200, 250];
 
 export function calculateGroupLevel(hypePoints: number): number {
+  const safeHype = Math.max(0, Number(hypePoints) || 0);
   let level = 0;
   for (let i = 0; i < HYPE_THRESHOLDS.length; i += 1) {
-    if (hypePoints >= HYPE_THRESHOLDS[i]) {
+    if (safeHype >= HYPE_THRESHOLDS[i]) {
       level = i;
     }
   }
   return level;
+}
+
+export function getGroupHypeProgress(hypePoints: number): {
+  level: number;
+  currentMin: number;
+  nextMin: number | null;
+  progressPct: number;
+  isMaxLevel: boolean;
+} {
+  const safeHype = Math.max(0, Math.floor(Number(hypePoints) || 0));
+  const level = calculateGroupLevel(safeHype);
+  const currentMin = HYPE_THRESHOLDS[level] ?? 0;
+  const isMaxLevel = level >= HYPE_THRESHOLDS.length - 1;
+  if (isMaxLevel) {
+    return { level, currentMin, nextMin: null, progressPct: 100, isMaxLevel: true };
+  }
+  const nextMin = HYPE_THRESHOLDS[level + 1];
+  const span = Math.max(1, nextMin - currentMin);
+  const progressPct = Math.max(0, Math.min(100, Math.round(((safeHype - currentMin) / span) * 100)));
+  return { level, currentMin, nextMin, progressPct, isMaxLevel: false };
 }
 
 export function getGroupUploadCapBytes(level: number): number {

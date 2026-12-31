@@ -240,6 +240,10 @@ export function parseExternalSocialVideo(rawUrl: string | null | undefined): Par
         iv_load_policy: '3',
         disablekb: '1',
         enablejsapi: '1',
+        fs: '0',
+        cc_load_policy: '0',
+        autohide: '1',
+        showinfo: '0',
         hd: '1',
         vq: 'hd1080',
       });

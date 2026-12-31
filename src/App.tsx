@@ -2393,6 +2393,7 @@ export default function App() {
           onDeclineInvite={handleDeclineInvite}
           onLeaveCall={handleLeaveCall}
           onSignalRegister={registerCallSignalHandler}
+          onOpenDmFromCall={() => setActiveTab('inbox')}
         />
       )}
 
