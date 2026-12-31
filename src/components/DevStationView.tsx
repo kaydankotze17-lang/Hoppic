@@ -19,6 +19,7 @@ import {
   Globe2,
   HeartPulse,
   Lock,
+  Play,
   RefreshCw,
   Save,
   Search,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { formatRoleLabel } from '../lib/themes';
@@ -42,9 +44,13 @@ import {
 } from '../shared/featureCatalog';
 import { canTeamManageEngineering } from '../shared/security';
 import type { PlatformConfigState, PrivateAccountDetails } from '../shared/types';
+import type {
+  EngagementActivityEntry,
+  EngagementBotConfig,
+} from '../shared/engagementBots';
 import { StaffSeoStudioCard } from './StaffSeoStudioCard';
 
-type StationTab = 'puter' | 'health' | 'seo' | 'features';
+type StationTab = 'puter' | 'engagement' | 'health' | 'seo' | 'features';
 
 const PUTER_MODELS = [
   { id: 'gpt-4o-mini', label: 'GPT-4o mini (Fast)' },
@@ -120,6 +126,16 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
   const [featureSearch, setFeatureSearch] = useState('');
   const [copiedFeatures, setCopiedFeatures] = useState(false);
 
+  // Engagement accounts state (Dev Station only)
+  const [engConfig, setEngConfig] = useState<EngagementBotConfig | null>(null);
+  const [engCount, setEngCount] = useState(0);
+  const [engPuterReady, setEngPuterReady] = useState(false);
+  const [engActivity, setEngActivity] = useState<EngagementActivityEntry[]>([]);
+  const [engBusy, setEngBusy] = useState(false);
+  const [engSamples, setEngSamples] = useState<
+    Array<{ id: string; username: string; displayName: string; bio: string; tone: string }>
+  >([]);
+
   const totalFeatureCount = useMemo(() => countTotalFeatures(FEATURE_CATEGORIES), []);
 
   const filteredCategories = useMemo(() => {
@@ -190,6 +206,84 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
     }
   }, [hasClearance]);
 
+  const loadEngagement = useCallback(async () => {
+    if (!hasClearance) return;
+    try {
+      const res = await apiRequest<{
+        config: EngagementBotConfig;
+        accountsCount: number;
+        sampleAccounts: Array<{ id: string; username: string; displayName: string; bio: string; tone: string }>;
+        puterReady: boolean;
+        recentActivity: EngagementActivityEntry[];
+      }>('/api/dev/engagement-bots');
+      setEngConfig(res.config);
+      setEngCount(res.accountsCount);
+      setEngSamples(res.sampleAccounts || []);
+      setEngPuterReady(Boolean(res.puterReady));
+      setEngActivity(res.recentActivity || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load engagement accounts.');
+    }
+  }, [hasClearance]);
+
+  async function handleSeedEngagement() {
+    setEngBusy(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{ created: number; totalCount: number }>('/api/dev/engagement-bots/seed', {
+        method: 'POST',
+      });
+      flash(`Seeded ${res.created} account(s). ${res.totalCount} total active.`);
+      await loadEngagement();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to seed accounts.');
+    } finally {
+      setEngBusy(false);
+    }
+  }
+
+  async function handleToggleEngagement(nextEnabled: boolean) {
+    setEngBusy(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{ config: EngagementBotConfig }>('/api/dev/engagement-bots', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      setEngConfig(res.config);
+      flash(nextEnabled ? 'Paced engagement enabled.' : 'Paced engagement paused.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update setting.');
+    } finally {
+      setEngBusy(false);
+    }
+  }
+
+  async function handleRunEngagementTick() {
+    setEngBusy(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{
+        actionsTaken: EngagementActivityEntry[];
+        puterUsed: boolean;
+      }>('/api/dev/engagement-bots/tick', {
+        method: 'POST',
+        body: JSON.stringify({ manual: true }),
+      });
+      const count = res.actionsTaken?.length || 0;
+      flash(
+        count > 0
+          ? `Executed ${count} safe action(s)${res.puterUsed ? ' via Puter AI' : ' (likes only — Puter AI off)'}.`
+          : 'No eligible videos needed engagement yet (upload delay or cooldown active).',
+      );
+      await loadEngagement();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to run engagement tick.');
+    } finally {
+      setEngBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!hasClearance) return;
     void loadPuterConfig();
@@ -197,9 +291,10 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
 
   useEffect(() => {
     if (!hasClearance) return;
+    if (tab === 'engagement') void loadEngagement();
     if (tab === 'health' && !healthData) void loadHealth();
     if (tab === 'seo' && !seoConfig) void loadSeoConfig();
-  }, [tab, hasClearance, healthData, seoConfig, loadHealth, loadSeoConfig]);
+  }, [tab, hasClearance, healthData, seoConfig, loadHealth, loadSeoConfig, loadEngagement]);
 
   async function handleSavePuter(clearToken = false) {
     setPuterSaving(true);
@@ -356,6 +451,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
           {(
             [
               { id: 'puter' as StationTab, label: 'Puter AI', icon: Sparkles },
+              { id: 'engagement' as StationTab, label: '100 Accounts', icon: Users },
               { id: 'health' as StationTab, label: 'System Health', icon: HeartPulse },
               { id: 'seo' as StationTab, label: 'SEO & Indexing', icon: Globe2 },
               { id: 'features' as StationTab, label: 'Features & Notes', icon: FileText },
@@ -416,6 +512,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
             <div className="min-w-0">
               <h1 className="text-xl font-black tracking-tight text-[var(--hp-text)] sm:text-2xl">
                 {tab === 'puter' && 'Puter AI Configuration'}
+                {tab === 'engagement' && 'Paced Engagement Accounts'}
                 {tab === 'health' && 'System Health & Diagnostics'}
                 {tab === 'seo' && 'SEO & Search Indexing'}
                 {tab === 'features' && 'Feature List & Patch Notes'}
@@ -804,6 +901,110 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'engagement' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--hp-muted)]">Seeded accounts</p>
+                  <p className="mt-1 text-2xl font-bold">{engCount} / 100</p>
+                </div>
+                <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--hp-muted)]">Puter AI comments</p>
+                  <p className={`mt-1 text-sm font-semibold ${engPuterReady ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {engPuterReady ? 'Connected' : 'Configure token in Puter AI tab'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--hp-muted)]">Status</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {engConfig?.enabled ? 'Active (paced)' : 'Paused'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                <button
+                  type="button"
+                  disabled={engBusy}
+                  onClick={() => void handleSeedEngagement()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--hp-text)] px-3.5 py-2 text-xs font-semibold text-[var(--hp-bg)] disabled:opacity-50"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  {engCount >= 100 ? 'Verify 100 Accounts' : 'Seed 100 Accounts'}
+                </button>
+                <button
+                  type="button"
+                  disabled={engBusy}
+                  onClick={() => void handleToggleEngagement(!engConfig?.enabled)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] px-3.5 py-2 text-xs font-semibold hover:bg-[var(--hp-surface-2)] disabled:opacity-50"
+                >
+                  {engConfig?.enabled ? 'Pause Automation' : 'Enable Paced Mode'}
+                </button>
+                <button
+                  type="button"
+                  disabled={engBusy || engCount === 0}
+                  onClick={() => void handleRunEngagementTick()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] px-3.5 py-2 text-xs font-semibold hover:bg-[var(--hp-surface-2)] disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Run Safe Tick (max {engConfig?.maxActionsPerTick ?? 2} actions)
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 text-xs">
+                <p className="font-semibold">Hard safety & anti-spam guardrails</p>
+                <ul className="mt-2 space-y-1 text-[var(--hp-muted)]">
+                  <li>· Direct messages are hard-blocked server-side — these accounts can never DM users or request sensitive info.</li>
+                  <li>· Minimum {engConfig?.minVideoAgeMinutes ?? 20} min delay after upload — new videos never get instant likes or comments.</li>
+                  <li>· Slow organic ramp up to {engConfig?.maxAutoLikesPerVideo ?? 14} likes & {engConfig?.maxAutoCommentsPerVideo ?? 4} comments over ~72h per video.</li>
+                  <li>· Puter AI comments filter out generic phrasing (&ldquo;great video&rdquo;, hashtag spam, links, DM requests).</li>
+                  <li>· Per-video comment cooldown: {engConfig?.commentCooldownMinutesPerVideo ?? 90} min · Daily cap per account: {engConfig?.maxCommentsPerAccountPerDay ?? 2} comments / {engConfig?.maxLikesPerAccountPerDay ?? 6} likes.</li>
+                </ul>
+              </div>
+
+              {engSamples.length > 0 && (
+                <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <p className="mb-3 text-xs font-semibold">Sample profiles ({engCount} total)</p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {engSamples.map((s) => (
+                      <div key={s.id} className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-2.5">
+                        <p className="text-xs font-semibold">{s.displayName}</p>
+                        <p className="text-[11px] text-[var(--hp-muted)]">@{s.username} · {s.tone}</p>
+                        <p className="mt-1 line-clamp-1 text-[11px] text-[var(--hp-muted)]">{s.bio}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                <p className="mb-2 text-xs font-semibold">Recent activity log</p>
+                {engActivity.length === 0 ? (
+                  <p className="text-xs text-[var(--hp-muted)]">No activity yet. Seed accounts and run a safe tick.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {engActivity.slice(0, 16).map((act) => (
+                      <div key={act.id} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--hp-border)] pb-2 last:border-b-0 last:pb-0 text-xs">
+                        <div className="min-w-0">
+                          <span className="font-semibold">@{act.username}</span>{' '}
+                          <span className="text-[var(--hp-muted)]">
+                            {act.action === 'like' ? 'liked' : 'commented on'} &ldquo;{act.videoTitle}&rdquo;
+                          </span>
+                          {act.commentText && (
+                            <p className="mt-0.5 text-[11px] text-[var(--hp-text)]">&ldquo;{act.commentText}&rdquo;</p>
+                          )}
+                        </div>
+                        <span className="shrink-0 text-[10px] text-[var(--hp-muted)]">
+                          {new Date(act.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

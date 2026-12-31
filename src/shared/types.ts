@@ -577,6 +577,13 @@ export interface CommunityGroupRecord {
   channels?: CommunityChannelRecord[];
   customRoles?: CommunityCustomRole[];
   vanityCode?: string | null;
+  discoverable?: boolean;
+  createdAt?: string;
+  perkLevel?: number;
+  ageDays?: number;
+  ageWeeks?: number;
+  maxStorageBytes?: number;
+  maxUploadFileBytes?: number;
   slowmodeSeconds?: number;
   verificationLevel?: 'none' | 'low' | 'medium' | 'high';
   welcomeMessage?: string | null;

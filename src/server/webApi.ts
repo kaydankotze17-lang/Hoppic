@@ -16,10 +16,27 @@ import {
   isFounderPrivilegeUser,
   MAX_FOUNDER_GRANT_AMOUNT,
   queryStoreCatalog,
+  REFERRAL_FRIEND_BONUS_COINS,
+  REFERRAL_INVITER_REWARD_COINS,
   VIDEOS_PER_COIN_REWARD,
   type StoreCategory,
   type StoreRarity,
 } from '../shared/storeCatalog';
+import {
+  calculateCommunityPerkLevel,
+  hasCommunityPerk,
+  isAnimatedMediaUrl,
+} from '../shared/communityPerks';
+import {
+  buildOrganicCommentPrompt,
+  canRunEngagementTickNow,
+  canVideoReceiveAutoComment,
+  computeAllowedAutoLikesForAge,
+  DEFAULT_ENGAGEMENT_BOT_CONFIG,
+  generateEngagementAccountSeeds,
+  validateEngagementCommentText,
+  type EngagementBotConfig,
+} from '../shared/engagementBots';
 import { BUYABLE_APP_THEMES, getBuyableAppThemeById } from '../shared/appThemes';
 import {
   adoptOrUpdatePet,
@@ -4916,11 +4933,20 @@ register('GET', '/api/groups', (ctx) => {
     })
     .map((g) => {
       const membership = viewer ? db.groupMemberships.find((m) => m.groupId === g.id && m.userId === viewer.id) : null;
+      const memberCount = db.groupMemberships.filter((m) => m.groupId === g.id).length;
+      const perks = calculateCommunityPerkLevel({ memberCount, createdAt: g.createdAt || null });
       return {
         ...g,
         coverUrl: g.coverUrl || g.bannerUrl || '',
         roomChatEnabled: g.roomChatEnabled !== false,
-        memberCount: db.groupMemberships.filter((m) => m.groupId === g.id).length,
+        memberCount,
+        level: perks.level,
+        perkLevel: perks.level,
+        ageDays: perks.ageDays,
+        ageWeeks: perks.ageWeeks,
+        maxStorageBytes: perks.tier.storagePoolBytes,
+        maxUploadFileBytes: perks.tier.maxUploadFileBytes,
+        discoverable: Boolean(g.discoverable && hasCommunityPerk(perks, 'discoverable')),
         viewerJoined: Boolean(membership),
         viewerRole: membership ? membership.role : null,
       };
@@ -4973,6 +4999,8 @@ register('POST', '/api/groups', async (ctx) => {
     hypePoints: 0,
     memberCount: 1,
     maxMembers: 250,
+    createdAt: new Date().toISOString(),
+    discoverable: false,
     rules: [
       'Share only footage you filmed or hold written rights to post.',
       'Keep conversations respectful.',
@@ -5156,11 +5184,19 @@ register('GET', '/api/groups/:id/room', (ctx) => {
     .filter((e) => e.groupId === group.id && (e.visibility !== 'members_only' || Boolean(membership)))
     .map((e) => buildRoomEventPayload(db, e, viewer?.id || null));
 
+  const perkStatus = calculateCommunityPerkLevel({ memberCount: members.length, createdAt: group.createdAt || null });
   return jsonResponse({
     group: {
       ...group,
       coverUrl: group.coverUrl || group.bannerUrl || '',
       memberCount: members.length,
+      level: perkStatus.level,
+      perkLevel: perkStatus.level,
+      ageDays: perkStatus.ageDays,
+      ageWeeks: perkStatus.ageWeeks,
+      maxStorageBytes: perkStatus.tier.storagePoolBytes,
+      maxUploadFileBytes: perkStatus.tier.maxUploadFileBytes,
+      discoverable: Boolean(group.discoverable && hasCommunityPerk(perkStatus, 'discoverable')),
       viewerJoined: Boolean(membership),
       viewerRole: membership ? membership.role : null,
     },
@@ -5495,6 +5531,9 @@ register('POST', '/api/inbox/threads', async (ctx) => {
     : db.users.find((u) => u.username.toLowerCase() === username && !isUserHiddenPublicly(u));
   if (!target) return jsonResponse({ error: 'Active account not found.' }, 404);
   if (target.id === user.id) return jsonResponse({ error: 'Cannot start a direct thread with yourself.' }, 400);
+  if (target.isEngagementAccount || user.isEngagementAccount) {
+    return jsonResponse({ error: 'Direct messaging is disabled for this account.' }, 403);
+  }
   if (user.blockedUserIds.includes(target.id) || target.blockedUserIds.includes(user.id)) {
     return jsonResponse({ error: 'Messaging unavailable due to account block settings.' }, 403);
   }
@@ -11773,9 +11812,9 @@ register('GET', '/api/referrals/me', async (ctx) => {
     referralCode: code,
     inviteUrl: `${origin}/?ref=${encodeURIComponent(code)}`,
     referralsCount,
-    rewardPerInviteCoins: 1500,
-    friendBonusCoins: 500,
-    totalCoinsEarned: referralsCount * 1500,
+    rewardPerInviteCoins: REFERRAL_INVITER_REWARD_COINS,
+    friendBonusCoins: REFERRAL_FRIEND_BONUS_COINS,
+    totalCoinsEarned: referralsCount * REFERRAL_INVITER_REWARD_COINS,
     alreadyRedeemed: Boolean(user.referredByUserId),
   });
 });
@@ -11795,22 +11834,22 @@ register('POST', '/api/referrals/redeem', async (ctx) => {
   if (inviter.id === user.id) return jsonResponse({ error: 'You cannot redeem your own invite code.' }, 400);
 
   user.referredByUserId = inviter.id;
-  user.hopCoins = Math.max(0, Math.floor(Number(user.hopCoins) || 0)) + 500;
-  inviter.hopCoins = Math.max(0, Math.floor(Number(inviter.hopCoins) || 0)) + 1500;
+  user.hopCoins = Math.max(0, Math.floor(Number(user.hopCoins) || 0)) + REFERRAL_FRIEND_BONUS_COINS;
+  inviter.hopCoins = Math.max(0, Math.floor(Number(inviter.hopCoins) || 0)) + REFERRAL_INVITER_REWARD_COINS;
   inviter.referralsCount = (inviter.referralsCount || 0) + 1;
 
   pushActivityEntry(ctx.db, {
     userId: inviter.id,
     kind: 'challenge_reward',
     title: `@${user.username} joined with your invite code!`,
-    detail: 'You earned +1,500 HopCoins.',
+    detail: `You earned +${REFERRAL_INVITER_REWARD_COINS} HopCoins.`,
     targetId: user.id,
   });
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({
     ok: true,
-    friendBonusCoins: 500,
-    inviterRewardCoins: 1500,
+    friendBonusCoins: REFERRAL_FRIEND_BONUS_COINS,
+    inviterRewardCoins: REFERRAL_INVITER_REWARD_COINS,
     inviterUsername: inviter.username,
     user: toPrivateAccount(ctx.db, user),
   });
@@ -12028,6 +12067,9 @@ register('PATCH', '/api/groups/:id/settings', async (ctx) => {
     return jsonResponse({ error: 'Only server Owners or Admins can edit settings.' }, 403);
   }
   const body = await ctx.bodyJson();
+  const memberCount = db.groupMemberships.filter((m) => m.groupId === group.id).length;
+  const perkStatus = calculateCommunityPerkLevel({ memberCount, createdAt: group.createdAt || null });
+
   if (typeof body['name'] === 'string' && body['name'].trim().length >= 2) {
     group.name = body['name'].trim().slice(0, 60);
   }
@@ -12035,6 +12077,9 @@ register('PATCH', '/api/groups/:id/settings', async (ctx) => {
     group.description = body['description'].trim().slice(0, 280);
   }
   if (typeof body['welcomeMessage'] === 'string') {
+    if (body['welcomeMessage'].trim() && !hasCommunityPerk(perkStatus, 'custom_welcome')) {
+      return jsonResponse({ error: 'Custom welcome messages unlock at Community Level 1 (10+ members).' }, 403);
+    }
     group.welcomeMessage = body['welcomeMessage'].trim().slice(0, 240);
   }
   if (Array.isArray(body['rules'])) {
@@ -12049,12 +12094,45 @@ register('PATCH', '/api/groups/:id/settings', async (ctx) => {
       .filter(Boolean)
       .slice(0, 12);
   }
+  if (typeof body['coverUrl'] === 'string') {
+    const cleanCover = body['coverUrl'].trim() ? sanitizeExternalHttpUrl(body['coverUrl'].trim()) : '';
+    if (body['coverUrl'].trim() && !cleanCover) {
+      return jsonResponse({ error: 'Community icon URL must be a valid HTTPS link.' }, 400);
+    }
+    if (cleanCover && isAnimatedMediaUrl(cleanCover) && !hasCommunityPerk(perkStatus, 'animated_icon')) {
+      return jsonResponse({ error: 'Animated community icons unlock at Level 1 (10+ members).' }, 403);
+    }
+    group.coverUrl = cleanCover || '';
+  }
+  if (typeof body['bannerUrl'] === 'string') {
+    const cleanBanner = body['bannerUrl'].trim() ? sanitizeExternalHttpUrl(body['bannerUrl'].trim()) : '';
+    if (body['bannerUrl'].trim() && !cleanBanner) {
+      return jsonResponse({ error: 'Community banner URL must be a valid HTTPS link.' }, 400);
+    }
+    if (cleanBanner && isAnimatedMediaUrl(cleanBanner) && !hasCommunityPerk(perkStatus, 'animated_banner')) {
+      return jsonResponse({ error: 'Animated community banners unlock at Level 2 (100+ members & 1+ week old).' }, 403);
+    }
+    group.bannerUrl = cleanBanner || '';
+  }
   if (typeof body['vanityCode'] === 'string') {
-    group.vanityCode = body['vanityCode']
+    const normalized = body['vanityCode']
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, '')
-      .slice(0, 24) || null;
+      .slice(0, 24);
+    if (normalized && !hasCommunityPerk(perkStatus, 'vanity_link')) {
+      return jsonResponse({ error: 'Custom vanity invite links unlock at Level 4 (over 1,000 members & 8+ weeks old).' }, 403);
+    }
+    if (normalized && db.groups.some((other) => other.id !== group.id && other.vanityCode === normalized)) {
+      return jsonResponse({ error: 'That vanity link is already claimed by another community.' }, 409);
+    }
+    group.vanityCode = normalized || null;
+  }
+  if (typeof body['discoverable'] === 'boolean') {
+    if (body['discoverable'] && !hasCommunityPerk(perkStatus, 'discoverable')) {
+      return jsonResponse({ error: 'Explore discoverability unlocks at Level 4 (over 1,000 members & 8+ weeks old).' }, 403);
+    }
+    group.discoverable = body['discoverable'];
   }
   if (typeof body['slowmodeSeconds'] === 'number' && Number.isFinite(body['slowmodeSeconds'])) {
     group.slowmodeSeconds = Math.max(0, Math.min(3600, Math.floor(body['slowmodeSeconds'])));
@@ -12063,10 +12141,25 @@ register('PATCH', '/api/groups/:id/settings', async (ctx) => {
     group.verificationLevel = body['verificationLevel'] as 'none' | 'low' | 'medium' | 'high';
   }
   if (typeof body['accentHex'] === 'string' && /^#[0-9a-fA-F]{6}$/.test(body['accentHex'].trim())) {
+    if (!hasCommunityPerk(perkStatus, 'custom_accent')) {
+      return jsonResponse({ error: 'Custom accent colors unlock at Community Level 3 (500+ members & 4+ weeks old).' }, 403);
+    }
     group.accentHex = body['accentHex'].trim().toLowerCase();
   }
+  group.level = perkStatus.level;
   await ctx.adapter.saveDb(db);
-  return jsonResponse({ ok: true, group });
+  return jsonResponse({
+    ok: true,
+    group: {
+      ...group,
+      memberCount,
+      perkLevel: perkStatus.level,
+      ageDays: perkStatus.ageDays,
+      ageWeeks: perkStatus.ageWeeks,
+      maxStorageBytes: perkStatus.tier.storagePoolBytes,
+      maxUploadFileBytes: perkStatus.tier.maxUploadFileBytes,
+    },
+  });
 });
 
 register('POST', '/api/groups/:id/transfer-ownership', async (ctx) => {
@@ -12585,6 +12678,363 @@ register('POST', '/api/dev/puter/test', async (ctx) => {
   });
 });
 
+// Dev Station: 100 Paced Engagement Accounts powered by Puter AI (Developer / Founder / Engineering only)
+function getEngagementConfig(db: StoredDatabase): EngagementBotConfig {
+  return {
+    ...DEFAULT_ENGAGEMENT_BOT_CONFIG,
+    ...(db.engagementBotsConfig || {}),
+  };
+}
+
+register('GET', '/api/dev/engagement-bots', (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const config = getEngagementConfig(ctx.db);
+  const accounts = ctx.db.users.filter((u) => u.isEngagementAccount);
+  const log = (ctx.db.engagementActivityLog || []).slice(0, 40);
+  const puterReady = Boolean(
+    ctx.db.devConfig?.puterAiToken?.trim() && ctx.db.devConfig?.puterAiEnabled !== false,
+  );
+  return jsonResponse({
+    config: { ...config, seededCount: accounts.length },
+    accountsCount: accounts.length,
+    sampleAccounts: accounts.slice(0, 12).map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      bio: u.bio,
+      interests: u.engagementInterests || [],
+      tone: u.engagementTone || 'casual',
+    })),
+    puterReady,
+    puterModel: ctx.db.devConfig?.puterAiModel || 'gpt-4o-mini',
+    recentActivity: log,
+  });
+});
+
+register('PUT', '/api/dev/engagement-bots', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const prev = getEngagementConfig(ctx.db);
+  const clamp = (val: unknown, fallback: number, min: number, max: number) =>
+    typeof val === 'number' && Number.isFinite(val)
+      ? Math.max(min, Math.min(max, Math.floor(val)))
+      : fallback;
+
+  ctx.db.engagementBotsConfig = {
+    ...prev,
+    enabled: typeof body['enabled'] === 'boolean' ? body['enabled'] : prev.enabled,
+    minVideoAgeMinutes: clamp(body['minVideoAgeMinutes'], prev.minVideoAgeMinutes, 10, 1440),
+    maxActionsPerTick: clamp(body['maxActionsPerTick'], prev.maxActionsPerTick, 1, 3),
+    commentCooldownMinutesPerVideo: clamp(
+      body['commentCooldownMinutesPerVideo'],
+      prev.commentCooldownMinutesPerVideo,
+      30,
+      1440,
+    ),
+    maxCommentsPerAccountPerDay: clamp(
+      body['maxCommentsPerAccountPerDay'],
+      prev.maxCommentsPerAccountPerDay,
+      1,
+      5,
+    ),
+    maxLikesPerAccountPerDay: clamp(
+      body['maxLikesPerAccountPerDay'],
+      prev.maxLikesPerAccountPerDay,
+      1,
+      15,
+    ),
+    maxAutoLikesPerVideo: clamp(body['maxAutoLikesPerVideo'], prev.maxAutoLikesPerVideo, 1, 30),
+    maxAutoCommentsPerVideo: clamp(body['maxAutoCommentsPerVideo'], prev.maxAutoCommentsPerVideo, 1, 8),
+    minMinutesBetweenTicks: clamp(body['minMinutesBetweenTicks'], prev.minMinutesBetweenTicks, 10, 240),
+    updatedAt: new Date().toISOString(),
+    updatedBy: actor.username,
+  };
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, config: ctx.db.engagementBotsConfig });
+});
+
+register('POST', '/api/dev/engagement-bots/seed', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const seeds = generateEngagementAccountSeeds(100);
+  let created = 0;
+  for (const seed of seeds) {
+    if (ctx.db.users.some((u) => u.id === seed.id || u.username.toLowerCase() === seed.username.toLowerCase())) {
+      continue;
+    }
+    ctx.db.users.push({
+      id: seed.id,
+      email: `${seed.id}@internal.hoppic.local`,
+      username: seed.username,
+      displayName: seed.displayName,
+      passwordHash: `locked:${crypto.randomBytes(24).toString('hex')}`,
+      authProvider: 'email',
+      isVerifiedEmail: false,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+      passwordResetCodeHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
+      role: 'standard',
+      triageBadge: null,
+      teams: [],
+      badges: [],
+      accountState: 'normal',
+      creatorStatus: 'none',
+      ageCategory: 'adult',
+      avatarUrl: '',
+      bannerUrl: '',
+      bannerText: '',
+      bio: seed.bio,
+      profileTheme: 'charcoal',
+      profileFont: 'system',
+      twoFactorEnabled: false,
+      totpSecret: null,
+      dataSaverMode: false,
+      reducedMotion: false,
+      showInboxActivitySummary: false,
+      readReceiptsEnabled: false,
+      typingIndicatorsEnabled: false,
+      autoArchiveEnabled: false,
+      storageQuotaBytes: 0,
+      blockedUserIds: [],
+      mutedUserIds: [],
+      recommendationHistoryCount: 0,
+      deletionScheduledAt: null,
+      deactivatedAt: null,
+      restrictionReason: null,
+      restrictionExpiresAt: null,
+      selfbotStrikes: 0,
+      lastSeenAt: seed.createdAt,
+      isEngagementAccount: true,
+      engagementTone: seed.tone,
+      engagementInterests: seed.interests,
+      createdAt: seed.createdAt,
+    });
+    created += 1;
+  }
+  const totalCount = ctx.db.users.filter((u) => u.isEngagementAccount).length;
+  ctx.db.engagementBotsConfig = {
+    ...getEngagementConfig(ctx.db),
+    seededCount: totalCount,
+    updatedAt: new Date().toISOString(),
+    updatedBy: actor.username,
+  };
+  addAuditLog(
+    ctx.db,
+    actor.id,
+    actor.username,
+    'ENGAGEMENT_ACCOUNTS_SEEDED',
+    'platform',
+    'engagement_accounts',
+    `Seeded ${created} new automated viewer accounts (${totalCount} total).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, created, totalCount });
+});
+
+register('POST', '/api/dev/engagement-bots/tick', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const actor = ctx.currentUser!;
+  if (!canTeamManageEngineering(actor.role, actor.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering clearance required.' }, 403);
+  }
+  const db = ctx.db;
+  const cfg = getEngagementConfig(db);
+  const nowMs = Date.now();
+  const forceBypassWait = Boolean((await ctx.bodyJson())['manual']);
+  if (!forceBypassWait) {
+    const gate = canRunEngagementTickNow(cfg, nowMs);
+    if (!gate.ok) {
+      return jsonResponse(
+        { error: `Cooling down to avoid spam. Wait ${gate.waitMinutes} more minute(s).` },
+        429,
+      );
+    }
+  }
+  const accounts = db.users.filter((u) => u.isEngagementAccount);
+  if (accounts.length === 0) {
+    return jsonResponse({ error: 'Seed the 100 engagement accounts first.' }, 400);
+  }
+  const token = (db.devConfig?.puterAiToken || '').trim();
+  const puterModel = db.devConfig?.puterAiModel || 'gpt-4o-mini';
+  const puterEnabled = Boolean(token && db.devConfig?.puterAiEnabled !== false);
+  const publicVideos = db.videos.filter(
+    (v) => v.visibility === 'public' && v.processingStatus === 'ready' && !v.isArchived,
+  );
+  if (publicVideos.length === 0) {
+    return jsonResponse({ error: 'No public active videos available yet.' }, 400);
+  }
+
+  const dayAgoMs = nowMs - 24 * 60 * 60 * 1000;
+  const log = db.engagementActivityLog || [];
+  const actionsTaken: typeof log = [];
+
+  for (let step = 0; step < cfg.maxActionsPerTick; step += 1) {
+    // Prefer videos old enough so fresh uploads never get instant engagement spikes
+    const eligibleVideos = publicVideos.filter((v) => {
+      const createdMs = Date.parse(v.createdAt || '');
+      if (!Number.isFinite(createdMs)) return false;
+      const ageMin = (nowMs - createdMs) / 60000;
+      const autoLikes = db.videoLikes.filter(
+        (l) => l.videoId === v.id && accounts.some((a) => a.id === l.userId),
+      ).length;
+      const allowedLikes = computeAllowedAutoLikesForAge({
+        videoAgeMinutes: ageMin,
+        minVideoAgeMinutes: cfg.minVideoAgeMinutes,
+        maxAutoLikesPerVideo: cfg.maxAutoLikesPerVideo,
+      });
+      return autoLikes < allowedLikes;
+    });
+    if (eligibleVideos.length === 0) break;
+
+    const video = eligibleVideos[Math.floor(Math.random() * eligibleVideos.length)];
+    const existingAutoComments = db.comments.filter(
+      (c) => c.videoId === video.id && accounts.some((a) => a.id === c.authorId),
+    );
+    const lastAutoCommentAt =
+      existingAutoComments.length > 0
+        ? existingAutoComments.reduce((latest, c) =>
+            Date.parse(c.createdAt) > Date.parse(latest) ? c.createdAt : latest,
+          existingAutoComments[0].createdAt)
+        : null;
+
+    const wantsComment =
+      puterEnabled &&
+      video.allowComments !== 'off' &&
+      Math.random() < 0.45 &&
+      canVideoReceiveAutoComment({
+        video: {
+          videoId: video.id,
+          createdAt: video.createdAt,
+          autoLikesCount: 0,
+          autoCommentsCount: existingAutoComments.length,
+          lastAutoCommentAt,
+        },
+        config: cfg,
+        nowMs,
+      });
+
+    if (wantsComment) {
+      const candidateAccounts = accounts.filter((a) => {
+        const recentComments = log.filter(
+          (e) => e.accountId === a.id && e.action === 'comment' && Date.parse(e.createdAt) >= dayAgoMs,
+        ).length;
+        const alreadyCommented = db.comments.some((c) => c.videoId === video.id && c.authorId === a.id);
+        return recentComments < cfg.maxCommentsPerAccountPerDay && !alreadyCommented;
+      });
+      if (candidateAccounts.length > 0) {
+        const picker = candidateAccounts[Math.floor(Math.random() * candidateAccounts.length)];
+        const promptParts = buildOrganicCommentPrompt({
+          account: {
+            tone: picker.engagementTone || 'casual',
+            interests: picker.engagementInterests || [],
+          },
+          videoTitle: video.title,
+          videoCaption: video.caption || '',
+          category: video.editCategory || 'General',
+          existingComments: db.comments
+            .filter((c) => c.videoId === video.id)
+            .slice(-5)
+            .map((c) => c.body),
+        });
+        const aiRes = await callPuterAiCompletion({
+          token,
+          model: puterModel,
+          prompt: promptParts.prompt,
+          systemInstruction: promptParts.systemInstruction,
+        });
+        if (aiRes.ok && aiRes.reply) {
+          const check = validateEngagementCommentText(aiRes.reply);
+          if (check.ok && check.cleaned) {
+            const nowIso = new Date().toISOString();
+            db.comments.unshift({
+              id: `cmt_${crypto.randomBytes(6).toString('hex')}`,
+              videoId: video.id,
+              authorId: picker.id,
+              authorUsername: picker.username,
+              authorDisplayName: picker.displayName,
+              authorAvatarUrl: '',
+              parentId: null,
+              body: check.cleaned,
+              imageAttachmentUrl: null,
+              isCreatorPick: false,
+              likesCount: 0,
+              createdAt: nowIso,
+            });
+            const entry = {
+              id: `eng_act_${crypto.randomBytes(5).toString('hex')}`,
+              accountId: picker.id,
+              username: picker.username,
+              videoId: video.id,
+              videoTitle: video.title,
+              action: 'comment' as const,
+              commentText: check.cleaned,
+              createdAt: nowIso,
+            };
+            actionsTaken.push(entry);
+            log.unshift(entry);
+            continue;
+          }
+        }
+      }
+    }
+
+    // Fallback to one organic like from an account under its daily cap
+    const likeCandidates = accounts.filter((a) => {
+      const alreadyLiked = db.videoLikes.some((l) => l.videoId === video.id && l.userId === a.id);
+      const recentLikes = log.filter(
+        (e) => e.accountId === a.id && e.action === 'like' && Date.parse(e.createdAt) >= dayAgoMs,
+      ).length;
+      return !alreadyLiked && recentLikes < cfg.maxLikesPerAccountPerDay;
+    });
+    if (likeCandidates.length === 0) break;
+    const liker = likeCandidates[Math.floor(Math.random() * likeCandidates.length)];
+    const nowIso = new Date().toISOString();
+    db.videoLikes.push({ userId: liker.id, videoId: video.id });
+    const entry = {
+      id: `eng_act_${crypto.randomBytes(5).toString('hex')}`,
+      accountId: liker.id,
+      username: liker.username,
+      videoId: video.id,
+      videoTitle: video.title,
+      action: 'like' as const,
+      createdAt: nowIso,
+    };
+    actionsTaken.push(entry);
+    log.unshift(entry);
+  }
+
+  db.engagementActivityLog = log.slice(0, 120);
+  db.engagementBotsConfig = {
+    ...cfg,
+    lastTickAt: new Date().toISOString(),
+  };
+  await ctx.adapter.saveDb(db);
+  return jsonResponse({
+    ok: true,
+    actionsTaken,
+    puterUsed: puterEnabled,
+    lastTickAt: db.engagementBotsConfig.lastTickAt,
+  });
+});
+
 // Community Bots & Sandbox API
 register('GET', '/api/groups/:id/bots', (ctx) => {
   const group = ctx.db.groups.find((g) => g.id === ctx.params.id);
@@ -12863,7 +13313,7 @@ const AI_MODE_INSTRUCTIONS: Record<HopPicAiMode, string> = {
   pulse:
     'You are HopPic AI in Pulse Writer mode. Help users draft crisp, engaging, authentic posts, threads, polls, and replies for HopPic Pulse (the microblog feed). Keep options short, punchy, and ready to copy-paste without cringey clichés.',
   support:
-    'You are HopPic Support AI, a concise, accurate help specialist inside HopPic. Help users with real HopPic features: vertical video feed, Pulse microblog, HopPic LIVE (requires 100 followers or 5 uploaded videos, auto-deletes ended streams), dedicated Discord-style Communities (channels, roles, ownership transfer, Bot API, giveaways, Studio Voice mic enhancer), HopStore & HopCoins (700 HC per 100 unique videos watched, referral invites earn +1,500 HC for inviter & +500 HC for friend), buyable full-app themes, Discord-style Profile Themes, Settings, safety/reporting, Android/Desktop apps, and Legal policies.',
+    'You are HopPic Support AI, a concise, accurate help specialist inside HopPic. Help users with real HopPic features: vertical video feed, Pulse microblog, HopPic LIVE (requires 100 followers or 5 uploaded videos, auto-deletes ended streams), dedicated Communities (channels, roles, ownership transfer, giveaways, Studio Voice mic enhancer, member/age perks up to Level 4 Flagship with vanity links & discovery), HopStore & HopCoins (125 HC per 250 unique videos watched, referral invites earn +200 HC for inviter & +75 HC for friend), buyable full-app themes, Profile Themes, Settings, safety/reporting, Android/Desktop apps, and Legal policies.',
 };
 
 async function handleHopPicAiRequest(ctx: Parameters<RouteHandler>[0]): Promise<Response> {

@@ -447,17 +447,17 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
         heading: '1. Virtual Economy Rules',
         summary: 'HopCoins and cosmetics are in-app digital items with no real-world cash value.',
         points: [
-          'HopCoins can be earned legitimately by watching unique videos (100 videos = 700 HC), completing Daily Quests, and inviting friends via your referral link.',
-          'HopCoins, HopStore frames, banners, effects, titles, flairs, and Hype codes cannot be exchanged for real currency, sold off-platform, or laundered via alt accounts.',
+          'HopCoins can be earned legitimately by watching unique videos (250 videos = 125 HC), completing Daily Quests, and inviting friends via your referral link (200 HC inviter, 75 HC friend).',
+          'HopCoins, HopStore frames, banners, effects, titles, flairs, and cosmetics cannot be exchanged for real currency, sold off-platform, or laundered via alt accounts.',
           'Founder administrative item grants or revocations may be used strictly for testing, community rewards, or reversing accidental grants.',
         ],
       },
       {
-        heading: '2. Server Hype Codes',
-        summary: 'Single-use prestige codes supporting community growth.',
+        heading: '2. Community Levels & Perks',
+        summary: 'Communities unlock perks organically through member count and account age—no hype points required.',
         points: [
-          'Each Hype promo code can be redeemed exactly once on any eligible community server.',
-          'Redeemed Hype points permanently unlock higher server perks (upload caps, bot slots, vanity invite codes, giveaways, and discovery priority) subject to Community Guidelines compliance.',
+          'Level 1 (10+ members) unlocks animated community icons and custom welcome messages; Level 2 (100+ members, 1+ week old) adds animated banners and expanded storage.',
+          'Level 4 Flagship status (over 1,000 members and at least 8 weeks old) unlocks custom vanity invite links and Explore discoverability, subject to Community Guidelines compliance.',
         ],
       },
     ],

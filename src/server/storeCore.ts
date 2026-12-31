@@ -210,6 +210,9 @@ export interface StoredUser {
   referralCode?: string | null;
   referredByUserId?: string | null;
   referralsCount?: number;
+  isEngagementAccount?: boolean;
+  engagementTone?: 'casual' | 'chill' | 'observant' | 'dry' | 'curious' | 'hype_lowkey';
+  engagementInterests?: string[];
   createdAt: string;
 }
 
@@ -301,6 +304,8 @@ export interface StoredDatabase {
     updatedAt?: string;
     updatedBy?: string;
   };
+  engagementBotsConfig?: import('../shared/engagementBots').EngagementBotConfig;
+  engagementActivityLog?: import('../shared/engagementBots').EngagementActivityEntry[];
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }

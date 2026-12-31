@@ -1,20 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Bot,
   Check,
-  Copy,
+  Compass,
   Crown,
   Gift,
-  Play,
+  Globe,
+  Image as ImageIcon,
+  Lock,
   Plus,
   Settings,
+  Shield,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import {
+  calculateCommunityPerkLevel,
+  COMMUNITY_PERK_TIERS,
+  formatStorageBytes,
+  hasCommunityPerk,
+} from '../shared/communityPerks';
 import type {
-  CommunityBotRecord,
   CommunityGiveawayRecord,
   CommunityGroupRecord,
   GroupRole,
@@ -28,6 +35,8 @@ interface RoomMember {
   role: GroupRole;
 }
 
+type HubSection = 'overview' | 'branding' | 'perks' | 'discovery' | 'safety' | 'giveaways' | 'ownership';
+
 interface CommunityHubDrawerProps {
   open: boolean;
   initialTab: 'perks' | 'bots' | 'giveaways' | 'settings';
@@ -39,12 +48,11 @@ interface CommunityHubDrawerProps {
   onGroupUpdated: (group: CommunityGroupRecord) => void;
 }
 
-const PERK_TIERS = [
-  { level: 1, title: 'Level 1 · Starter Hub', perks: 'Custom welcome message, pinned showcase channel & 1 Community Bot.' },
-  { level: 2, title: 'Level 2 · Hype Crew', perks: 'Vanity invite code, member giveaways & elevated channel slowmode controls.' },
-  { level: 3, title: 'Level 3 · Sapphire Verified', perks: 'Custom server accent color, up to 5 active bots & priority discovery listing.' },
-  { level: 5, title: 'Level 5 · Sovereign Server', perks: 'Unlimited giveaways, Studio Voice priority & glowing gold server ring.' },
-];
+function mapInitialTab(tab: CommunityHubDrawerProps['initialTab']): HubSection {
+  if (tab === 'perks') return 'perks';
+  if (tab === 'giveaways') return 'giveaways';
+  return 'overview';
+}
 
 export function CommunityHubDrawer({
   open,
@@ -56,119 +64,111 @@ export function CommunityHubDrawer({
   onClose,
   onGroupUpdated,
 }: CommunityHubDrawerProps) {
-  const [tab, setTab] = useState<'perks' | 'bots' | 'giveaways' | 'settings'>(initialTab);
+  const [section, setSection] = useState<HubSection>(() => mapInitialTab(initialTab));
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  // Bots state
-  const [bots, setBots] = useState<CommunityBotRecord[]>([]);
-  const [botName, setBotName] = useState('');
-  const [botEmoji, setBotEmoji] = useState('🤖');
-  const [botCode, setBotCode] = useState(
-    "// Runs when members invoke a trigger\nif (command === 'ping') return 'Pong! Bot is online.';\nif (command === 'welcome') return 'Welcome to the server, {user}!';",
-  );
-  const [revealedToken, setRevealedToken] = useState<string | null>(null);
-  const [copiedToken, setCopiedToken] = useState(false);
-  const [runInput, setRunInput] = useState<Record<string, string>>({});
-  const [runOutput, setRunOutput] = useState<Record<string, string>>({});
-
-  // Giveaways state
+  // Giveaways
   const [giveaways, setGiveaways] = useState<CommunityGiveawayRecord[]>([]);
   const [gwTitle, setGwTitle] = useState('');
   const [gwPrize, setGwPrize] = useState('');
   const [gwWinners, setGwWinners] = useState('1');
   const [gwHours, setGwHours] = useState('24');
 
-  // Settings & Ownership Transfer
+  // Settings fields
   const [editName, setEditName] = useState(group.name);
   const [editDesc, setEditDesc] = useState(group.description);
   const [editWelcome, setEditWelcome] = useState(group.welcomeMessage || '');
+  const [editRulesText, setEditRulesText] = useState((group.rules || []).join('\n'));
+  const [editCoverUrl, setEditCoverUrl] = useState(group.coverUrl || '');
+  const [editBannerUrl, setEditBannerUrl] = useState(group.bannerUrl || '');
   const [editVanity, setEditVanity] = useState(group.vanityCode || '');
+  const [editDiscoverable, setEditDiscoverable] = useState(Boolean(group.discoverable));
   const [editSlowmode, setEditSlowmode] = useState(String(group.slowmodeSeconds || 0));
+  const [editVerification, setEditVerification] = useState<'none' | 'low' | 'medium' | 'high'>(
+    group.verificationLevel || 'none',
+  );
   const [editAccent, setEditAccent] = useState(group.accentHex || '#1677ff');
   const [transferTargetId, setTransferTargetId] = useState('');
 
   const canManage = myRole === 'Owner' || myRole === 'Admin';
-  const canMod = canManage || myRole === 'Moderator';
   const isOwner = myRole === 'Owner';
 
-  const loadData = useCallback(async () => {
+  const memberCount = Math.max(group.memberCount || 0, members.length);
+  const perks = calculateCommunityPerkLevel({
+    memberCount,
+    createdAt: group.createdAt || null,
+  });
+
+  const canAnimatedIcon = hasCommunityPerk(perks, 'animated_icon');
+  const canAnimatedBanner = hasCommunityPerk(perks, 'animated_banner');
+  const canCustomWelcome = hasCommunityPerk(perks, 'custom_welcome');
+  const canCustomAccent = hasCommunityPerk(perks, 'custom_accent');
+  const canVanity = hasCommunityPerk(perks, 'vanity_link');
+  const canDiscover = hasCommunityPerk(perks, 'discoverable');
+  const canGiveaways = hasCommunityPerk(perks, 'giveaways');
+
+  const loadGiveaways = useCallback(async () => {
     try {
-      const [bRes, gRes] = await Promise.all([
-        apiRequest<{ bots: CommunityBotRecord[] }>(`/api/groups/${encodeURIComponent(group.id)}/bots`),
-        apiRequest<{ giveaways: CommunityGiveawayRecord[] }>(`/api/groups/${encodeURIComponent(group.id)}/giveaways`),
-      ]);
-      setBots(bRes.bots || []);
+      const gRes = await apiRequest<{ giveaways: CommunityGiveawayRecord[] }>(
+        `/api/groups/${encodeURIComponent(group.id)}/giveaways`,
+      );
       setGiveaways(gRes.giveaways || []);
     } catch {
-      // ignore non-critical load error
+      // non-critical
     }
   }, [group.id]);
 
   useEffect(() => {
-    if (open) {
-      setTab(initialTab);
-      setMsg(null);
-      setErr(null);
-      setEditName(group.name);
-      setEditDesc(group.description);
-      setEditWelcome(group.welcomeMessage || '');
-      setEditVanity(group.vanityCode || '');
-      setEditSlowmode(String(group.slowmodeSeconds || 0));
-      setEditAccent(group.accentHex || '#1677ff');
-      void loadData();
-    }
-  }, [open, initialTab, group, loadData]);
+    if (!open) return;
+    setSection(mapInitialTab(initialTab));
+    setMsg(null);
+    setErr(null);
+    setEditName(group.name);
+    setEditDesc(group.description);
+    setEditWelcome(group.welcomeMessage || '');
+    setEditRulesText((group.rules || []).join('\n'));
+    setEditCoverUrl(group.coverUrl || '');
+    setEditBannerUrl(group.bannerUrl || '');
+    setEditVanity(group.vanityCode || '');
+    setEditDiscoverable(Boolean(group.discoverable));
+    setEditSlowmode(String(group.slowmodeSeconds || 0));
+    setEditVerification(group.verificationLevel || 'none');
+    setEditAccent(group.accentHex || '#1677ff');
+    void loadGiveaways();
+  }, [open, initialTab, group, loadGiveaways]);
 
   if (!open) return null;
 
-  async function handleCreateBot(e: React.FormEvent) {
-    e.preventDefault();
+  const navItems: Array<{ id: HubSection; label: string; icon: React.ReactNode }> = [
+    { id: 'overview', label: 'Overview', icon: <Settings className="h-4 w-4" /> },
+    { id: 'branding', label: 'Branding', icon: <ImageIcon className="h-4 w-4" /> },
+    { id: 'perks', label: 'Levels & Perks', icon: <Sparkles className="h-4 w-4" /> },
+    { id: 'discovery', label: 'Vanity & Explore', icon: <Compass className="h-4 w-4" /> },
+    { id: 'safety', label: 'Safety', icon: <Shield className="h-4 w-4" /> },
+    { id: 'giveaways', label: 'Giveaways', icon: <Gift className="h-4 w-4" /> },
+    ...(isOwner ? [{ id: 'ownership' as const, label: 'Ownership', icon: <Crown className="h-4 w-4" /> }] : []),
+  ];
+
+  async function savePatch(payload: Record<string, unknown>, successText: string) {
     setErr(null);
     setMsg(null);
+    setSaving(true);
     try {
-      const res = await apiRequest<{ bot: CommunityBotRecord; revealedToken: string }>(
-        `/api/groups/${encodeURIComponent(group.id)}/bots`,
+      const res = await apiRequest<{ group: CommunityGroupRecord }>(
+        `/api/groups/${encodeURIComponent(group.id)}/settings`,
         {
-          method: 'POST',
-          body: JSON.stringify({
-            name: botName.trim(),
-            avatarEmoji: botEmoji.trim() || '🤖',
-            codeSnippet: botCode,
-          }),
+          method: 'PATCH',
+          body: JSON.stringify(payload),
         },
       );
-      setBots((prev) => [...prev, res.bot]);
-      setRevealedToken(res.revealedToken);
-      setBotName('');
-      setMsg('Bot created! Save the API token shown below — it is shown once.');
+      onGroupUpdated(res.group);
+      setMsg(successText);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not create bot.');
-    }
-  }
-
-  async function handleRunBot(botId: string) {
-    const input = (runInput[botId] || '!ping').trim();
-    try {
-      const res = await apiRequest<{ output: string; invocationsCount: number }>(
-        `/api/groups/${encodeURIComponent(group.id)}/bots/${encodeURIComponent(botId)}/run`,
-        { method: 'POST', body: JSON.stringify({ input }) },
-      );
-      setRunOutput((prev) => ({ ...prev, [botId]: res.output }));
-      setBots((prev) => prev.map((b) => (b.id === botId ? { ...b, invocationsCount: res.invocationsCount } : b)));
-    } catch {
-      setRunOutput((prev) => ({ ...prev, [botId]: 'Bot execution failed.' }));
-    }
-  }
-
-  async function handleDeleteBot(botId: string) {
-    try {
-      await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/bots/${encodeURIComponent(botId)}`, {
-        method: 'DELETE',
-      });
-      setBots((prev) => prev.filter((b) => b.id !== botId));
-    } catch {
-      setErr('Could not remove bot.');
+      setErr(e instanceof Error ? e.message : 'Unable to save settings.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -182,8 +182,8 @@ export function CommunityHubDrawer({
         {
           method: 'POST',
           body: JSON.stringify({
-            title: gwTitle.trim(),
-            prize: gwPrize.trim(),
+            title: gwTitle,
+            prize: gwPrize,
             winnerCount: Number(gwWinners) || 1,
             durationHours: Number(gwHours) || 24,
           }),
@@ -192,62 +192,37 @@ export function CommunityHubDrawer({
       setGiveaways((prev) => [res.giveaway, ...prev]);
       setGwTitle('');
       setGwPrize('');
-      setMsg('Giveaway launched!');
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not create giveaway.');
+      setMsg('Giveaway started.');
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'Unable to start giveaway.');
     }
   }
 
-  async function handleEnterGiveaway(gid: string) {
-    try {
-      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
-        `/api/groups/${encodeURIComponent(group.id)}/giveaways/${encodeURIComponent(gid)}/enter`,
-        { method: 'POST' },
-      );
-      setGiveaways((prev) => prev.map((g) => (g.id === gid ? res.giveaway : g)));
-      setMsg('You entered the giveaway!');
-    } catch {
-      setErr('Could not enter giveaway.');
-    }
-  }
-
-  async function handleDrawWinner(gid: string) {
-    try {
-      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
-        `/api/groups/${encodeURIComponent(group.id)}/giveaways/${encodeURIComponent(gid)}/draw`,
-        { method: 'POST' },
-      );
-      setGiveaways((prev) => prev.map((g) => (g.id === gid ? res.giveaway : g)));
-      const winnersLabel = (res.giveaway.winnerUsernames || []).map((u) => `@${u}`).join(', ');
-      setMsg(winnersLabel ? `Winner selected: ${winnersLabel}!` : 'Winner drawn!');
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not draw winner.');
-    }
-  }
-
-  async function handleSaveSettings(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleEnterGiveaway(gwId: string) {
     setErr(null);
-    setMsg(null);
     try {
-      const res = await apiRequest<{ group: CommunityGroupRecord }>(
-        `/api/groups/${encodeURIComponent(group.id)}/settings`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            name: editName.trim(),
-            description: editDesc.trim(),
-            welcomeMessage: editWelcome.trim(),
-            vanityCode: editVanity.trim(),
-            slowmodeSeconds: Number(editSlowmode) || 0,
-            accentHex: editAccent,
-          }),
-        },
+      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
+        `/api/groups/${encodeURIComponent(group.id)}/giveaways/${encodeURIComponent(gwId)}/enter`,
+        { method: 'POST' },
       );
-      onGroupUpdated(res.group);
-      setMsg('Server settings saved!');
+      setGiveaways((prev) => prev.map((g) => (g.id === gwId ? res.giveaway : g)));
+      setMsg('Entered giveaway.');
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not save settings.');
+      setErr(e instanceof Error ? e.message : 'Unable to enter giveaway.');
+    }
+  }
+
+  async function handleEndGiveaway(gwId: string) {
+    setErr(null);
+    try {
+      const res = await apiRequest<{ giveaway: CommunityGiveawayRecord }>(
+        `/api/groups/${encodeURIComponent(group.id)}/giveaways/${encodeURIComponent(gwId)}/end`,
+        { method: 'POST' },
+      );
+      setGiveaways((prev) => prev.map((g) => (g.id === gwId ? res.giveaway : g)));
+      setMsg('Giveaway ended and winners picked.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to end giveaway.');
     }
   }
 
@@ -255,318 +230,686 @@ export function CommunityHubDrawer({
     if (!transferTargetId) return;
     setErr(null);
     setMsg(null);
+    setSaving(true);
     try {
-      const res = await apiRequest<{ group: CommunityGroupRecord }>(
-        `/api/groups/${encodeURIComponent(group.id)}/transfer-ownership`,
-        { method: 'POST', body: JSON.stringify({ targetUserId: transferTargetId }) },
-      );
-      onGroupUpdated(res.group);
-      setMsg('Server ownership transferred.');
+      await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/transfer-ownership`, {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId: transferTargetId }),
+      });
+      setMsg('Ownership transferred.');
       setTransferTargetId('');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Ownership transfer failed.');
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <div className="hp-backdrop-enter fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="hp-modal-enter flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[var(--hp-border)] px-5 py-4">
+    <div
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/65 backdrop-blur-xs sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Community settings"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="hp-sheet-up flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] shadow-2xl sm:h-[82vh] sm:rounded-2xl">
+        {/* Clean Header */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            <h2 className="truncate text-base font-extrabold">{group.name} · Community Hub</h2>
-            <p className="text-[11px] text-[var(--hp-cyan)]">Level {group.level} · {group.hypePoints} Hype</p>
+            <h2 className="truncate text-sm font-semibold sm:text-base">{group.name}</h2>
+            <p className="text-[11px] text-[var(--hp-muted)]">
+              Level {perks.level} · {perks.tier.name} · {memberCount.toLocaleString()} member{memberCount === 1 ? '' : 's'} · {perks.ageWeeks}w old
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full p-1.5 text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close community settings"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-border)] text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto border-b border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-4 py-2 text-xs font-bold">
-          {(
-            [
-              { id: 'perks', label: 'Perks', icon: Sparkles },
-              { id: 'giveaways', label: 'Giveaways', icon: Gift },
-              { id: 'settings', label: 'Settings & Owner', icon: Settings },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  tab === item.id
-                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
-                    : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Body: Mobile tabs + Desktop sidebar */}
+        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+          <nav
+            aria-label="Settings sections"
+            className="hp-scrollbar-thin flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 py-2 sm:w-52 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-3"
+          >
+            {navItems.map((item) => {
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSection(item.id);
+                    setMsg(null);
+                    setErr(null);
+                  }}
+                  className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                    active
+                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                      : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  <span className={active ? 'text-[var(--hp-text)]' : 'text-[var(--hp-muted)]'}>
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-          {msg && <div className="rounded-xl bg-emerald-500/15 px-3 py-2 text-emerald-200">{msg}</div>}
-          {err && <div className="rounded-xl bg-rose-500/15 px-3 py-2 text-rose-200">{err}</div>}
+          {/* Main Content Pane */}
+          <div className="hp-scrollbar-thin min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            {msg && (
+              <div className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                <Check className="h-3.5 w-3.5 shrink-0" />
+                <span>{msg}</span>
+              </div>
+            )}
+            {err && (
+              <div className="mb-4 rounded-lg border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-3 py-2 text-xs text-[var(--hp-danger-text)]">
+                {err}
+              </div>
+            )}
 
-          {tab === 'perks' && (
-            <div className="space-y-3">
-              {PERK_TIERS.map((tier) => {
-                const unlocked = group.level >= tier.level;
-                return (
-                  <div
-                    key={tier.level}
-                    className={`rounded-2xl border p-4 ${
-                      unlocked
-                        ? 'border-[var(--hp-cyan)]/45 bg-[var(--hp-surface-2)]'
-                        : 'border-[var(--hp-border)] bg-[var(--hp-bg)] opacity-75'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-[var(--hp-text)]">{tier.title}</span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                          unlocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[var(--hp-surface)] text-[var(--hp-muted)]'
-                        }`}
-                      >
-                        {unlocked ? 'Unlocked' : `Unlocks Lv.${tier.level}`}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[var(--hp-muted)]">{tier.perks}</p>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {tab === 'bots' && (
-            <div className="space-y-4">
-              {revealedToken && (
-                <div className="rounded-xl border border-amber-400/50 bg-amber-500/15 p-3">
-                  <p className="font-bold text-amber-200">Bot API Token (copy now — shown once):</p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <code className="flex-1 truncate rounded bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-amber-100">
-                      {revealedToken}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(revealedToken);
-                        setCopiedToken(true);
-                        setTimeout(() => setCopiedToken(false), 1800);
-                      }}
-                      className="rounded-lg bg-amber-400 px-2.5 py-1.5 font-bold text-black"
-                    >
-                      {copiedToken ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
+            {section === 'overview' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Overview</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Basic identity, description, and welcome message shown to new members.
+                  </p>
                 </div>
-              )}
 
-              {canManage && (
-                <form onSubmit={handleCreateBot} className="space-y-2.5 rounded-2xl border border-white/10 bg-[#0b1f38] p-4">
-                  <div className="flex items-center gap-1.5 font-extrabold text-white">
-                    <Plus className="h-3.5 w-3.5 text-[#00CFFF]" /> Create Community Bot
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--hp-muted)]">Community name</label>
                     <input
-                      value={botName}
-                      onChange={(e) => setBotName(e.target.value)}
-                      placeholder="Bot name"
-                      required
-                      className="col-span-2 rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none"
-                    />
-                    <input
-                      value={botEmoji}
-                      onChange={(e) => setBotEmoji(e.target.value)}
-                      placeholder="Emoji (🤖)"
-                      className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none"
+                      type="text"
+                      value={editName}
+                      disabled={!canManage}
+                      maxLength={60}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
                     />
                   </div>
-                  <textarea
-                    value={botCode}
-                    onChange={(e) => setBotCode(e.target.value)}
-                    rows={3}
-                    className="w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 font-mono text-[11px] text-[#9EE8FF] outline-none"
-                  />
-                  <button type="submit" className="rounded-lg bg-[#1677FF] px-4 py-2 font-bold text-white">
-                    Create Bot & Generate Token
-                  </button>
-                </form>
-              )}
-
-              <div className="space-y-3">
-                {bots.length === 0 ? (
-                  <p className="py-6 text-center text-[#75AFFF]">No bots created yet.</p>
-                ) : (
-                  bots.map((bot) => (
-                    <div key={bot.id} className="rounded-2xl border border-white/10 bg-[#0b1f38] p-4 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="font-extrabold text-white">{bot.avatarEmoji} {bot.name}</span>
-                          <span className="ml-2 font-mono text-[10px] text-[#75AFFF]">
-                            {bot.apiTokenMasked} · {bot.invocationsCount} runs
-                          </span>
-                        </div>
-                        {canManage && (
-                          <button type="button" onClick={() => void handleDeleteBot(bot.id)} className="text-rose-400 hover:text-rose-300">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          value={runInput[bot.id] ?? '!ping'}
-                          onChange={(e) => setRunInput((p) => ({ ...p, [bot.id]: e.target.value }))}
-                          className="flex-1 rounded-lg border border-white/15 bg-black/30 px-3 py-1.5 font-mono text-[11px] text-white outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleRunBot(bot.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#00CFFF] px-3 py-1.5 font-bold text-[#061121]"
-                        >
-                          <Play className="h-3 w-3" /> Test
-                        </button>
-                      </div>
-                      {runOutput[bot.id] && (
-                        <div className="rounded-lg bg-black/40 px-3 py-2 font-mono text-[11px] text-emerald-300">
-                          {runOutput[bot.id]}
-                        </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--hp-muted)]">Description</label>
+                    <textarea
+                      rows={3}
+                      value={editDesc}
+                      disabled={!canManage}
+                      maxLength={280}
+                      onChange={(e) => setEditDesc(e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-medium text-[var(--hp-muted)]">Welcome message</label>
+                      {!canCustomWelcome && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--hp-muted)]">
+                          <Lock className="h-3 w-3" /> Level 1 (10+ members)
+                        </span>
                       )}
                     </div>
-                  ))
+                    <input
+                      type="text"
+                      value={editWelcome}
+                      disabled={!canManage || !canCustomWelcome}
+                      maxLength={240}
+                      placeholder={canCustomWelcome ? 'Welcome to the community.' : 'Unlocks at 10 members'}
+                      onChange={(e) => setEditWelcome(e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                {canManage && (
+                  <div className="flex justify-end border-t border-[var(--hp-border)] pt-4">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void savePatch(
+                          {
+                            name: editName,
+                            description: editDesc,
+                            ...(canCustomWelcome ? { welcomeMessage: editWelcome } : {}),
+                          },
+                          'Overview saved.',
+                        )
+                      }
+                      className="rounded-lg bg-[var(--hp-text)] px-4 py-2 text-xs font-semibold text-[var(--hp-bg)] transition hover:opacity-90 disabled:opacity-50"
+                    >
+                      {saving ? 'Saving...' : 'Save changes'}
+                    </button>
+                  </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {tab === 'giveaways' && (
-            <div className="space-y-4">
-              {canMod && (
-                <form onSubmit={handleCreateGiveaway} className="space-y-2.5 rounded-2xl border border-white/10 bg-[#0b1f38] p-4">
-                  <div className="font-extrabold text-white">Launch Member Giveaway</div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input value={gwTitle} onChange={(e) => setGwTitle(e.target.value)} placeholder="Giveaway title" required className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                    <input value={gwPrize} onChange={(e) => setGwPrize(e.target.value)} placeholder="Prize (e.g. Custom Role / Decor)" required className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                    <input type="number" min={1} max={10} value={gwWinners} onChange={(e) => setGwWinners(e.target.value)} placeholder="Winners count" className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                    <input type="number" min={1} max={720} value={gwHours} onChange={(e) => setGwHours(e.target.value)} placeholder="Duration (hours)" className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
+            {section === 'branding' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Branding & Media</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Configure your icon, banner, and accent color. Animated assets unlock as your community grows.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">Community icon</span>
+                      <span className="text-[11px] text-[var(--hp-muted)]">
+                        {canAnimatedIcon ? 'Static or animated GIF unlocked' : 'Animated GIF unlocks at Level 1 (10+ members)'}
+                      </span>
+                    </div>
+                    <input
+                      type="url"
+                      value={editCoverUrl}
+                      disabled={!canManage}
+                      onChange={(e) => setEditCoverUrl(e.target.value)}
+                      placeholder="https://... (PNG, JPG, or GIF at Level 1+)"
+                      className="mt-2 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
+                    />
                   </div>
-                  <button type="submit" className="rounded-lg bg-[#1677FF] px-4 py-2 font-bold text-white">
-                    Create Giveaway
-                  </button>
-                </form>
-              )}
 
-              {giveaways.length === 0 ? (
-                <p className="py-6 text-center text-[#75AFFF]">No active giveaways in this server yet.</p>
-              ) : (
-                giveaways.map((gw) => {
-                  const entered = Boolean(currentUser && gw.entrantIds.includes(currentUser.id));
-                  return (
-                    <div key={gw.id} className="rounded-2xl border border-white/10 bg-[#0b1f38] p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="font-extrabold text-white">{gw.title}</div>
-                          <div className="mt-0.5 text-[#9EE8FF]">Prize: {gw.prize} · {gw.winnerCount} winner{gw.winnerCount === 1 ? '' : 's'}</div>
-                          <div className="mt-1 text-[11px] text-[#75AFFF]">{gw.entrantIds.length} entries</div>
-                        </div>
-                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${gw.status === 'active' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-300'}`}>
-                          {gw.status}
+                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">Community banner</span>
+                      <span className="text-[11px] text-[var(--hp-muted)]">
+                        {canAnimatedBanner
+                          ? 'Static or animated GIF unlocked'
+                          : 'Animated GIF unlocks at Level 2 (100+ members, 1+ week)'}
+                      </span>
+                    </div>
+                    <input
+                      type="url"
+                      value={editBannerUrl}
+                      disabled={!canManage}
+                      onChange={(e) => setEditBannerUrl(e.target.value)}
+                      placeholder="https://... (PNG, JPG, or GIF at Level 2+)"
+                      className="mt-2 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">Accent color</span>
+                      {!canCustomAccent && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--hp-muted)]">
+                          <Lock className="h-3 w-3" /> Level 3 (500+ members, 4+ weeks)
                         </span>
-                      </div>
-                      {gw.winnerUsernames && gw.winnerUsernames.length > 0 && (
-                        <div className="mt-3 rounded-lg bg-amber-500/15 px-3 py-2 font-bold text-amber-200">
-                          Winner{gw.winnerUsernames.length === 1 ? '' : 's'}: {gw.winnerUsernames.map((u) => `@${u}`).join(', ')}
-                        </div>
                       )}
-                      {gw.status === 'active' && (
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            type="button"
-                            disabled={entered}
-                            onClick={() => void handleEnterGiveaway(gw.id)}
-                            className="rounded-lg bg-[#00CFFF] px-3.5 py-1.5 font-bold text-[#061121] disabled:opacity-60"
-                          >
-                            {entered ? 'Entered ✓' : 'Enter Giveaway'}
-                          </button>
-                          {canMod && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDrawWinner(gw.id)}
-                              className="rounded-lg bg-amber-400 px-3.5 py-1.5 font-bold text-[#061121]"
-                            >
-                              Draw Winner
-                            </button>
-                          )}
+                    </div>
+                    <div className="mt-2 flex items-center gap-3">
+                      <input
+                        type="color"
+                        value={editAccent}
+                        disabled={!canManage || !canCustomAccent}
+                        onChange={(e) => setEditAccent(e.target.value)}
+                        className="h-9 w-12 cursor-pointer rounded-md border border-[var(--hp-border)] bg-transparent disabled:opacity-50"
+                      />
+                      <span className="font-mono text-xs text-[var(--hp-muted)]">{editAccent}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {canManage && (
+                  <div className="flex justify-end border-t border-[var(--hp-border)] pt-4">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void savePatch(
+                          {
+                            coverUrl: editCoverUrl,
+                            bannerUrl: editBannerUrl,
+                            ...(canCustomAccent ? { accentHex: editAccent } : {}),
+                          },
+                          'Branding updated.',
+                        )
+                      }
+                      className="rounded-lg bg-[var(--hp-text)] px-4 py-2 text-xs font-semibold text-[var(--hp-bg)] transition hover:opacity-90 disabled:opacity-50"
+                    >
+                      {saving ? 'Saving...' : 'Save branding'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {section === 'perks' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Levels & Perks</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Perks unlock purely from real members and community age — no hype points needed.
+                  </p>
+                </div>
+
+                {/* Current Progress Card */}
+                <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold">
+                        Level {perks.level} · {perks.tier.name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                        {formatStorageBytes(perks.tier.storagePoolBytes)} storage pool · {formatStorageBytes(perks.tier.maxUploadFileBytes)} max file
+                      </p>
+                    </div>
+                    <span className="rounded-md border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2 py-1 text-[11px] font-medium">
+                      {memberCount.toLocaleString()} members · {perks.ageDays}d old
+                    </span>
+                  </div>
+
+                  {perks.nextTier && (
+                    <div className="mt-4 space-y-3 border-t border-[var(--hp-border)] pt-3">
+                      <p className="text-[11px] font-medium text-[var(--hp-muted)]">
+                        Progress to Level {perks.nextTier.level} ({perks.nextTier.name})
+                      </p>
+                      <div>
+                        <div className="mb-1 flex justify-between text-[11px]">
+                          <span>Members</span>
+                          <span className="text-[var(--hp-muted)]">
+                            {memberCount.toLocaleString()} /{' '}
+                            {(perks.nextTier.minMembersExclusive
+                              ? perks.nextTier.minMembers + 1
+                              : perks.nextTier.minMembers
+                            ).toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-bg)]">
+                          <div
+                            className="h-full rounded-full bg-[var(--hp-text)] transition-all"
+                            style={{ width: `${perks.memberProgressPct}%` }}
+                          />
+                        </div>
+                      </div>
+                      {perks.nextTier.minAgeWeeks > 0 && (
+                        <div>
+                          <div className="mb-1 flex justify-between text-[11px]">
+                            <span>Community age</span>
+                            <span className="text-[var(--hp-muted)]">
+                              {perks.ageWeeks} / {perks.nextTier.minAgeWeeks} weeks
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-bg)]">
+                            <div
+                              className="h-full rounded-full bg-[var(--hp-text)] transition-all"
+                              style={{ width: `${perks.ageProgressPct}%` }}
+                            />
+                          </div>
                         </div>
                       )}
                     </div>
-                  );
-                })
-              )}
-            </div>
-          )}
+                  )}
+                </div>
 
-          {tab === 'settings' && (
-            <div className="space-y-4">
-              {canManage ? (
-                <form onSubmit={handleSaveSettings} className="space-y-3 rounded-2xl border border-white/10 bg-[#0b1f38] p-4">
-                  <div className="font-extrabold text-white">Server Settings</div>
-                  <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Server name" className="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                  <textarea value={editDesc} onChange={(e) => setEditDesc(e.target.value)} rows={2} placeholder="Description" className="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                  <input value={editWelcome} onChange={(e) => setEditWelcome(e.target.value)} placeholder="Welcome message for new members" className="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                  <div className="grid grid-cols-3 gap-2">
-                    <input value={editVanity} onChange={(e) => setEditVanity(e.target.value)} placeholder="vanity-code" className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                    <input type="number" min={0} max={3600} value={editSlowmode} onChange={(e) => setEditSlowmode(e.target.value)} placeholder="Slowmode (s)" className="rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white outline-none" />
-                    <input type="color" value={editAccent} onChange={(e) => setEditAccent(e.target.value)} className="h-9 w-full cursor-pointer rounded-lg border border-white/15 bg-black/30" />
-                  </div>
-                  <button type="submit" className="rounded-lg bg-[#1677FF] px-4 py-2 font-bold text-white">
-                    Save Server Settings
-                  </button>
-                </form>
-              ) : (
-                <p className="rounded-xl bg-white/5 p-4 text-[#75AFFF]">Only the Server Owner and Admins can edit settings.</p>
-              )}
+                {/* Tier Breakdown */}
+                <div className="space-y-2.5">
+                  {COMMUNITY_PERK_TIERS.filter((t) => t.level > 0).map((tier) => {
+                    const unlocked = perks.level >= tier.level;
+                    return (
+                      <div
+                        key={tier.level}
+                        className={`rounded-xl border p-3.5 ${
+                          unlocked
+                            ? 'border-[var(--hp-border-strong)] bg-[var(--hp-surface)]'
+                            : 'border-[var(--hp-border)] bg-[var(--hp-surface)]/40 opacity-80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold">
+                              Level {tier.level} · {tier.name}
+                            </span>
+                            <span className="text-[11px] text-[var(--hp-muted)]">{tier.tagline}</span>
+                          </div>
+                          {unlocked ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                              <Check className="h-3.5 w-3.5" /> Unlocked
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--hp-muted)]">
+                              <Lock className="h-3 w-3" /> Locked
+                            </span>
+                          )}
+                        </div>
+                        <ul className="mt-2 space-y-1 text-xs text-[var(--hp-muted)]">
+                          {tier.highlights.map((h) => (
+                            <li key={h}>· {h}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-              {isOwner && (
-                <div className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-4">
-                  <div className="flex items-center gap-1.5 font-extrabold text-amber-200">
-                    <Crown className="h-4 w-4" /> Transfer Server Ownership
-                  </div>
-                  <p className="text-[11px] text-amber-100/80">
-                    Promote another member to Owner. You will become an Admin immediately.
+            {section === 'discovery' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Vanity Link & Explore Discovery</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Requires Level 4 Flagship status: more than 1,000 members and at least 8 weeks old.
                   </p>
-                  <div className="flex gap-2">
-                    <select
-                      value={transferTargetId}
-                      onChange={(e) => setTransferTargetId(e.target.value)}
-                      className="flex-1 rounded-lg border border-white/15 bg-[#061121] px-3 py-2 text-white outline-none"
-                    >
-                      <option value="">Select member…</option>
-                      {members
-                        .filter((m) => m.userId !== currentUser?.id)
-                        .map((m) => (
-                          <option key={m.userId} value={m.userId}>
-                            {m.displayName} (@{m.username}) — {m.role}
-                          </option>
-                        ))}
-                    </select>
+                </div>
+
+                {!canVanity && (
+                  <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4 text-xs text-[var(--hp-muted)]">
+                    <p className="font-medium text-[var(--hp-text)]">Not eligible yet</p>
+                    <p className="mt-1">
+                      Current status: <strong className="text-[var(--hp-text)]">{memberCount.toLocaleString()}</strong> / 1,001 members and{' '}
+                      <strong className="text-[var(--hp-text)]">{perks.ageWeeks}</strong> / 8 weeks old.
+                    </p>
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--hp-muted)]">Custom vanity link</label>
+                    <div className="mt-1.5 flex items-center overflow-hidden rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+                      <span className="border-r border-[var(--hp-border)] px-3 py-2.5 text-xs text-[var(--hp-muted)]">
+                        hoppic.app/c/
+                      </span>
+                      <input
+                        type="text"
+                        value={editVanity}
+                        disabled={!canManage || !canVanity}
+                        maxLength={24}
+                        placeholder="your-community"
+                        onChange={(e) => setEditVanity(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, ''))}
+                        className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm outline-none disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-start justify-between gap-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4">
+                    <div>
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Globe className="h-3.5 w-3.5" /> Discoverable in Explore
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                        Allow people outside your invite link to find and join this community in Explore.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={editDiscoverable}
+                      disabled={!canManage || !canDiscover}
+                      onChange={(e) => setEditDiscoverable(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[var(--hp-text)] disabled:opacity-40"
+                    />
+                  </label>
+                </div>
+
+                {canManage && (canVanity || canDiscover) && (
+                  <div className="flex justify-end border-t border-[var(--hp-border)] pt-4">
                     <button
                       type="button"
-                      disabled={!transferTargetId}
-                      onClick={() => void handleTransferOwnership()}
-                      className="rounded-lg bg-amber-400 px-4 py-2 font-bold text-[#061121] disabled:opacity-45"
+                      disabled={saving}
+                      onClick={() =>
+                        void savePatch(
+                          { vanityCode: editVanity, discoverable: editDiscoverable },
+                          'Vanity & discovery settings saved.',
+                        )
+                      }
+                      className="rounded-lg bg-[var(--hp-text)] px-4 py-2 text-xs font-semibold text-[var(--hp-bg)] transition hover:opacity-90 disabled:opacity-50"
                     >
-                      Transfer
+                      {saving ? 'Saving...' : 'Save discovery settings'}
                     </button>
                   </div>
+                )}
+              </div>
+            )}
+
+            {section === 'safety' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Safety & Moderation</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Protect chat quality with slowmode, verification gates, and clear community guidelines.
+                  </p>
                 </div>
-              )}
-            </div>
-          )}
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--hp-muted)]">Slowmode (seconds)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={3600}
+                      disabled={!canManage}
+                      value={editSlowmode}
+                      onChange={(e) => setEditSlowmode(e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--hp-muted)]">Verification level</label>
+                    <select
+                      disabled={!canManage}
+                      value={editVerification}
+                      onChange={(e) =>
+                        setEditVerification(e.target.value as 'none' | 'low' | 'medium' | 'high')
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-sm outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
+                    >
+                      <option value="none">None — anyone can chat</option>
+                      <option value="low">Low — verified email</option>
+                      <option value="medium">Medium — established account</option>
+                      <option value="high">High — trusted members</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--hp-muted)]">
+                    Community rules (one per line, max 12)
+                  </label>
+                  <textarea
+                    rows={5}
+                    disabled={!canManage}
+                    value={editRulesText}
+                    onChange={(e) => setEditRulesText(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-2.5 text-xs outline-none focus:border-[var(--hp-border-strong)] disabled:opacity-60"
+                  />
+                </div>
+
+                {canManage && (
+                  <div className="flex justify-end border-t border-[var(--hp-border)] pt-4">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void savePatch(
+                          {
+                            slowmodeSeconds: Math.max(0, Math.min(3600, Number(editSlowmode) || 0)),
+                            verificationLevel: editVerification,
+                            rules: editRulesText,
+                          },
+                          'Safety settings saved.',
+                        )
+                      }
+                      className="rounded-lg bg-[var(--hp-text)] px-4 py-2 text-xs font-semibold text-[var(--hp-bg)] transition hover:opacity-90 disabled:opacity-50"
+                    >
+                      {saving ? 'Saving...' : 'Save safety settings'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {section === 'giveaways' && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Community Giveaways</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Host member giveaways. Unlocks at Level 2 (100+ members & 1+ week old).
+                  </p>
+                </div>
+
+                {canManage && canGiveaways && (
+                  <form
+                    onSubmit={(e) => void handleCreateGiveaway(e)}
+                    className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-4"
+                  >
+                    <p className="text-xs font-semibold">Start a giveaway</p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        required
+                        value={gwTitle}
+                        onChange={(e) => setGwTitle(e.target.value)}
+                        placeholder="Giveaway title"
+                        className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-xs outline-none"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={gwPrize}
+                        onChange={(e) => setGwPrize(e.target.value)}
+                        placeholder="Prize"
+                        className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2 text-xs outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={gwWinners}
+                        onChange={(e) => setGwWinners(e.target.value)}
+                        className="w-24 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 py-2 text-xs"
+                        aria-label="Winner count"
+                      />
+                      <span className="text-[11px] text-[var(--hp-muted)]">winners</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={720}
+                        value={gwHours}
+                        onChange={(e) => setGwHours(e.target.value)}
+                        className="w-24 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 py-2 text-xs"
+                        aria-label="Duration hours"
+                      />
+                      <span className="text-[11px] text-[var(--hp-muted)]">hours</span>
+                      <button
+                        type="submit"
+                        className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[var(--hp-text)] px-3 py-2 text-xs font-semibold text-[var(--hp-bg)]"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Launch
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {giveaways.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[var(--hp-border)] p-6 text-center text-xs text-[var(--hp-muted)]">
+                    No active or past giveaways yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {giveaways.map((gw) => {
+                      const entered = currentUser ? gw.entrantIds.includes(currentUser.id) : false;
+                      return (
+                        <div
+                          key={gw.id}
+                          className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-semibold">{gw.title}</p>
+                              <p className="text-[11px] text-[var(--hp-muted)]">
+                                Prize: {gw.prize} · {gw.entrantIds.length} entries · {gw.winnerCount} winner{gw.winnerCount === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                            <span className="text-[10px] font-medium uppercase text-[var(--hp-muted)]">
+                              {gw.status}
+                            </span>
+                          </div>
+                          {gw.status === 'active' && (
+                            <div className="mt-3 flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleEnterGiveaway(gw.id)}
+                                className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--hp-surface-2)]"
+                              >
+                                {entered ? 'Leave entry' : 'Enter giveaway'}
+                              </button>
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleEndGiveaway(gw.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-3 py-1.5 text-xs font-medium text-[var(--hp-danger-text)]"
+                                >
+                                  <Trash2 className="h-3 w-3" /> End & draw
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {gw.status === 'ended' && (gw.winnerUsernames?.length || 0) > 0 && (
+                            <p className="mt-2 text-[11px] text-emerald-400">
+                              Winners: {gw.winnerUsernames?.map((u) => `@${u}`).join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {section === 'ownership' && isOwner && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold">Transfer Ownership</h3>
+                  <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                    Hand full community ownership to another member. You will step down to Admin.
+                  </p>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] p-4">
+                  <select
+                    value={transferTargetId}
+                    onChange={(e) => setTransferTargetId(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2.5 text-xs outline-none"
+                  >
+                    <option value="">Select a member...</option>
+                    {members
+                      .filter((m) => m.userId !== currentUser?.id)
+                      .map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.displayName} (@{m.username}) · {m.role}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!transferTargetId || saving}
+                    onClick={() => void handleTransferOwnership()}
+                    className="rounded-lg border border-[var(--hp-danger-border)] bg-[var(--hp-bg)] px-4 py-2 text-xs font-semibold text-[var(--hp-danger-text)] disabled:opacity-50"
+                  >
+                    Transfer ownership
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -34,7 +34,7 @@ export interface PatchNoteEntry {
   }>;
 }
 
-export const PLATFORM_VERSION = '2.4.2';
+export const PLATFORM_VERSION = '2.5.0';
 export const FEATURE_CATALOG_UPDATED_AT = '2026-12-31';
 
 export const FEATURE_CATEGORIES: FeatureCategory[] = [
@@ -339,6 +339,36 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_5_0',
+    version: '2.5.0',
+    releasedAt: '2026-12-31',
+    title: 'Cleaner Video Player, Community Perks & Blended Profiles',
+    summary:
+      'Redesigned Community Settings, organic member & age-based perks up to Level 4 Flagship, seamless profile banner blending, video player gestures, repeatable exact-spot hearts, and balanced HopCoin rewards.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Organic Community Levels 1–4 based strictly on member count and age (no hype points required): Level 1 animated icon, Level 2 animated banner & larger storage, Level 4 Flagship vanity link & Explore discovery at over 1,000 members and 8+ weeks old.',
+      },
+      {
+        type: 'improved',
+        text: 'Organized, clean Community Settings with Overview, Branding, Levels & Perks, Vanity & Explore, Safety, Giveaways, and Ownership sections.',
+      },
+      {
+        type: 'new',
+        text: 'Video player gestures: repeatable double-tap heart burst right where you tap, hold for 2× speed, and horizontal swipe-scrubbing.',
+      },
+      {
+        type: 'improved',
+        text: 'Less cluttered video player chrome and seamlessly blended profile banners with banner repositioning moved into Settings → Edit Profile.',
+      },
+      {
+        type: 'improved',
+        text: 'Rebalanced HopCoins economy so rewards are meaningfully earned (250 unique videos = 125 HC; referrals = 200 HC inviter / 75 HC friend).',
+      },
+    ],
+  },
   {
     id: 'patch_2_4_2',
     version: '2.4.2',

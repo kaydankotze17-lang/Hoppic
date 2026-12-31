@@ -19,7 +19,6 @@ import {
   FolderHeart,
   Handshake,
   MessageCircle,
-  Move,
   Play,
   Plus,
   Settings,
@@ -120,19 +119,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [viewingStatusIdx, setViewingStatusIdx] = useState<number | null>(null);
 
-  // Banner non-destructive drag-to-reposition state
-  const [repositioningBanner, setRepositioningBanner] = useState(false);
-  const [bannerPosX, setBannerPosX] = useState(50);
-  const [bannerPosY, setBannerPosY] = useState(50);
-  const [bannerZoom, setBannerZoom] = useState(1);
-  const [savingBannerPos, setSavingBannerPos] = useState(false);
-  const bannerDragRef = React.useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
-    active: false,
-    startX: 0,
-    startY: 0,
-    origX: 50,
-    origY: 50,
-  });
+  const bannerPosX = typeof profile?.bannerPositionX === 'number' ? profile.bannerPositionX : 50;
+  const bannerPosY = typeof profile?.bannerPositionY === 'number' ? profile.bannerPositionY : 50;
+  const bannerZoom = typeof profile?.bannerZoom === 'number' ? profile.bannerZoom : 1;
 
   async function loadProfile() {
     if (!targetId) return;
@@ -155,17 +144,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useEffect(() => {
     setFeedTab('videos');
     setReportMenuOpen(false);
-    setRepositioningBanner(false);
     void loadProfile();
   }, [targetId, currentUser?.id]);
-
-  useEffect(() => {
-    if (profile) {
-      setBannerPosX(typeof profile.bannerPositionX === 'number' ? profile.bannerPositionX : 50);
-      setBannerPosY(typeof profile.bannerPositionY === 'number' ? profile.bannerPositionY : 50);
-      setBannerZoom(typeof profile.bannerZoom === 'number' ? profile.bannerZoom : 1);
-    }
-  }, [profile?.id, profile?.bannerPositionX, profile?.bannerPositionY, profile?.bannerZoom]);
 
   // Allow Escape key to always exit the PFP status viewer
   useEffect(() => {
@@ -299,16 +279,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     <div className="mx-auto max-w-4xl px-0 pt-0 pb-6 sm:px-6 sm:pt-4 lg:px-8 lg:py-6">
       {profile && (
         <>
-          <div className="overflow-hidden border-b sm:rounded-2xl sm:border border-[var(--hp-border)] bg-[var(--hp-surface)]">
-            {/* Minimal Top Bar: Back button (when viewing others) + Share + Gear (Settings Page) */}
-            <div className="flex items-center justify-between px-4 py-2">
-              <div className="flex min-w-0 items-center gap-2">
+          <div className="relative overflow-hidden border-b sm:rounded-2xl sm:border border-[var(--hp-border)] bg-[var(--hp-bg)] sm:bg-[var(--hp-surface)]">
+            {/* Floating Minimal Actions: Back (when viewing others) + Share + Gear (Settings Page) */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-3 py-2.5 sm:px-4">
+              <div className="pointer-events-auto flex min-w-0 items-center gap-2">
                 {viewingUserId && currentUser && viewingUserId !== currentUser.id && (
                   <button
                     type="button"
                     onClick={onResetToSelf}
                     aria-label="Back to my profile"
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-black/40 px-3 text-xs font-medium text-white backdrop-blur-md transition hover:bg-black/60"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     <span className="hidden sm:inline">My Profile</span>
@@ -316,7 +296,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 )}
               </div>
 
-              <div className="relative flex items-center gap-1.5">
+              <div className="pointer-events-auto relative flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={async () => {
@@ -345,7 +325,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }}
                   aria-label={`Share @${profile.username} profile`}
                   title="Share Profile"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md transition hover:bg-black/60"
                 >
                   <Share2 className="h-4 w-4" />
                 </button>
@@ -356,7 +336,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     onClick={onOpenSettings}
                     aria-label="Open Settings Page"
                     title="Settings"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)] transition-transform hover:rotate-45 hover:bg-[var(--hp-surface-2)]"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md transition hover:rotate-45 hover:bg-black/60"
                   >
                     <Settings className="h-5 w-5" />
                   </button>
@@ -401,72 +381,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             )}
 
-            {/* Crisp Edge-to-Edge Banner Header with Bottom Fade & Drag-to-Reposition */}
+            {/* Seamlessly Blended Edge-to-Edge Banner (repositioning lives inside Settings -> Edit Profile) */}
             {(() => {
               const effectId = profile.hopEvolution?.equippedEffectId;
               const storeBanner = getStoreItemById(profile.equippedStoreBannerId);
               const storeEffect = getStoreItemById(profile.equippedStoreEffectId);
               const effectClass =
                 effectId === 'cos_effect_starlight_drift'
-                  ? 'ring-1 ring-[var(--hp-cyan)]/40 bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-surface)] to-[var(--hp-cyan)]/35'
+                  ? 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-surface)] to-[var(--hp-cyan)]/30'
                   : effectId === 'cos_effect_aurora_shimmer'
-                  ? 'bg-gradient-to-br from-[var(--hp-surface)] via-[var(--hp-accent)]/45 to-[var(--hp-surface-2)]'
+                  ? 'bg-gradient-to-br from-[var(--hp-surface)] via-[var(--hp-accent)]/35 to-[var(--hp-surface-2)]'
                   : effectId === 'cos_effect_rising_glow'
-                  ? 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-surface)] to-[var(--hp-accent)]/30'
-                  : 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-accent)]/25 to-[var(--hp-bg-deep)]';
-              async function saveBannerPosition() {
-                setSavingBannerPos(true);
-                try {
-                  await apiRequest('/api/profile/banner-position', {
-                    method: 'PATCH',
-                    body: JSON.stringify({
-                      bannerPositionX: bannerPosX,
-                      bannerPositionY: bannerPosY,
-                      bannerZoom,
-                    }),
-                  });
-                  setProfile((prev) =>
-                    prev
-                      ? { ...prev, bannerPositionX: bannerPosX, bannerPositionY: bannerPosY, bannerZoom }
-                      : prev,
-                  );
-                  setRepositioningBanner(false);
-                  setProfileActionMsg('Banner position saved.');
-                  setTimeout(() => setProfileActionMsg(null), 2200);
-                } finally {
-                  setSavingBannerPos(false);
-                }
-              }
+                  ? 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-surface)] to-[var(--hp-accent)]/25'
+                  : 'bg-gradient-to-br from-[var(--hp-surface-2)] via-[var(--hp-accent)]/20 to-[var(--hp-bg)]';
               return (
                 <div
-                  onPointerDown={(e) => {
-                    if (!repositioningBanner || !profile.bannerUrl) return;
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    bannerDragRef.current = {
-                      active: true,
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origX: bannerPosX,
-                      origY: bannerPosY,
-                    };
-                  }}
-                  onPointerMove={(e) => {
-                    if (!bannerDragRef.current.active) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const dxPct = ((e.clientX - bannerDragRef.current.startX) / Math.max(1, rect.width)) * 100;
-                    const dyPct = ((e.clientY - bannerDragRef.current.startY) / Math.max(1, rect.height)) * 100;
-                    setBannerPosX(Math.max(0, Math.min(100, bannerDragRef.current.origX - dxPct)));
-                    setBannerPosY(Math.max(0, Math.min(100, bannerDragRef.current.origY - dyPct)));
-                  }}
-                  onPointerUp={() => {
-                    bannerDragRef.current.active = false;
-                  }}
-                  onPointerCancel={() => {
-                    bannerDragRef.current.active = false;
-                  }}
-                  className={`relative aspect-[3.4/1] min-h-[112px] max-h-44 sm:max-h-56 w-full overflow-hidden select-none ${
-                    repositioningBanner ? 'cursor-grab active:cursor-grabbing touch-none ring-2 ring-inset ring-[var(--hp-cyan)]' : ''
-                  } ${effectClass}`}
+                  className={`relative aspect-[3/1] min-h-[140px] max-h-56 w-full overflow-hidden select-none sm:max-h-64 ${effectClass}`}
                   style={
                     storeBanner
                       ? {
@@ -490,79 +420,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         transform: bannerZoom !== 1 ? `scale(${bannerZoom})` : undefined,
                         transformOrigin: `${bannerPosX}% ${bannerPosY}%`,
                       }}
-                      className="h-full w-full object-cover pointer-events-none"
+                      className="pointer-events-none h-full w-full object-cover"
                     />
                   )}
                   {storeEffect && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 hp-decor-pulse opacity-45"
+                      className="pointer-events-none absolute inset-0 hp-decor-pulse opacity-40"
                       style={{
                         background: `radial-gradient(circle at 50% 60%, ${storeEffect.primaryHex}66, transparent 68%)`,
                       }}
                     />
                   )}
-                  {/* Bottom seamless fade-out */}
+                  {/* Soft vignette top & sides so edges blend naturally into the profile */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent via-[var(--hp-surface)]/50 to-[var(--hp-surface)]"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0) 32%)',
+                    }}
                   />
-                  {/* Banner Reposition Controls for Owner */}
-                  {isOwnProfile && profile.bannerUrl && (
-                    <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
-                      {repositioningBanner ? (
-                        <>
-                          <input
-                            type="range"
-                            min={1}
-                            max={2.4}
-                            step={0.05}
-                            value={bannerZoom}
-                            onChange={(e) => setBannerZoom(Number(e.target.value))}
-                            aria-label="Banner zoom"
-                            className="w-20 accent-[var(--hp-cyan)]"
-                          />
-                          <button
-                            type="button"
-                            disabled={savingBannerPos}
-                            onClick={() => void saveBannerPosition()}
-                            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[var(--hp-cyan)] px-2.5 text-[11px] font-bold text-[#071426] shadow"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            {savingBannerPos ? 'Saving' : 'Save'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRepositioningBanner(false);
-                              setBannerPosX(profile.bannerPositionX ?? 50);
-                              setBannerPosY(profile.bannerPositionY ?? 50);
-                              setBannerZoom(profile.bannerZoom ?? 1);
-                            }}
-                            className="inline-flex min-h-[30px] items-center rounded-lg bg-black/70 px-2 text-[11px] font-semibold text-white"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setRepositioningBanner(true)}
-                          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-white/20 bg-black/55 px-2.5 text-[11px] font-semibold text-white backdrop-blur-sm hover:bg-black/75"
-                        >
-                          <Move className="h-3.5 w-3.5" />
-                          <span>Reposition</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {repositioningBanner && (
-                    <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] font-semibold text-white">
-                      Drag banner to center face / subject
-                    </div>
-                  )}
+                  {/* Multi-stop seamless bottom blend into page/card background (zero chopped seam) */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-28 sm:h-32 sm:hidden"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--hp-bg) 32%, transparent) 38%, color-mix(in srgb, var(--hp-bg) 78%, transparent) 72%, var(--hp-bg) 100%)',
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-32 sm:block"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--hp-surface) 32%, transparent) 38%, color-mix(in srgb, var(--hp-surface) 78%, transparent) 72%, var(--hp-surface) 100%)',
+                    }}
+                  />
                   {profile.bannerText && (
-                    <div className="absolute inset-x-4 bottom-3 z-10 text-center text-sm sm:text-base font-bold tracking-tight text-white drop-shadow">
+                    <div className="absolute inset-x-4 bottom-4 z-10 text-center text-sm font-bold tracking-tight text-white drop-shadow sm:text-base">
                       {profile.bannerText}
                     </div>
                   )}

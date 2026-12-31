@@ -43,12 +43,12 @@ test('store catalog query supports search, category, rarity, sort, and paginatio
   }
 });
 
-test('100 unique videos award exactly 700 HopCoins', () => {
-  assert.equal(VIDEOS_PER_COIN_REWARD, 100);
-  assert.equal(COINS_PER_WATCH_REWARD, 700);
+test('250 unique videos award exactly 125 HopCoins', () => {
+  assert.equal(VIDEOS_PER_COIN_REWARD, 250);
+  assert.equal(COINS_PER_WATCH_REWARD, 125);
 
   let state = { hopCoins: 0, watchRewardProgress: 0, totalUniqueVideosWatched: 0 };
-  for (let i = 1; i <= 99; i += 1) {
+  for (let i = 1; i <= 249; i += 1) {
     const next = applyUniqueVideoWatchReward(state);
     assert.equal(next.coinsAwarded, 0);
     assert.equal(next.hopCoins, 0);
@@ -56,16 +56,16 @@ test('100 unique videos award exactly 700 HopCoins', () => {
     state = next;
   }
 
-  const hundredth = applyUniqueVideoWatchReward(state);
-  assert.equal(hundredth.coinsAwarded, 700);
-  assert.equal(hundredth.hopCoins, 700);
-  assert.equal(hundredth.watchRewardProgress, 0);
-  assert.equal(hundredth.totalUniqueVideosWatched, 100);
+  const rewardHit = applyUniqueVideoWatchReward(state);
+  assert.equal(rewardHit.coinsAwarded, 125);
+  assert.equal(rewardHit.hopCoins, 125);
+  assert.equal(rewardHit.watchRewardProgress, 0);
+  assert.equal(rewardHit.totalUniqueVideosWatched, 250);
 
-  const after101 = applyUniqueVideoWatchReward(hundredth);
-  assert.equal(after101.coinsAwarded, 0);
-  assert.equal(after101.hopCoins, 700);
-  assert.equal(after101.watchRewardProgress, 1);
+  const afterNext = applyUniqueVideoWatchReward(rewardHit);
+  assert.equal(afterNext.coinsAwarded, 0);
+  assert.equal(afterNext.hopCoins, 125);
+  assert.equal(afterNext.watchRewardProgress, 1);
 });
 
 test('isFounderPrivilegeUser strictly validates role or configured founder email', () => {

@@ -76,8 +76,10 @@ export interface StoreItem {
   badgeText?: string;
 }
 
-export const VIDEOS_PER_COIN_REWARD = 100;
-export const COINS_PER_WATCH_REWARD = 700;
+export const VIDEOS_PER_COIN_REWARD = 250;
+export const COINS_PER_WATCH_REWARD = 125;
+export const REFERRAL_FRIEND_BONUS_COINS = 75;
+export const REFERRAL_INVITER_REWARD_COINS = 200;
 export const MAX_FOUNDER_GRANT_AMOUNT = 10_000_000;
 
 export const STORE_CATEGORIES: Array<{ id: StoreCategory; label: string; shortLabel: string }> = [
