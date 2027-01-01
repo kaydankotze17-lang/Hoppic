@@ -394,7 +394,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -443,7 +443,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </div>
 
             {/* Discovery Topic Filter Row */}
-            <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
               {(['All', ...DISCOVERY_TOPICS] as Array<'All' | DiscoveryTopic>).map((topic) => (
                 <button
                   key={topic}
@@ -464,7 +464,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
         {/* Result Category Filter Tabs */}
         {!isRestricted && (
-          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-t border-[var(--hp-border)] pt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--hp-border)] pt-3">
             {(
               [
                 { id: 'all', label: showingSearchResults ? 'Top Results' : editModeActive ? 'Edit Showcase' : 'Trending Now' },
@@ -591,7 +591,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                 {(['All', ...EDIT_CATEGORIES] as Array<'All' | EditCategory>).map((cat) => (
                   <button
                     key={cat}

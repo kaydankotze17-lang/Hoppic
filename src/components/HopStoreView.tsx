@@ -809,7 +809,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
           ) : (
             <>
           {/* Category Tabs */}
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <div className="flex flex-wrap gap-1.5 pb-1">
             <button
               type="button"
               onClick={() => {

@@ -27,8 +27,9 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { FACE_FILTERS, type FaceFilterCategory, getFaceFiltersByCategory } from '../shared/faceFilters';
 import { EDIT_CATEGORIES } from '../shared/platformEngines';
-import { CURATED_SOUNDS, getVideoFilterCss, VIDEO_FILTERS } from '../shared/videoRules';
+import { CURATED_SOUNDS, getVideoFilterCss } from '../shared/videoRules';
 import type {
   AccountStorageInsights,
   EditCategory,
@@ -41,6 +42,7 @@ import type {
   VideoRecord,
   VideoVisibility,
 } from '../shared/types';
+import { FilterThumbnail } from './FilterThumbnail';
 import { HopPicLogo } from './HopPicLogo';
 import { CustomSelect } from './ui/CustomSelect';
 import { ToggleSwitch } from './ui/ToggleSwitch';
@@ -113,6 +115,8 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
 
   const [videoFilter, setVideoFilter] = useState<string>('none');
+  const [filterCategory, setFilterCategory] = useState<FaceFilterCategory>('all');
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [madeForKidsChoice, setMadeForKidsChoice] = useState<'yes' | 'no' | null>(null);
   const [editCategory, setEditCategory] = useState<'' | EditCategory>('');
   const [interactiveExtrasOpen, setInteractiveExtrasOpen] = useState(false);
@@ -341,6 +345,19 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     }
   }
 
+  // Dedicated effect attaches live stream to camera <video> after React mounts it (fixes black camera preview!)
+  useEffect(() => {
+    const el = cameraVideoRef.current;
+    if (!el) return;
+    if (cameraStream && cameraStream.getVideoTracks().length > 0) {
+      el.srcObject = cameraStream;
+      el.muted = true;
+      el.play().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [cameraStream, cameraReady, sourceMode]);
+
   async function startCameraPreview() {
     setCameraError(null);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -349,18 +366,23 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
     }
     try {
       stopCameraTracks();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 1080 }, height: { ideal: 1920 } },
-        audio: true,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'user' }, width: { ideal: 1080 }, height: { ideal: 1920 } },
+          audio: true,
+        });
+      } catch {
+        const videoOnly = await navigator.mediaDevices
+          .getUserMedia({ video: { facingMode: { ideal: 'user' } }, audio: false })
+          .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
+        if (audioOnly) audioOnly.getAudioTracks().forEach((t) => videoOnly.addTrack(t));
+        stream = videoOnly;
+      }
       cameraStreamRef.current = stream;
+      setCameraStream(new MediaStream(stream.getTracks()));
       setCameraReady(true);
-      requestAnimationFrame(() => {
-        if (cameraVideoRef.current) {
-          cameraVideoRef.current.srcObject = stream;
-          cameraVideoRef.current.play().catch(() => {});
-        }
-      });
     } catch {
       setCameraError('Camera or microphone permission was denied. Allow access or switch to Upload Video File.');
     }
@@ -952,34 +974,35 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         </section>
       )}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
         <form
           onSubmit={handleUploadSubmit}
-          className="space-y-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-7"
+          className="space-y-5 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 shadow-xl lg:col-span-8"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] pb-3.5">
+          <div className="flex flex-col gap-3 border-b border-[var(--hp-border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-[var(--hp-brand)]">
-                Step {studioStep} of 2 · {studioStep === 1 ? 'Record, Filters & Sound' : 'Title, Description & Audience'}
+              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hp-cyan)]">
+                Step {studioStep} of 2 · {studioStep === 1 ? 'Clip, Filters & Sound' : 'Caption, Privacy & Publish'}
               </div>
-              <h2 className="text-lg font-semibold">HopPic Creator Studio</h2>
+              <h2 className="mt-0.5 text-xl font-black tracking-tight text-[var(--hp-text)]">Publish Post</h2>
             </div>
-            <div className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-1">
               <button
                 type="button"
                 onClick={() => {
                   stopCameraTracks();
+                  setCameraStream(null);
                   setSourceMode('file');
                   setStudioStep(1);
                   setUploadError(null);
                 }}
-                className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors ${
+                className={`min-h-[36px] rounded-lg px-3 text-xs font-bold transition ${
                   sourceMode === 'file'
                     ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                     : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
-                Upload File
+                File
               </button>
               <button
                 type="button"
@@ -988,30 +1011,31 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                   setStudioStep(1);
                   setUploadError(null);
                 }}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-3 text-xs font-bold transition ${
                   sourceMode === 'camera'
                     ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                     : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
                 <Camera className="h-3.5 w-3.5" />
-                <span>Record</span>
+                <span>Camera</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
                   stopCameraTracks();
+                  setCameraStream(null);
                   setSourceMode('external');
                   setStudioStep(1);
                   setUploadError(null);
                 }}
-                className={`min-h-[34px] rounded-md px-3 text-xs font-semibold transition-colors ${
+                className={`min-h-[36px] rounded-lg px-3 text-xs font-bold transition ${
                   sourceMode === 'external'
                     ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                     : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
-                External Link
+                Link
               </button>
             </div>
           </div>
@@ -1339,36 +1363,55 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                 </div>
               )}
 
-              {/* Filters Strip */}
-              <div className="space-y-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
-                    <span>Video Filter Presets</span>
+              {/* Snapchat-style Illustrated Filters Grid (zero flat color boxes, zero horizontal scroll) */}
+              <div className="space-y-3 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <span className="flex items-center gap-1.5 text-[var(--hp-text)]">
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--hp-cyan)]" />
+                    <span>Face Filters &amp; Looks</span>
                   </span>
-                  <span className="text-[11px] font-normal text-[var(--hp-muted)]">
-                    {VIDEO_FILTERS.find((f) => f.id === videoFilter)?.label || 'Original'}
+                  <span className="text-[11px] font-medium text-[var(--hp-muted)]">
+                    Active: {FACE_FILTERS.find((f) => f.id === videoFilter)?.label || 'Original'}
                   </span>
                 </div>
-                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-                  {VIDEO_FILTERS.map((preset) => {
+                <div className="grid grid-cols-5 gap-1">
+                  {([
+                    { id: 'all', label: 'All' },
+                    { id: 'funny', label: 'Funny' },
+                    { id: 'ar', label: 'AR' },
+                    { id: 'fx', label: 'FX' },
+                    { id: 'color', label: 'Color' },
+                  ] as const).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setFilterCategory(cat.id)}
+                      className={`min-h-[32px] rounded-lg text-[11px] font-bold transition ${
+                        filterCategory === cat.id
+                          ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                          : 'bg-[var(--hp-surface)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                  {getFaceFiltersByCategory(filterCategory).map((preset) => {
                     const selected = videoFilter === preset.id;
                     return (
                       <button
                         key={preset.id}
                         type="button"
                         onClick={() => setVideoFilter(preset.id)}
-                        className={`flex shrink-0 flex-col items-center gap-1 rounded-lg border p-1.5 text-[11px] font-medium transition-colors ${
+                        className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 text-[10px] font-semibold transition ${
                           selected
-                            ? 'border-[var(--hp-brand)] bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
-                            : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)]'
+                            ? 'border-[var(--hp-cyan)] bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                            : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)] hover:border-[var(--hp-border-strong)]'
                         }`}
                       >
-                        <span
-                          className="h-8 w-12 rounded bg-gradient-to-br from-sky-500 via-amber-400 to-rose-500"
-                          style={preset.cssFilter !== 'none' ? { filter: preset.cssFilter } : undefined}
-                        />
-                        <span>{preset.label}</span>
+                        <FilterThumbnail filter={preset} size="sm" />
+                        <span className="w-full truncate text-center">{preset.label}</span>
                       </button>
                     );
                   })}
@@ -1846,7 +1889,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
           )}
         </form>
 
-        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-5">
+        <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 lg:col-span-4">
           <h2 className="text-lg font-semibold">Your Videos</h2>
           <p className="mt-1 text-xs text-[var(--hp-muted)]">
             Manage visibility, downloads, archive from discovery, or delete your uploads.

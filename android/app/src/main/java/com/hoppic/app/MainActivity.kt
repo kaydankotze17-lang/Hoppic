@@ -4,11 +4,16 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -30,7 +35,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.net.http.SslError
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -46,17 +50,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        const val ACTION_CALL_ACTION_INTERNAL = "com.hoppic.app.INTERNAL_CALL_ACTION"
+    }
+
     private lateinit var rootContainer: FrameLayout
-    private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var webView: WebView
-    private lateinit var loadingView: LinearLayout
+    private var loadingView: LinearLayout? = null
     private lateinit var offlineView: LinearLayout
     private lateinit var offlineTitle: TextView
     private lateinit var offlineSubtitle: TextView
@@ -65,14 +71,35 @@ class MainActivity : AppCompatActivity() {
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
+    private var pendingCallAction: Pair<String, String>? = null
     private var lastManifestCheckMs: Long = 0L
     private var didAutoCacheReset = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var blankScreenWatchdog: Runnable? = null
+    private var receiversRegistered = false
 
     private val bgDark = Color.parseColor("#06101f")
-    private val accentCyan = Color.parseColor("#00CFFF")
-    private val surfaceBlue = Color.parseColor("#0D223E")
+    private val accentBlue = Color.parseColor("#1677FF")
+
+    private val internalReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ACTION_CALL_ACTION_INTERNAL -> {
+                    val roomId = intent.getStringExtra(CallActionReceiver.EXTRA_ROOM_ID).orEmpty()
+                    val action = intent.getStringExtra(CallActionReceiver.EXTRA_CALL_ACTION).orEmpty()
+                    dispatchCallActionToWeb(action, roomId)
+                }
+                ScreenShareService.ACTION_STOPPED_BROADCAST -> {
+                    webView.post {
+                        webView.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('hoppic-screenshare-stopped'));",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -94,15 +121,28 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val mediaPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             val req = pendingWebPermission
             pendingWebPermission = null
             if (req != null) {
-                val allGranted = grants.values.all { it }
-                if (allGranted) {
-                    req.grant(req.resources)
-                } else {
-                    req.deny()
+                val allowed = mutableListOf<String>()
+                for (res in req.resources) {
+                    when (res) {
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                allowed.add(res)
+                            }
+                        }
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                allowed.add(res)
+                            }
+                        }
+                        else -> allowed.add(res)
+                    }
+                }
+                runOnUiThread {
+                    if (allowed.isNotEmpty()) req.grant(allowed.toTypedArray()) else req.deny()
                 }
             }
         }
@@ -122,44 +162,39 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = bgDark
-        window.navigationBarColor = bgDark
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Enable chrome://inspect debugging for fast diagnosis if WebView ever misbehaves
+        WebView.setWebContentsDebuggingEnabled(true)
 
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setBackgroundDrawableResource(android.R.color.transparent)
+        window.decorView.setBackgroundColor(bgDark)
+
+        // Direct WebView inside FrameLayout (NO SwipeRefreshLayout wrapper — fixes targetSdk 35
+        // dropped/blank hardware compositor surfaces while video audio continues playing).
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(bgDark)
-        }
-
-        swipeRefresh = SwipeRefreshLayout(this).apply {
-            setColorSchemeColors(accentCyan, Color.parseColor("#1677FF"))
-            setProgressBackgroundColorSchemeColor(surfaceBlue)
         }
 
         webView = createConfiguredWebView()
         loadingView = buildLoadingView()
         offlineView = buildOfflineRetryView()
 
-        swipeRefresh.isEnabled = false
-        swipeRefresh.addView(webView)
-        swipeRefresh.setOnRefreshListener {
-            checkForWebOtaSync(force = true)
-            forceFreshReload(BuildConfig.HOPPIC_BASE_URL)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        loadingView?.let {
+            rootContainer.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
         }
-
-        rootContainer.addView(
-            swipeRefresh,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        rootContainer.addView(
-            loadingView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
         rootContainer.addView(
             offlineView,
             FrameLayout.LayoutParams(
@@ -169,16 +204,23 @@ class MainActivity : AppCompatActivity() {
         )
         setContentView(rootContainer)
 
-        // Android 15 (targetSdk 35) enforces edge-to-edge; pad for system bars so top tabs & bottom nav never clip
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
             if (fullscreenView != null) {
                 view.setPadding(0, 0, 0, 0)
             } else {
-                val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
                 val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
                 view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+                view.post {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.requestLayout()
+                        webView.invalidate()
+                    }
+                }
             }
-            windowInsets
+            WindowInsetsCompat.CONSUMED
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -191,23 +233,64 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        ensureNotificationChannel()
+        ensureNotificationChannels()
+        registerInternalReceivers()
+        captureCallIntentExtras(intent)
+
         val initialUrl = intent?.dataString?.takeIf { it.startsWith("http") } ?: BuildConfig.HOPPIC_BASE_URL
         loadInitialUrl(initialUrl)
         checkForWebOtaSync(force = true)
     }
 
-    private fun ensureNotificationChannel() {
+    private fun registerInternalReceivers() {
+        if (receiversRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(ACTION_CALL_ACTION_INTERNAL)
+            addAction(ScreenShareService.ACTION_STOPPED_BROADCAST)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(internalReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(internalReceiver, filter)
+        }
+        receiversRegistered = true
+    }
+
+    private fun ensureNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "hoppic_alerts",
-                "HopPic Alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Calls, direct messages, and community mentions"
-            }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(channel)
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(
+                NotificationChannel("hoppic_alerts", "HopPic Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Direct messages, mentions, and activity"
+                }
+            )
+            nm.createNotificationChannel(
+                NotificationChannel("hoppic_calls", "HopPic Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Incoming HopPic voice and video calls"
+                    enableVibration(true)
+                }
+            )
+        }
+    }
+
+    private fun captureCallIntentExtras(intent: Intent?) {
+        val action = intent?.getStringExtra(CallActionReceiver.EXTRA_CALL_ACTION)
+        val roomId = intent?.getStringExtra(CallActionReceiver.EXTRA_ROOM_ID)
+        if (!action.isNullOrBlank() && !roomId.isNullOrBlank()) {
+            pendingCallAction = action to roomId
+            dispatchCallActionToWeb(action, roomId)
+        }
+    }
+
+    private fun dispatchCallActionToWeb(action: String, roomId: String) {
+        val safeAction = JSONObject.quote(action)
+        val safeRoom = JSONObject.quote(roomId)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('hoppic-call-action',{detail:{action:$safeAction,roomId:$safeRoom}}));",
+                null
+            )
         }
     }
 
@@ -247,14 +330,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun showNotification(title: String, body: String) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(
-                    this@MainActivity,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
+            if (!canPostNotifications()) return
             val notif = NotificationCompat.Builder(this@MainActivity, "hoppic_alerts")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title.take(80))
@@ -266,8 +342,99 @@ class MainActivity : AppCompatActivity() {
                 NotificationManagerCompat.from(this@MainActivity)
                     .notify((System.currentTimeMillis() and 0x7fffffff).toInt(), notif)
             } catch (_: SecurityException) {
-                // ignore when denied
             }
+        }
+
+        @JavascriptInterface
+        fun showIncomingCallNotification(roomId: String, callerName: String, mode: String) {
+            if (!canPostNotifications()) return
+            val openIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(
+                this@MainActivity,
+                10,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val acceptIntent = Intent(this@MainActivity, CallActionReceiver::class.java).apply {
+                action = CallActionReceiver.ACTION_ACCEPT
+                putExtra(CallActionReceiver.EXTRA_ROOM_ID, roomId)
+            }
+            val acceptPending = PendingIntent.getBroadcast(
+                this@MainActivity,
+                11,
+                acceptIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val declineIntent = Intent(this@MainActivity, CallActionReceiver::class.java).apply {
+                action = CallActionReceiver.ACTION_DECLINE
+                putExtra(CallActionReceiver.EXTRA_ROOM_ID, roomId)
+            }
+            val declinePending = PendingIntent.getBroadcast(
+                this@MainActivity,
+                12,
+                declineIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val label = if (mode == "video") "Incoming video call" else "Incoming voice call"
+            val notif = NotificationCompat.Builder(this@MainActivity, "hoppic_calls")
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setContentTitle(callerName.take(60))
+                .setContentText(label)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setContentIntent(openPending)
+                .setFullScreenIntent(openPending, true)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", declinePending)
+                .addAction(android.R.drawable.sym_action_call, "Accept", acceptPending)
+                .build()
+
+            try {
+                NotificationManagerCompat.from(this@MainActivity)
+                    .notify(CallActionReceiver.CALL_NOTIF_ID, notif)
+            } catch (_: SecurityException) {
+            }
+        }
+
+        @JavascriptInterface
+        fun cancelIncomingCallNotification() {
+            NotificationManagerCompat.from(this@MainActivity).cancel(CallActionReceiver.CALL_NOTIF_ID)
+        }
+
+        @JavascriptInterface
+        fun startScreenShareService() {
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, ScreenShareService::class.java).apply {
+                    action = ScreenShareService.ACTION_START
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopScreenShareService() {
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, ScreenShareService::class.java).apply {
+                    action = ScreenShareService.ACTION_STOP
+                }
+                startService(intent)
+            }
+        }
+
+        private fun canPostNotifications(): Boolean {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
         }
     }
 
@@ -275,9 +442,9 @@ class MainActivity : AppCompatActivity() {
     private fun createConfiguredWebView(): WebView {
         return WebView(this).apply {
             setBackgroundColor(bgDark)
-            // Do NOT force View.LAYER_TYPE_HARDWARE on WebView itself: Chromium manages
-            // GPU/video surface compositing natively, and an explicit offscreen FBO layer
-            // causes blank dark-blue screens over playing videos on many Android GPUs.
+            // Keep WebView in standard hardware-accelerated rendering mode (default LAYER_TYPE_NONE)
+            // so Chromium owns its compositor surface cleanly without blanking video layers.
+            overScrollMode = View.OVER_SCROLL_NEVER
             settings.apply {
                 javaScriptEnabled = true
                 javaScriptCanOpenWindowsAutomatically = true
@@ -344,22 +511,24 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (offlineView.visibility == View.VISIBLE) {
-                        offlineView.visibility = View.GONE
-                    }
+                    offlineView.visibility = View.GONE
                     scheduleBlankScreenWatchdog(url ?: BuildConfig.HOPPIC_BASE_URL)
                 }
 
                 override fun onPageCommitVisible(view: WebView?, url: String?) {
                     super.onPageCommitVisible(view, url)
-                    view?.invalidate()
+                    kickCompositorRepaint(view)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    swipeRefresh.isRefreshing = false
                     if (url != null && !url.startsWith("about:blank")) {
+                        kickCompositorRepaint(view)
                         verifyPageRendered(view, url)
+                        pendingCallAction?.let { (action, roomId) ->
+                            pendingCallAction = null
+                            dispatchCallActionToWeb(action, roomId)
+                        }
                     }
                 }
 
@@ -370,7 +539,6 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     if (request?.isForMainFrame == true) {
                         cancelBlankScreenWatchdog()
-                        swipeRefresh.isRefreshing = false
                         showOfflineScreen(
                             "Unable to load HopPic",
                             "Check your internet connection and tap Retry."
@@ -385,7 +553,6 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
                         cancelBlankScreenWatchdog()
-                        swipeRefresh.isRefreshing = false
                         showOfflineScreen(
                             "HopPic is temporarily unavailable",
                             "Server returned HTTP ${errorResponse?.statusCode}. Tap Retry to reconnect."
@@ -400,7 +567,6 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     handler?.cancel()
                     cancelBlankScreenWatchdog()
-                    swipeRefresh.isRefreshing = false
                     showOfflineScreen(
                         "Secure connection failed",
                         "Could not verify the SSL certificate. Check your date/time or network and retry."
@@ -413,10 +579,17 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         cancelBlankScreenWatchdog()
-                        swipeRefresh.removeAllViews()
+                        rootContainer.removeView(view)
                         view?.destroy()
                         webView = createConfiguredWebView()
-                        swipeRefresh.addView(webView)
+                        rootContainer.addView(
+                            webView,
+                            0,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
                         forceFreshReload(BuildConfig.HOPPIC_BASE_URL)
                         return true
                     }
@@ -456,18 +629,35 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
-                    val needed = mutableListOf<String>()
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                        needed.add(Manifest.permission.CAMERA)
+                    val neededAndroidPerms = mutableListOf<String>()
+                    val immediatelyGrant = mutableListOf<String>()
+                    for (res in request.resources) {
+                        when (res) {
+                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                    immediatelyGrant.add(res)
+                                } else {
+                                    neededAndroidPerms.add(Manifest.permission.CAMERA)
+                                }
+                            }
+                            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    immediatelyGrant.add(res)
+                                } else {
+                                    neededAndroidPerms.add(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                            else -> immediatelyGrant.add(res)
+                        }
                     }
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        needed.add(Manifest.permission.RECORD_AUDIO)
-                    }
-                    if (needed.isEmpty()) {
-                        runOnUiThread { request.grant(request.resources) }
+                    if (neededAndroidPerms.isEmpty()) {
+                        runOnUiThread {
+                            if (immediatelyGrant.isNotEmpty()) request.grant(immediatelyGrant.toTypedArray())
+                            else request.deny()
+                        }
                     } else {
                         pendingWebPermission = request
-                        mediaPermissionLauncher.launch(needed.toTypedArray())
+                        mediaPermissionLauncher.launch(neededAndroidPerms.distinct().toTypedArray())
                     }
                 }
 
@@ -479,7 +669,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     fullscreenView = view
                     fullscreenCallback = callback
-                    swipeRefresh.visibility = View.GONE
+                    webView.visibility = View.GONE
                     rootContainer.addView(
                         view,
                         FrameLayout.LayoutParams(
@@ -497,8 +687,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun kickCompositorRepaint(view: WebView?) {
+        val target = view ?: return
+        target.post {
+            target.requestLayout()
+            target.invalidate()
+            target.evaluateJavascript(
+                "(function(){try{document.documentElement.style.transform='translateZ(0)';requestAnimationFrame(function(){document.documentElement.style.transform='';});}catch(e){}})();",
+                null
+            )
+        }
+    }
+
+    private fun removeLoadingOverlay() {
+        loadingView?.let { lv ->
+            lv.animate().cancel()
+            lv.visibility = View.GONE
+            rootContainer.removeView(lv)
+        }
+        loadingView = null
+    }
+
     private fun loadInitialUrl(url: String) {
-        loadingView.visibility = View.VISIBLE
+        if (loadingView == null) {
+            loadingView = buildLoadingView().also {
+                rootContainer.addView(
+                    it,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
+        loadingView?.visibility = View.VISIBLE
         offlineView.visibility = View.GONE
         webView.visibility = View.VISIBLE
         webView.loadUrl(url)
@@ -507,7 +729,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun forceFreshReload(url: String) {
         cancelBlankScreenWatchdog()
-        loadingView.visibility = View.VISIBLE
         offlineView.visibility = View.GONE
         webView.visibility = View.VISIBLE
         webView.evaluateJavascript(
@@ -544,16 +765,13 @@ class MainActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@evaluateJavascript
             if (result == "\"1\"" || result == "1") {
                 cancelBlankScreenWatchdog()
-                loadingView.animate().cancel()
-                loadingView.alpha = 0f
-                loadingView.visibility = View.GONE
-                loadingView.isClickable = false
+                removeLoadingOverlay()
                 offlineView.visibility = View.GONE
                 webView.visibility = View.VISIBLE
                 webView.alpha = 1f
-                webView.requestLayout()
-                webView.invalidate()
-                rootContainer.requestLayout()
+                kickCompositorRepaint(target)
+                // Second frame nudge for older Mali/Adreno GPUs after initial DOM commit
+                mainHandler.postDelayed({ kickCompositorRepaint(target) }, 350L)
             } else if (attempt < 6) {
                 mainHandler.postDelayed({ verifyPageRendered(target, url, attempt + 1) }, 900L)
             } else if (!didAutoCacheReset) {
@@ -631,8 +849,8 @@ class MainActivity : AppCompatActivity() {
 
             addView(Button(this@MainActivity).apply {
                 text = "Retry Connection"
-                setTextColor(bgDark)
-                setBackgroundColor(accentCyan)
+                setTextColor(Color.WHITE)
+                setBackgroundColor(accentBlue)
                 setPadding(56, 24, 56, 24)
                 setOnClickListener {
                     didAutoCacheReset = false
@@ -643,7 +861,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showOfflineScreen(title: String, subtitle: String) {
-        loadingView.visibility = View.GONE
+        removeLoadingOverlay()
         webView.visibility = View.GONE
         offlineTitle.text = title
         offlineSubtitle.text = subtitle
@@ -661,29 +879,40 @@ class MainActivity : AppCompatActivity() {
         fullscreenView = null
         fullscreenCallback?.onCustomViewHidden()
         fullscreenCallback = null
-        swipeRefresh.visibility = View.VISIBLE
+        webView.visibility = View.VISIBLE
         WindowInsetsControllerCompat(window, rootContainer).show(WindowInsetsCompat.Type.systemBars())
+        kickCompositorRepaint(webView)
     }
 
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        kickCompositorRepaint(webView)
         checkForWebOtaSync(force = false)
     }
 
     override fun onPause() {
         CookieManager.getInstance().flush()
-        webView.onPause()
+        // Keep WebView JS & audio alive while screen sharing foreground service is active
         super.onPause()
     }
 
     override fun onDestroy() {
         cancelBlankScreenWatchdog()
+        if (receiversRegistered) {
+            try {
+                unregisterReceiver(internalReceiver)
+            } catch (_: Exception) {
+            }
+            receiversRegistered = false
+        }
         super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        captureCallIntentExtras(intent)
         val url = intent.dataString
         if (!url.isNullOrBlank() && url.startsWith("http")) {
             loadInitialUrl(url)
@@ -723,7 +952,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 conn.disconnect()
             } catch (_: Exception) {
-                // Offline graceful fallback
             }
         }.start()
     }

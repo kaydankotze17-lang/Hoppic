@@ -608,7 +608,7 @@ export function SupportAiPanel({
           </div>
 
           {/* Mode Selector Tabs */}
-          <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pb-0.5">
             {MODE_META.map((m) => {
               const Icon = m.icon;
               const selected = activeThread?.mode === m.id;

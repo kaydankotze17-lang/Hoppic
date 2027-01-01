@@ -643,6 +643,36 @@ html.hp-android-webview * {
   -webkit-overflow-scrolling: touch;
 }
 
+@keyframes hp-page-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hp-tab-fade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hp-page-enter {
+  animation: hp-page-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hp-tab-fade {
+  animation: hp-tab-fade 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Subtle refined thin scrollbars for dark & light themes */
 ::-webkit-scrollbar {
   width: 6px;

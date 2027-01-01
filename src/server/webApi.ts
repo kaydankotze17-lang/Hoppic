@@ -1384,14 +1384,57 @@ register('GET', '/api/apps', (ctx) => {
 });
 
 // Public App Releases list & download (used by Screen Share modal and Dev Station)
+const MAX_APP_RELEASE_UPLOAD_BYTES = 500 * 1024 * 1024; // 500 MB direct installer uploads
+const MAX_INLINE_RELEASE_B64_CHARS = 32_000_000; // ~24 MB fallback on stateless Workers
+
+const pendingReleaseUploads = new Map<
+  string,
+  {
+    id: string;
+    platform: import('../shared/types').AppReleasePlatform;
+    version: string;
+    packageLabel: string;
+    fileName: string;
+    mimeType: string;
+    totalSize: number;
+    releaseNotes: string;
+    uploadedBy: string;
+    chunks: Uint8Array[];
+    receivedBytes: number;
+  }
+>();
+
 register('GET', '/api/app-releases', (ctx) => {
-  const releases = (ctx.db.appReleases || []).map(({ binaryBase64: _bin, ...rest }) => rest);
-  return jsonResponse({ releases });
+  const releases = (ctx.db.appReleases || []).map(({ binaryBase64: _bin, localFilePath: _p, ...rest }) => rest);
+  return jsonResponse({ releases, maxUploadBytes: MAX_APP_RELEASE_UPLOAD_BYTES });
 });
 
-register('GET', '/api/app-releases/:id/download', (ctx) => {
+register('GET', '/api/app-releases/:id/download', async (ctx) => {
   const rel = (ctx.db.appReleases || []).find((r) => r.id === ctx.params.id);
   if (!rel) return jsonResponse({ error: 'App release not found.' }, 404);
+  if (rel.localFilePath && ctx.adapter.runtime === 'node') {
+    try {
+      const fsMod = await import('node:fs');
+      const pathMod = await import('node:path');
+      const safePath = pathMod.resolve(process.cwd(), rel.localFilePath);
+      const allowedRoot = pathMod.resolve(process.cwd(), 'data', 'app-releases');
+      if (safePath.startsWith(allowedRoot) && fsMod.existsSync(safePath)) {
+        const stat = fsMod.statSync(safePath);
+        const buf = fsMod.readFileSync(safePath);
+        return new Response(buf, {
+          status: 200,
+          headers: {
+            'Content-Type': rel.mimeType || 'application/octet-stream',
+            'Content-Length': String(stat.size),
+            'Content-Disposition': `attachment; filename="${rel.fileName.replace(/["\r\n]/g, '')}"`,
+            'Cache-Control': 'public, max-age=300',
+          },
+        });
+      }
+    } catch {
+      // fall through to inline/external fallback
+    }
+  }
   if (rel.binaryBase64) {
     try {
       const buf = Buffer.from(rel.binaryBase64, 'base64');
@@ -1412,6 +1455,131 @@ register('GET', '/api/app-releases/:id/download', (ctx) => {
     return Response.redirect(safeExternal, 302);
   }
   return jsonResponse({ error: 'Download link is unavailable.' }, 404);
+});
+
+// Chunked large build upload (supports Windows .exe/.msi, macOS .dmg, Linux .AppImage, Android .apk up to 500 MB)
+register('POST', '/api/dev/app-releases/upload-init', async (ctx) => {
+  const authErr = requireAuthCheck(ctx);
+  if (authErr) return authErr;
+  if (!canTeamManageEngineering(ctx.currentUser!.role, ctx.currentUser!.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering Staff clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const platformRaw = String(body['platform'] || 'android').toLowerCase();
+  const validPlatforms = ['android', 'ios', 'windows', 'macos', 'linux'];
+  if (!validPlatforms.includes(platformRaw)) {
+    return jsonResponse({ error: 'Invalid target platform.' }, 400);
+  }
+  const totalSize = Math.max(0, Number(body['sizeBytes']) || 0);
+  if (totalSize > MAX_APP_RELEASE_UPLOAD_BYTES) {
+    return jsonResponse({ error: 'File exceeds the 500 MB direct upload limit. Paste an external HTTPS release link instead.' }, 400);
+  }
+  const id = `rel_${crypto.randomBytes(5).toString('hex')}`;
+  const platform = platformRaw as import('../shared/types').AppReleasePlatform;
+  pendingReleaseUploads.set(id, {
+    id,
+    platform,
+    version: String(body['version'] || '1.0.0').trim().slice(0, 24),
+    packageLabel: String(body['packageLabel'] || `${platform.toUpperCase()} Installer`).trim().slice(0, 60),
+    fileName: String(body['fileName'] || `hoppic-${platform}`).replace(/[/\\]/g, '_').trim().slice(0, 120),
+    mimeType: String(body['mimeType'] || 'application/octet-stream').trim().slice(0, 120),
+    totalSize,
+    releaseNotes: String(body['releaseNotes'] || '').trim().slice(0, 400),
+    uploadedBy: ctx.currentUser!.username,
+    chunks: [],
+    receivedBytes: 0,
+  });
+  return jsonResponse({ ok: true, uploadId: id, maxUploadBytes: MAX_APP_RELEASE_UPLOAD_BYTES }, 201);
+});
+
+register('POST', '/api/dev/app-releases/upload-chunk', async (ctx) => {
+  const authErr = requireAuthCheck(ctx);
+  if (authErr) return authErr;
+  if (!canTeamManageEngineering(ctx.currentUser!.role, ctx.currentUser!.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering Staff clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const uploadId = String(body['uploadId'] || '');
+  const session = pendingReleaseUploads.get(uploadId);
+  if (!session) return jsonResponse({ error: 'Upload session not found or expired.' }, 404);
+  const chunkB64 = String(body['chunkBase64'] || '');
+  if (!chunkB64) return jsonResponse({ error: 'Missing chunk payload.' }, 400);
+  const chunkBuf = Buffer.from(chunkB64, 'base64');
+  if (session.receivedBytes + chunkBuf.byteLength > MAX_APP_RELEASE_UPLOAD_BYTES) {
+    pendingReleaseUploads.delete(uploadId);
+    return jsonResponse({ error: 'Upload exceeded 500 MB limit.' }, 400);
+  }
+  session.chunks.push(chunkBuf);
+  session.receivedBytes += chunkBuf.byteLength;
+  return jsonResponse({ ok: true, receivedBytes: session.receivedBytes });
+});
+
+register('POST', '/api/dev/app-releases/upload-complete', async (ctx) => {
+  const authErr = requireAuthCheck(ctx);
+  if (authErr) return authErr;
+  if (!canTeamManageEngineering(ctx.currentUser!.role, ctx.currentUser!.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering Staff clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const uploadId = String(body['uploadId'] || '');
+  const session = pendingReleaseUploads.get(uploadId);
+  if (!session) return jsonResponse({ error: 'Upload session not found.' }, 404);
+  pendingReleaseUploads.delete(uploadId);
+
+  const combined = Buffer.concat(session.chunks.map((c) => Buffer.from(c)));
+  let localFilePath: string | null = null;
+  let binaryBase64: string | null = null;
+
+  if (ctx.adapter.runtime === 'node') {
+    const fsMod = await import('node:fs');
+    const pathMod = await import('node:path');
+    const dir = pathMod.resolve(process.cwd(), 'data', 'app-releases', session.id);
+    fsMod.mkdirSync(dir, { recursive: true });
+    const safeName = session.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fullPath = pathMod.join(dir, safeName);
+    fsMod.writeFileSync(fullPath, combined);
+    localFilePath = pathMod.relative(process.cwd(), fullPath);
+  } else {
+    const b64 = combined.toString('base64');
+    if (b64.length > MAX_INLINE_RELEASE_B64_CHARS) {
+      return jsonResponse({ error: 'Stateless edge runtime cannot hold files over 24 MB inline. Paste a GitHub Release / R2 HTTPS link for 100 MB–500 MB desktop builds.' }, 400);
+    }
+    binaryBase64 = b64;
+  }
+
+  if (!Array.isArray(ctx.db.appReleases)) ctx.db.appReleases = [];
+  for (const existing of ctx.db.appReleases) {
+    if (existing.platform === session.platform) existing.isLatest = false;
+  }
+  const release: import('../shared/types').AppReleaseRecord = {
+    id: session.id,
+    platform: session.platform,
+    version: session.version,
+    packageLabel: session.packageLabel,
+    fileName: session.fileName,
+    mimeType: session.mimeType,
+    sizeBytes: combined.byteLength,
+    releaseNotes: session.releaseNotes,
+    downloadUrl: `/api/app-releases/${session.id}/download`,
+    binaryBase64,
+    localFilePath,
+    uploadedBy: session.uploadedBy,
+    createdAt: new Date().toISOString(),
+    isLatest: true,
+  };
+  ctx.db.appReleases.unshift(release);
+  addAuditLog(
+    ctx.db,
+    ctx.currentUser!.id,
+    ctx.currentUser!.username,
+    'APP_RELEASE_PUBLISHED',
+    'config',
+    session.id,
+    `Published ${session.platform} v${session.version} (${session.fileName}, ${Math.round(combined.byteLength / (1024 * 1024))} MB).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  const { binaryBase64: _b, localFilePath: _p, ...publicRelease } = release;
+  return jsonResponse({ ok: true, release: publicRelease }, 201);
 });
 
 register('POST', '/api/dev/app-releases', async (ctx) => {
@@ -1454,9 +1622,9 @@ register('POST', '/api/dev/app-releases', async (ctx) => {
 
   if (dataUrlRaw) {
     const cleanB64 = dataUrlRaw.includes(',') ? dataUrlRaw.split(',')[1] : dataUrlRaw;
-    if (cleanB64.length > 16_000_000) {
+    if (cleanB64.length > MAX_INLINE_RELEASE_B64_CHARS) {
       return jsonResponse(
-        { error: 'Direct file upload exceeds 12MB limit. Upload large builds to GitHub Releases / R2 and paste the HTTPS link instead.' },
+        { error: 'Large builds over 24 MB must use the chunked uploader (up to 500 MB) or an external HTTPS release URL.' },
         400,
       );
     }
@@ -1503,7 +1671,7 @@ register('POST', '/api/dev/app-releases', async (ctx) => {
     `Published ${platform} v${version} (${fileName}).`,
   );
   await ctx.adapter.saveDb(ctx.db);
-  const { binaryBase64: _b, ...publicRelease } = release;
+  const { binaryBase64: _b, localFilePath: _p, ...publicRelease } = release;
   return jsonResponse({ ok: true, release: publicRelease }, 201);
 });
 
@@ -1516,6 +1684,19 @@ register('DELETE', '/api/dev/app-releases/:id', async (ctx) => {
   if (!Array.isArray(ctx.db.appReleases)) ctx.db.appReleases = [];
   const target = ctx.db.appReleases.find((r) => r.id === ctx.params.id);
   if (!target) return jsonResponse({ error: 'Release not found.' }, 404);
+  if (target.localFilePath && ctx.adapter.runtime === 'node') {
+    try {
+      const fsMod = await import('node:fs');
+      const pathMod = await import('node:path');
+      const full = pathMod.resolve(process.cwd(), target.localFilePath);
+      const allowedRoot = pathMod.resolve(process.cwd(), 'data', 'app-releases');
+      if (full.startsWith(allowedRoot) && fsMod.existsSync(full)) {
+        fsMod.rmSync(pathMod.dirname(full), { recursive: true, force: true });
+      }
+    } catch {
+      // non-fatal cleanup error
+    }
+  }
   ctx.db.appReleases = ctx.db.appReleases.filter((r) => r.id !== ctx.params.id);
   if (target.isLatest) {
     const replacement = ctx.db.appReleases.find((r) => r.platform === target.platform);

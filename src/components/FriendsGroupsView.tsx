@@ -1689,7 +1689,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
             </header>
 
             {joinedGroups.length > 0 && (
-              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {joinedGroups.map((g) => (
                   <button
                     key={`mine-${g.id}`}
@@ -1742,7 +1742,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   ))}
                 </div>
               </div>
-              <div className="flex gap-4 overflow-x-auto no-scrollbar">
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
                 {communityCategories.map((cat) => {
                   const active = communityCategory === cat;
                   return (

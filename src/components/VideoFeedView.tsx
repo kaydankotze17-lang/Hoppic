@@ -210,6 +210,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [topicsOpen, setTopicsOpen] = useState(false);
   const [activeStatusStory, setActiveStatusStory] = useState<UserStatusStory | null>(null);
   const [viralSubmittingId, setViralSubmittingId] = useState<string | null>(null);
+  const [swipeLeftDx, setSwipeLeftDx] = useState(0);
+  const swipeStartRef = useRef<{ x: number; y: number; time: number; locked: 'none' | 'h' | 'v' } | null>(null);
 
   // Conversation (Floating Translucent Comments) state
   const [commentsOpenMobile, setCommentsOpenMobile] = useState(false);
@@ -474,12 +476,51 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }, delayMs);
   }
 
-  function handleFeedGestureStart() {
+  function handleFeedGestureStart(ev?: React.TouchEvent | React.PointerEvent) {
     isUserHoldingRef.current = true;
     clearScrollSettleTimer();
+    if (ev && 'touches' in ev && ev.touches.length === 1) {
+      swipeStartRef.current = {
+        x: ev.touches[0].clientX,
+        y: ev.touches[0].clientY,
+        time: Date.now(),
+        locked: 'none',
+      };
+    }
+  }
+
+  function handleFeedTouchMove(ev: React.TouchEvent) {
+    const start = swipeStartRef.current;
+    if (!start || ev.touches.length !== 1) return;
+    const dx = ev.touches[0].clientX - start.x;
+    const dy = ev.touches[0].clientY - start.y;
+    if (start.locked === 'none') {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35 && dx < 0) {
+        start.locked = 'h';
+      } else if (Math.abs(dy) > 12) {
+        start.locked = 'v';
+      }
+    }
+    if (start.locked === 'h') {
+      setSwipeLeftDx(Math.max(-160, Math.min(0, dx)));
+    }
   }
 
   function handleFeedGestureEnd() {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (start && start.locked === 'h') {
+      const elapsed = Math.max(1, Date.now() - start.time);
+      const velocity = Math.abs(swipeLeftDx) / elapsed;
+      const shouldCommit = swipeLeftDx <= -78 || (swipeLeftDx <= -42 && velocity > 0.35);
+      const currentVid = videos[clampedIndex];
+      setSwipeLeftDx(0);
+      if (shouldCommit && currentVid?.creatorId) {
+        onOpenCreatorProfile(currentVid.creatorId);
+      }
+    } else if (swipeLeftDx !== 0) {
+      setSwipeLeftDx(0);
+    }
     if (!isUserHoldingRef.current) return;
     isUserHoldingRef.current = false;
     scheduleSettleCommit(90);
@@ -2015,7 +2056,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                 />
               </div>
               <div
-                className={`no-scrollbar flex min-w-0 flex-1 max-w-full items-center gap-0.5 overflow-x-auto rounded-xl p-1 lg:flex-initial ${
+                className={`flex min-w-0 flex-1 max-w-full items-center justify-between gap-0.5 rounded-xl p-1 lg:flex-initial lg:justify-start ${
                   videos.length > 0
                     ? 'border border-white/15 bg-black/50 backdrop-blur-md shadow-lg'
                     : 'border border-white/10 bg-[var(--hp-bg)]'
@@ -2161,7 +2202,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             </div>
 
             {onTopicChange && (topicsOpen || feedTopic !== 'All') && (
-              <div className="pointer-events-auto mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div className="pointer-events-auto mt-2.5 flex flex-wrap items-center gap-1.5 pb-0.5">
                 {(['All', ...DISCOVERY_TOPICS] as const).map((topic) => (
                   <button
                     key={topic}
@@ -2180,8 +2221,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             )}
 
             {statuses.length > 0 && !topicsOpen && (
-              <div className="pointer-events-auto mt-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                {statuses.slice(0, 14).map((story) => (
+              <div className="pointer-events-auto mt-2.5 flex flex-wrap items-center gap-1.5 pb-0.5">
+                {statuses.slice(0, 6).map((story) => (
                   <button
                     key={story.id}
                     type="button"
@@ -2228,8 +2269,14 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               onPointerUp={handleFeedGestureEnd}
               onPointerCancel={handleFeedGestureEnd}
               onTouchStart={handleFeedGestureStart}
+              onTouchMove={handleFeedTouchMove}
               onTouchEnd={handleFeedGestureEnd}
               onTouchCancel={handleFeedGestureEnd}
+              style={
+                swipeLeftDx < 0
+                  ? { transform: `translate3d(${swipeLeftDx}px, 0, 0)`, transition: 'none' }
+                  : { transform: 'translate3d(0, 0, 0)', transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }
+              }
               onScroll={() => {
                 if (!isUserHoldingRef.current) {
                   scheduleSettleCommit(120);
@@ -2273,6 +2320,26 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     data-video-index={idx}
                     className="relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black"
                   >
+                    {/* Live Swipe-Left Creator Profile Peek Indicator */}
+                    {idx === clampedIndex && swipeLeftDx < -12 && (
+                      <div
+                        className="pointer-events-none fixed right-2 top-1/2 z-[60] flex -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border border-[#00CFFF]/45 bg-[#06101f]/90 px-3 py-3 text-white shadow-2xl"
+                        style={{
+                          opacity: Math.min(1, Math.abs(swipeLeftDx) / 80),
+                          transform: `translate3d(${Math.max(0, 24 + swipeLeftDx * 0.25)}px, -50%, 0)`,
+                        }}
+                      >
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1677FF] text-xs font-black">
+                          {(video.creatorDisplayName || video.creatorUsername || 'C').slice(0, 1).toUpperCase()}
+                        </div>
+                        <span className="max-w-[82px] truncate text-[10px] font-bold">
+                          @{video.creatorUsername}
+                        </span>
+                        <span className="text-[9px] font-semibold text-[#00CFFF]">
+                          {swipeLeftDx <= -78 ? 'Release' : 'Profile'}
+                        </span>
+                      </div>
+                    )}
                     {/* CENTRE OF SCREEN: NATIVE VIDEO OR UPGRADED CHROMELESS EXTERNAL PLAYER */}
                     {resolvedMode === 'upgraded_embed' && video.externalEmbedUrl ? (() => {
                       const sourceHint = `${video.externalPlatform || ''} ${video.externalSourceUrl || ''} ${video.externalEmbedUrl || ''}`.toLowerCase();

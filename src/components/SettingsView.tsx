@@ -65,6 +65,14 @@ import {
   normalizeTextSizeId,
   normalizeThemeId,
 } from '../lib/themes';
+import {
+  CALL_THEMES,
+  type CallThemeId,
+  getUserCallCustomBgUrl,
+  getUserCallThemeId,
+  saveUserCallCustomBgUrl,
+  saveUserCallThemeId,
+} from '../shared/callThemes';
 import { createDefaultNotificationPreferences } from '../shared/engagement';
 import { canTeamManageEngineering, hasStaffConsoleAccess, TEAM_CATALOG } from '../shared/security';
 import type {
@@ -233,6 +241,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [category, setCategory] = useState<SettingsCategoryId | null>(initialCategory);
   const [notifPermission, setNotifPermission] = useState(() => getNotificationPermission());
   const [selectedRingtone, setSelectedRingtone] = useState<string>(() => getSavedRingtoneId());
+  const [selectedCallTheme, setSelectedCallTheme] = useState<CallThemeId>(() => getUserCallThemeId(currentUser?.id));
+  const [callBgUrl, setCallBgUrl] = useState<string>(() => getUserCallCustomBgUrl(currentUser?.id));
   const [previewingRingtone, setPreviewingRingtone] = useState<string | null>(null);
 
   // Profile form state
@@ -1557,6 +1567,59 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </div>
                           );
                         })}
+                      </div>
+                    </div>
+
+                    <div className="border-t border-[var(--hp-border)] pt-3 space-y-2.5">
+                      <div className="text-xs font-semibold text-[var(--hp-text)]">
+                        Call Screen Theme (Incoming, DM &amp; Voice Rooms)
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        {CALL_THEMES.map((ct) => {
+                          const active = selectedCallTheme === ct.id && !callBgUrl;
+                          return (
+                            <button
+                              key={ct.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCallTheme(ct.id);
+                                setCallBgUrl('');
+                                saveUserCallThemeId(ct.id, currentUser?.id);
+                                saveUserCallCustomBgUrl('', currentUser?.id);
+                                window.dispatchEvent(new CustomEvent('hoppic-call-theme-changed'));
+                              }}
+                              className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                                active
+                                  ? 'border-[var(--hp-brand)] bg-[var(--hp-brand)]/10'
+                                  : 'border-[var(--hp-border)] bg-[var(--hp-surface)] hover:bg-[var(--hp-surface-2)]'
+                              }`}
+                            >
+                              <span
+                                className={`h-6 w-6 shrink-0 rounded-md bg-gradient-to-br ${ct.previewGradient} ring-1 ring-white/15`}
+                              />
+                              <span className="min-w-0 flex-1 truncate font-semibold">{ct.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="url"
+                          value={callBgUrl}
+                          onChange={(e) => setCallBgUrl(e.target.value)}
+                          placeholder="Optional custom HTTPS call background image URL..."
+                          className="min-w-0 flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-1.5 text-xs text-[var(--hp-text)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveUserCallCustomBgUrl(callBgUrl, currentUser?.id);
+                            window.dispatchEvent(new CustomEvent('hoppic-call-theme-changed'));
+                          }}
+                          className="shrink-0 rounded-lg bg-[var(--hp-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--hp-accent-text)]"
+                        >
+                          Save
+                        </button>
                       </div>
                     </div>
                   </div>

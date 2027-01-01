@@ -2,13 +2,15 @@
  * @file src/components/VoiceCallOverlay.tsx
  * @description Real WebRTC 1:1 audio/video, Incoming Call, and Community Voice Channel
  * overlay coordinated through server-side SSE signaling (/api/calls/*).
- * Styled with HopPic's midnight gradient call & VC room layouts.
+ * Styled natively for HopPic with customizable per-user call screen themes, fixed camera
+ * preview binding, safe-area 100dvh layout, and real screen sharing with Android foreground service.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
+  Check,
   ChevronLeft,
   HeadphoneOff,
   Headphones,
@@ -19,6 +21,7 @@ import {
   Monitor,
   MonitorUp,
   Music2,
+  Palette,
   Phone,
   PhoneOff,
   Sparkles,
@@ -27,9 +30,15 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import { isHopPicNativeApp } from '../lib/nativeApp';
+import {
+  isHopPicNativeApp,
+  startNativeScreenShareService,
+  stopNativeScreenShareService,
+  supportsDisplayMedia,
+} from '../lib/nativeApp';
 import {
   HOPPIC_RINGTONES,
   getSavedRingtoneId,
@@ -39,6 +48,15 @@ import {
   stopRingtone,
 } from '../lib/ringtones';
 import { copyTextToClipboard } from '../lib/share';
+import {
+  CALL_THEMES,
+  type CallThemeId,
+  getCallThemeById,
+  getUserCallCustomBgUrl,
+  getUserCallThemeId,
+  saveUserCallCustomBgUrl,
+  saveUserCallThemeId,
+} from '../shared/callThemes';
 import type { PrivateAccountDetails } from '../shared/types';
 import { DownloadAppModal } from './DownloadAppModal';
 
@@ -86,15 +104,6 @@ const ICE_CONFIG: RTCConfiguration = {
   ],
 };
 
-const AVATAR_RING_GRADIENTS = [
-  'from-violet-400 via-fuchsia-500 to-indigo-500',
-  'from-rose-400 via-pink-500 to-fuchsia-500',
-  'from-indigo-400 via-violet-500 to-sky-400',
-  'from-fuchsia-400 via-purple-500 to-pink-500',
-  'from-sky-400 via-cyan-400 to-indigo-500',
-  'from-purple-400 via-fuchsia-500 to-rose-400',
-];
-
 function getInitials(name: string): string {
   const parts = (name || '')
     .trim()
@@ -112,12 +121,6 @@ function formatCallDuration(sec: number): string {
   const mm = String(mins).padStart(2, '0');
   const ss = String(rem).padStart(2, '0');
   return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
-function pickRingGradient(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) hash += id.charCodeAt(i);
-  return AVATAR_RING_GRADIENTS[hash % AVATAR_RING_GRADIENTS.length];
 }
 
 function parseGroupTitle(rawTitle: string): { communityName: string; channelName: string } {
@@ -145,6 +148,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   const [ringtoneMuted, setRingtoneMuted] = useState(false);
   const [vcAlertsOn, setVcAlertsOn] = useState(true);
   const [cameraOn, setCameraOn] = useState(false);
+  const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
   const [minimized, setMinimized] = useState(false);
   const [statusMsg, setStatusMsg] = useState('Connecting...');
   const [micWarning, setMicWarning] = useState<string | null>(null);
@@ -157,6 +161,12 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   const [screenSharing, setScreenSharing] = useState(false);
   const [downloadAppModalOpen, setDownloadAppModalOpen] = useState(false);
 
+  // Per-user customizable HopPic call screen theme
+  const [callThemeId, setCallThemeId] = useState<CallThemeId>(() => getUserCallThemeId(currentUser.id));
+  const [customBgUrl, setCustomBgUrl] = useState<string>(() => getUserCallCustomBgUrl(currentUser.id));
+  const [bgInputDraft, setBgInputDraft] = useState<string>(() => getUserCallCustomBgUrl(currentUser.id));
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
+
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const rawAudioStreamRef = useRef<MediaStream | null>(null);
@@ -166,6 +176,51 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   const remoteAudioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
   const activeCallRef = useRef<ActiveCallSession | null>(activeCall);
   activeCallRef.current = activeCall;
+
+  // Reload per-user call theme when switching accounts
+  useEffect(() => {
+    const nextTheme = getUserCallThemeId(currentUser.id);
+    const nextBg = getUserCallCustomBgUrl(currentUser.id);
+    setCallThemeId(nextTheme);
+    setCustomBgUrl(nextBg);
+    setBgInputDraft(nextBg);
+  }, [currentUser.id]);
+
+  // Listen to storage updates from SettingsView
+  useEffect(() => {
+    const onThemeEvent = () => {
+      setCallThemeId(getUserCallThemeId(currentUser.id));
+      const bg = getUserCallCustomBgUrl(currentUser.id);
+      setCustomBgUrl(bg);
+      setBgInputDraft(bg);
+    };
+    window.addEventListener('hoppic-call-theme-changed', onThemeEvent);
+    return () => window.removeEventListener('hoppic-call-theme-changed', onThemeEvent);
+  }, [currentUser.id]);
+
+  const callTheme = getCallThemeById(callThemeId);
+  const callBgStyle: React.CSSProperties = customBgUrl
+    ? {
+        backgroundImage: `linear-gradient(180deg, rgba(6,16,31,0.58) 0%, rgba(6,16,31,0.82) 100%), url("${customBgUrl}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }
+    : {
+        background: callTheme.background,
+      };
+
+  // Dedicated effect binds local video stream whenever the <video> mounts or stream changes (fixes black camera preview!)
+  useEffect(() => {
+    const el = localVideoRef.current;
+    if (!el) return;
+    if (localVideoStream && localVideoStream.getVideoTracks().length > 0) {
+      el.srcObject = localVideoStream;
+      el.muted = true;
+      el.play().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [localVideoStream, cameraOn, screenSharing, minimized, activeCall?.kind]);
 
   // Auto-play looping groovy ringtone on incoming 1:1 call
   useEffect(() => {
@@ -184,14 +239,31 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     const muteOutput = deafened || !speakerOn;
     remoteAudioRefs.current.forEach((el) => {
       el.muted = muteOutput;
+      if (!muteOutput) el.play().catch(() => {});
     });
   }, [deafened, speakerOn, remoteStreams]);
 
-  // Call duration timer once session is active & joined/connected
+  // Listen for Android foreground notification "Stop Sharing" button
+  useEffect(() => {
+    const onStopNativeShare = () => {
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach((t) => t.stop());
+        screenStreamRef.current = null;
+      }
+      setScreenSharing(false);
+      const camTracks = localStreamRef.current?.getVideoTracks() || [];
+      setLocalVideoStream(camTracks.length > 0 ? new MediaStream(camTracks) : null);
+    };
+    window.addEventListener('hoppic-screenshare-stopped', onStopNativeShare);
+    return () => window.removeEventListener('hoppic-screenshare-stopped', onStopNativeShare);
+  }, []);
+
+  // Call duration timer once session is active
   useEffect(() => {
     if (!activeCall) {
       setDurationSec(0);
       setLatencyMs(null);
+      setThemePickerOpen(false);
       return;
     }
     const timer = window.setInterval(() => {
@@ -252,6 +324,11 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           pc.addTrack(track, local);
         });
       }
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getVideoTracks().forEach((track) => {
+          pc.addTrack(track, screenStreamRef.current!);
+        });
+      }
 
       pc.onicecandidate = (e) => {
         if (e.candidate) {
@@ -268,8 +345,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
       };
 
       pc.ontrack = (e) => {
-        const stream = e.streams[0];
-        if (!stream) return;
+        const stream = e.streams[0] || new MediaStream([e.track]);
         setRemoteStreams((prev) => ({ ...prev, [peerUserId]: stream }));
         setStatusMsg('Connected');
       };
@@ -294,6 +370,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     const roomId = activeCall.roomId;
     const wantVideo = activeCall.mode === 'video';
     setCameraOn(wantVideo);
+    setLocalVideoStream(null);
     setMuted(false);
     setDeafened(false);
     setSpeakerOn(true);
@@ -305,60 +382,80 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     (async () => {
       try {
         if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-          const rawStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-              channelCount: 1,
-            },
-            video: wantVideo,
-          });
-          if (cancelled) {
+          let rawStream: MediaStream | null = null;
+          try {
+            rawStream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+                channelCount: 1,
+              },
+              video: wantVideo ? { facingMode: { ideal: 'user' } } : false,
+            });
+          } catch {
+            // Fallback: try audio-only first so voice still works, then video separately if requested
+            rawStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
+            if (wantVideo) {
+              const vOnly = await navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null);
+              if (vOnly) {
+                if (rawStream) vOnly.getVideoTracks().forEach((t) => rawStream!.addTrack(t));
+                else rawStream = vOnly;
+              }
+            }
+          }
+
+          if (!rawStream) {
+            setMicWarning('Listen-only mode (microphone/camera permission declined).');
+          } else if (cancelled) {
             rawStream.getTracks().forEach((t) => t.stop());
             return;
-          }
-          rawAudioStreamRef.current = rawStream;
-
-          // Studio Mic Enhancer chain: high-pass 90Hz -> presence EQ -> compressor
-          let finalStream: MediaStream = rawStream;
-          try {
-            const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-            if (AudioCtx && rawStream.getAudioTracks().length > 0 && studioVoiceOn) {
-              const actx = new AudioCtx();
-              audioCtxRef.current = actx;
-              const src = actx.createMediaStreamSource(rawStream);
-              const highpass = actx.createBiquadFilter();
-              highpass.type = 'highpass';
-              highpass.frequency.value = 90;
-              const presence = actx.createBiquadFilter();
-              presence.type = 'peaking';
-              presence.frequency.value = 3200;
-              presence.Q.value = 1.1;
-              presence.gain.value = 3.5;
-              const comp = actx.createDynamicsCompressor();
-              comp.threshold.value = -24;
-              comp.knee.value = 18;
-              comp.ratio.value = 4;
-              comp.attack.value = 0.005;
-              comp.release.value = 0.16;
-              const dest = actx.createMediaStreamDestination();
-              src.connect(highpass);
-              highpass.connect(presence);
-              presence.connect(comp);
-              comp.connect(dest);
-              finalStream = new MediaStream([
-                ...dest.stream.getAudioTracks(),
-                ...rawStream.getVideoTracks(),
-              ]);
+          } else {
+            rawAudioStreamRef.current = rawStream;
+            let finalStream: MediaStream = rawStream;
+            try {
+              const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+              if (AudioCtx && rawStream.getAudioTracks().length > 0 && studioVoiceOn) {
+                const actx = new AudioCtx();
+                audioCtxRef.current = actx;
+                const src = actx.createMediaStreamSource(rawStream);
+                const highpass = actx.createBiquadFilter();
+                highpass.type = 'highpass';
+                highpass.frequency.value = 90;
+                const presence = actx.createBiquadFilter();
+                presence.type = 'peaking';
+                presence.frequency.value = 3200;
+                presence.Q.value = 1.1;
+                presence.gain.value = 3.5;
+                const comp = actx.createDynamicsCompressor();
+                comp.threshold.value = -24;
+                comp.knee.value = 18;
+                comp.ratio.value = 4;
+                comp.attack.value = 0.005;
+                comp.release.value = 0.16;
+                const dest = actx.createMediaStreamDestination();
+                src.connect(highpass);
+                highpass.connect(presence);
+                presence.connect(comp);
+                comp.connect(dest);
+                finalStream = new MediaStream([
+                  ...dest.stream.getAudioTracks(),
+                  ...rawStream.getVideoTracks(),
+                ]);
+              }
+            } catch {
+              finalStream = rawStream;
             }
-          } catch {
-            finalStream = rawStream;
-          }
 
-          localStreamRef.current = finalStream;
-          if (localVideoRef.current && wantVideo) {
-            localVideoRef.current.srcObject = finalStream;
+            localStreamRef.current = finalStream;
+            const vTracks = rawStream.getVideoTracks();
+            if (vTracks.length > 0) {
+              // Wrap video tracks in a fresh MediaStream reference so <video> always paints
+              setLocalVideoStream(new MediaStream(vTracks));
+              setCameraOn(true);
+            } else {
+              setCameraOn(false);
+            }
           }
         } else {
           setMicWarning('Listen-only mode (microphone unavailable in this browser).');
@@ -373,7 +470,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           `/api/calls/rooms/${encodeURIComponent(roomId)}/join`,
           {
             method: 'POST',
-            body: JSON.stringify({ muted: false, cameraOn: wantVideo }),
+            body: JSON.stringify({ muted: false, cameraOn: Boolean(localStreamRef.current?.getVideoTracks().length) }),
           },
         );
         if (cancelled) return;
@@ -392,6 +489,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
 
     return () => {
       cancelled = true;
+      stopNativeScreenShareService();
       void apiRequest(`/api/calls/rooms/${encodeURIComponent(roomId)}/leave`, {
         method: 'POST',
       }).catch(() => {});
@@ -421,6 +519,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
         screenStreamRef.current = null;
       }
       setScreenSharing(false);
+      setLocalVideoStream(null);
       setParticipants([]);
       setRemoteStreams({});
     };
@@ -503,9 +602,13 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
-    const stream = localStreamRef.current;
-    if (stream) {
-      stream.getAudioTracks().forEach((t) => {
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = !next;
+      });
+    }
+    if (rawAudioStreamRef.current) {
+      rawAudioStreamRef.current.getAudioTracks().forEach((t) => {
         t.enabled = !next;
       });
     }
@@ -530,20 +633,47 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     const next = !cameraOn;
     const stream = localStreamRef.current;
     if (next) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMicWarning('Camera API unavailable on this device.');
+        return;
+      }
       try {
-        const videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        let videoStream: MediaStream;
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          });
+        } catch {
+          videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        }
         const vTrack = videoStream.getVideoTracks()[0];
-        if (vTrack) {
-          if (stream) stream.addTrack(vTrack);
-          else localStreamRef.current = videoStream;
-          if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
-          for (const pc of peersRef.current.values()) {
+        if (!vTrack) {
+          setMicWarning('No video track returned by camera.');
+          return;
+        }
+        if (stream) {
+          stream.getVideoTracks().forEach((t) => {
+            t.stop();
+            stream.removeTrack(t);
+          });
+          stream.addTrack(vTrack);
+        } else {
+          localStreamRef.current = videoStream;
+        }
+        // Fresh MediaStream wrapper guarantees Chromium/Android WebView paints the newly attached track
+        setLocalVideoStream(new MediaStream([vTrack]));
+        setCameraOn(true);
+        setMicWarning(null);
+        for (const pc of peersRef.current.values()) {
+          const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(vTrack).catch(() => {});
+          } else {
             pc.addTrack(vTrack, localStreamRef.current!);
           }
         }
-        setCameraOn(true);
       } catch {
-        setMicWarning('Camera permission denied or unavailable.');
+        setMicWarning('Camera permission denied or camera is in use by another app.');
         return;
       }
     } else {
@@ -553,12 +683,86 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           stream.removeTrack(t);
         });
       }
+      setLocalVideoStream(screenStreamRef.current ? new MediaStream(screenStreamRef.current.getVideoTracks()) : null);
       setCameraOn(false);
     }
     void apiRequest(`/api/calls/rooms/${encodeURIComponent(activeCall.roomId)}/mute`, {
       method: 'POST',
       body: JSON.stringify({ cameraOn: next }),
     }).catch(() => {});
+  };
+
+  const toggleScreenShare = async () => {
+    if (!activeCall) return;
+    if (!isHopPicNativeApp() && !supportsDisplayMedia()) {
+      setDownloadAppModalOpen(true);
+      return;
+    }
+    if (screenSharing) {
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+      stopNativeScreenShareService();
+      setScreenSharing(false);
+      const camTracks = localStreamRef.current?.getVideoTracks() || [];
+      setLocalVideoStream(camTracks.length > 0 ? new MediaStream(camTracks) : null);
+      return;
+    }
+    try {
+      if (isHopPicNativeApp()) {
+        startNativeScreenShareService();
+      }
+      let displayStream: MediaStream;
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      } catch {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      }
+      screenStreamRef.current = displayStream;
+      const track = displayStream.getVideoTracks()[0];
+      if (track) {
+        track.onended = () => {
+          stopNativeScreenShareService();
+          setScreenSharing(false);
+          screenStreamRef.current = null;
+          const camTracks = localStreamRef.current?.getVideoTracks() || [];
+          setLocalVideoStream(camTracks.length > 0 ? new MediaStream(camTracks) : null);
+        };
+        for (const pc of peersRef.current.values()) {
+          const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(track).catch(() => {});
+          } else {
+            pc.addTrack(track, displayStream);
+          }
+        }
+        setLocalVideoStream(new MediaStream([track]));
+      }
+      setScreenSharing(true);
+      setMicWarning(null);
+      void apiRequest(`/api/calls/rooms/${encodeURIComponent(activeCall.roomId)}/mute`, {
+        method: 'POST',
+        body: JSON.stringify({ cameraOn: true }),
+      }).catch(() => {});
+    } catch {
+      stopNativeScreenShareService();
+      if (!isHopPicNativeApp()) {
+        setMicWarning('Screen share was cancelled or blocked by your browser.');
+      } else {
+        setMicWarning('Screen share permission was declined.');
+      }
+    }
+  };
+
+  const handleSelectCallTheme = (id: CallThemeId) => {
+    setCallThemeId(id);
+    saveUserCallThemeId(id, currentUser.id);
+    window.dispatchEvent(new CustomEvent('hoppic-call-theme-changed'));
+  };
+
+  const handleSaveCustomBg = () => {
+    saveUserCallCustomBgUrl(bgInputDraft, currentUser.id);
+    setCustomBgUrl(/^https:\/\//i.test(bgInputDraft.trim()) ? bgInputDraft.trim() : '');
+    window.dispatchEvent(new CustomEvent('hoppic-call-theme-changed'));
   };
 
   const handleOpenMessages = () => {
@@ -578,51 +782,11 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     const next = HOPPIC_RINGTONES[(idx + 1) % HOPPIC_RINGTONES.length];
     setRingtoneId(next.id);
     saveRingtoneId(next.id);
-    if (!ringtoneMuted) {
-      startRingtone(next.id);
-    } else {
-      previewRingtone(next.id);
-    }
-  };
-
-  const toggleScreenShare = async () => {
-    if (!activeCall) return;
-    if (!isHopPicNativeApp()) {
-      setDownloadAppModalOpen(true);
-      return;
-    }
-    if (screenSharing) {
-      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-      setScreenSharing(false);
-      return;
-    }
-    try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      screenStreamRef.current = displayStream;
-      const track = displayStream.getVideoTracks()[0];
-      if (track) {
-        track.onended = () => {
-          setScreenSharing(false);
-          screenStreamRef.current = null;
-        };
-        for (const pc of peersRef.current.values()) {
-          pc.addTrack(track, displayStream);
-        }
-        if (localVideoRef.current) localVideoRef.current.srcObject = displayStream;
-      }
-      setScreenSharing(true);
-      void apiRequest(`/api/calls/rooms/${encodeURIComponent(activeCall.roomId)}/mute`, {
-        method: 'POST',
-        body: JSON.stringify({ cameraOn: true }),
-      }).catch(() => {});
-    } catch {
-      setMicWarning('Screen share was cancelled or blocked by your device.');
-    }
+    if (!ringtoneMuted) startRingtone(next.id);
+    else previewRingtone(next.id);
   };
 
   const currentRingtoneMeta = HOPPIC_RINGTONES.find((r) => r.id === ringtoneId) || HOPPIC_RINGTONES[0];
-
   const groupMeta = activeCall?.kind === 'group' ? parseGroupTitle(activeCall.title) : null;
   const dmPeer = activeCall?.kind === 'dm'
     ? participants.find((p) => p.userId !== currentUser.id) || null
@@ -645,9 +809,79 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             displayName: currentUser.displayName,
             avatarUrl: currentUser.avatarUrl || '',
             muted,
-            cameraOn,
+            cameraOn: cameraOn || screenSharing,
           },
         ];
+
+  const themePickerPopover = themePickerOpen && (
+    <div
+      className="fixed right-3 top-[max(3.75rem,calc(env(safe-area-inset-top)+3.25rem))] z-[170] w-[min(92vw,310px)] rounded-2xl border border-white/15 bg-[#0a1628]/95 p-3.5 text-white shadow-2xl"
+      role="dialog"
+      aria-label="Call Screen Theme"
+    >
+      <div className="mb-2.5 flex items-center justify-between">
+        <span className="text-xs font-bold tracking-tight">My Call Screen Theme</span>
+        <button
+          type="button"
+          onClick={() => setThemePickerOpen(false)}
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {CALL_THEMES.map((t) => {
+          const active = callThemeId === t.id && !customBgUrl;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setCustomBgUrl('');
+                setBgInputDraft('');
+                saveUserCallCustomBgUrl('', currentUser.id);
+                handleSelectCallTheme(t.id);
+              }}
+              className={`flex items-center gap-2 rounded-xl border p-2 text-left transition ${
+                active
+                  ? 'border-[var(--hp-accent)] bg-white/10'
+                  : 'border-white/10 bg-white/[0.04] hover:bg-white/10'
+              }`}
+            >
+              <span
+                className={`h-7 w-7 shrink-0 rounded-lg bg-gradient-to-br ${t.previewGradient} ring-1 ring-white/20`}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[11px] font-bold">{t.name}</span>
+              </span>
+              {active && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--hp-cyan)]" />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-3 border-t border-white/10 pt-2.5">
+        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          Custom Background URL (HTTPS)
+        </label>
+        <div className="flex gap-1.5">
+          <input
+            type="url"
+            value={bgInputDraft}
+            onChange={(e) => setBgInputDraft(e.target.value)}
+            placeholder="https://..."
+            className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/30 px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-[var(--hp-accent)]"
+          />
+          <button
+            type="button"
+            onClick={handleSaveCustomBg}
+            className="rounded-lg bg-[var(--hp-accent)] px-2.5 text-[11px] font-bold text-white"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -663,6 +897,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               remoteAudioRefs.current.set(uid, el);
               if (el.srcObject !== stream) el.srcObject = stream;
               el.muted = deafened || !speakerOn;
+              if (!el.muted) el.play().catch(() => {});
             } else {
               remoteAudioRefs.current.delete(uid);
             }
@@ -670,22 +905,24 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
         />
       ))}
 
-      {/* === 1. INCOMING 1:1 CALL SCREEN (Full-screen midnight radial glow) === */}
+      {themePickerPopover}
+
+      {/* === 1. INCOMING 1:1 CALL SCREEN (HopPic Signature Theme, safe-area 100dvh) === */}
       {incomingInvite && !activeCall && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Incoming call"
-          className="fixed inset-0 z-[150] flex flex-col items-center justify-between bg-[radial-gradient(ellipse_at_50%_20%,#261346_0%,#111530_45%,#050914_100%)] px-6 py-10 text-white"
+          style={callBgStyle}
+          className="hp-page-enter fixed inset-0 z-[150] flex h-[100dvh] max-h-[100dvh] flex-col items-center justify-between overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] text-white"
         >
-          {/* Top bar controls */}
-          <div className="flex w-full max-w-md flex-col items-center gap-5">
+          <div className="flex w-full max-w-md flex-col items-center gap-4">
             <div className="flex w-full items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setRingtoneMuted((v) => !v)}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-200 backdrop-blur-md transition hover:bg-white/10"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-black/25 px-3 text-xs font-semibold text-slate-100 transition hover:bg-white/10"
                 >
                   {ringtoneMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                   <span>{ringtoneMuted ? 'Muted' : 'Ring On'}</span>
@@ -694,30 +931,41 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                   type="button"
                   onClick={cycleRingtone}
                   title="Switch call ringtone"
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-semibold text-sky-200 backdrop-blur-md transition hover:bg-white/10"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-black/25 px-3 text-xs font-semibold text-slate-100 transition hover:bg-white/10"
                 >
-                  <Music2 className="h-3.5 w-3.5" />
-                  <span className="max-w-[92px] truncate">{currentRingtoneMeta.name}</span>
+                  <Music2 className="h-3.5 w-3.5" style={{ color: callTheme.accentSoftHex }} />
+                  <span className="max-w-[88px] truncate">{currentRingtoneMeta.name}</span>
                 </button>
               </div>
-              <span className="truncate text-[11px] font-medium text-slate-400">
-                @{incomingInvite.fromUsername}
-              </span>
+              <button
+                type="button"
+                onClick={() => setThemePickerOpen((v) => !v)}
+                aria-label="Customize call screen theme"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/25 text-white hover:bg-white/10"
+              >
+                <Palette className="h-4 w-4" />
+              </button>
             </div>
 
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#12162e]/85 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-100 backdrop-blur-md">
-              <span className="h-2.5 w-2.5 rounded-full bg-pink-500 animate-pulse" />
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em]" style={{ color: callTheme.accentSoftHex }}>
+              <span className="h-2 w-2 rounded-full animate-pulse" style={{ backgroundColor: callTheme.accentHex }} />
               <span>Incoming {incomingInvite.mode === 'video' ? 'Video' : 'Voice'} Call</span>
             </div>
           </div>
 
-          {/* Center pulsing avatar ring + caller identity */}
-          <div className="flex flex-col items-center text-center">
+          <div className="my-4 flex flex-col items-center text-center">
             <div className="relative flex items-center justify-center">
-              <div className="absolute h-64 w-64 rounded-full border border-fuchsia-500/15 bg-violet-600/5 animate-ping [animation-duration:2.6s]" />
-              <div className="absolute h-48 w-48 rounded-full border border-pink-500/20 bg-fuchsia-600/10" />
-              <div className="relative rounded-full bg-gradient-to-tr from-pink-500 via-fuchsia-500 to-violet-500 p-[3px] shadow-[0_0_55px_rgba(217,70,239,0.45)]">
-                <div className="flex h-36 w-36 items-center justify-center overflow-hidden rounded-full bg-[#090d1b]">
+              <div
+                className="absolute h-56 w-56 rounded-full border opacity-35 animate-ping [animation-duration:2.6s]"
+                style={{ borderColor: callTheme.accentSoftHex }}
+              />
+              <div
+                className="relative rounded-full p-[3px] shadow-2xl"
+                style={{
+                  background: `linear-gradient(135deg, ${callTheme.accentHex}, ${callTheme.accentSoftHex})`,
+                }}
+              >
+                <div className="flex h-32 w-32 items-center justify-center overflow-hidden rounded-full bg-[#06101f]">
                   {incomingInvite.fromAvatarUrl ? (
                     <img
                       src={incomingInvite.fromAvatarUrl}
@@ -725,7 +973,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <span className="text-4xl font-black tracking-tight text-pink-50">
+                    <span className="text-4xl font-black tracking-tight text-white">
                       {getInitials(incomingInvite.fromDisplayName || incomingInvite.fromUsername)}
                     </span>
                   )}
@@ -733,20 +981,19 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               </div>
             </div>
 
-            <h2 className="mt-10 text-3xl font-black tracking-tight text-white">
+            <h2 className="mt-7 text-3xl font-black tracking-tight text-white">
               {incomingInvite.fromDisplayName || incomingInvite.fromUsername}
             </h2>
-            <p className="mt-2 text-sm text-slate-300/85">Someone is calling you...</p>
+            <p className="mt-1 text-sm text-slate-300">@{incomingInvite.fromUsername} is calling you</p>
 
-            {/* Secondary action buttons */}
-            <div className="mt-8 flex items-center gap-8">
+            <div className="mt-6 flex items-center gap-8">
               <button
                 type="button"
                 onClick={toggleMute}
-                className="flex flex-col items-center gap-2 text-xs font-medium text-slate-300"
+                className="flex flex-col items-center gap-1.5 text-xs font-medium text-slate-200"
               >
                 <span
-                  className={`flex h-13 w-13 items-center justify-center rounded-full border transition ${
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl border transition ${
                     muted
                       ? 'border-rose-400/60 bg-rose-500/25 text-rose-200'
                       : 'border-white/15 bg-white/10 text-white hover:bg-white/15'
@@ -756,16 +1003,15 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                 </span>
                 <span>{muted ? 'Muted' : 'Mute'}</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => {
                   onDeclineInvite(incomingInvite);
                   onOpenDmFromCall?.();
                 }}
-                className="flex flex-col items-center gap-2 text-xs font-medium text-slate-300"
+                className="flex flex-col items-center gap-1.5 text-xs font-medium text-slate-200"
               >
-                <span className="flex h-13 w-13 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white transition hover:bg-white/15">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-white transition hover:bg-white/15">
                   <MessageCircle className="h-5 w-5" />
                 </span>
                 <span>Message</span>
@@ -773,34 +1019,39 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             </div>
           </div>
 
-          {/* Primary Decline / Accept buttons */}
-          <div className="flex w-full max-w-xs items-center justify-between pb-4">
+          <div className="flex w-full max-w-xs items-center justify-between pb-2">
             <button
               type="button"
               onClick={() => onDeclineInvite(incomingInvite)}
               aria-label="Decline call"
-              className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-[0_0_40px_rgba(244,63,94,0.55)] transition active:scale-95 hover:brightness-110"
+              className="flex flex-col items-center gap-1.5"
             >
-              <PhoneOff className="h-7 w-7" />
+              <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-rose-600 text-white shadow-xl transition active:scale-95 hover:bg-rose-500">
+                <PhoneOff className="h-7 w-7" />
+              </span>
+              <span className="text-xs font-semibold text-rose-200">Decline</span>
             </button>
             <button
               type="button"
               onClick={() => onAcceptInvite(incomingInvite)}
               aria-label="Accept call"
-              className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-green-600 text-white shadow-[0_0_40px_rgba(34,197,94,0.55)] transition active:scale-95 hover:brightness-110"
+              className="flex flex-col items-center gap-1.5"
             >
-              <Phone className="h-7 w-7" />
+              <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-emerald-500 text-white shadow-xl transition active:scale-95 hover:bg-emerald-400">
+                <Phone className="h-7 w-7" />
+              </span>
+              <span className="text-xs font-semibold text-emerald-200">Accept</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* === 2. ACTIVE CALL DOCK (Minimized Floating Pill) === */}
+      {/* === 2. ACTIVE CALL DOCK (Minimized Floating Bar) === */}
       {activeCall && minimized && (
-        <div className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[135] flex items-center gap-2.5 rounded-full border border-violet-400/35 bg-[#0c1224]/95 px-3.5 py-2 text-white shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:left-auto lg:bottom-4 lg:right-4">
+        <div className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[135] flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#091628]/95 px-3.5 py-2.5 text-white shadow-2xl sm:left-auto lg:bottom-4 lg:right-4">
           <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
           <div className="min-w-0 flex-1 sm:flex-initial">
-            <div className="max-w-[155px] truncate text-xs font-bold">{activeCall.title}</div>
+            <div className="max-w-[160px] truncate text-xs font-bold">{activeCall.title}</div>
             <div className="font-mono text-[10px] text-emerald-300">
               {formatCallDuration(durationSec)} · {participants.length || 1} in call
             </div>
@@ -809,7 +1060,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             type="button"
             onClick={toggleMute}
             aria-label={muted ? 'Unmute mic' : 'Mute mic'}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${muted ? 'bg-rose-600' : 'bg-white/15'}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${muted ? 'bg-rose-600' : 'bg-white/15'}`}
           >
             {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
           </button>
@@ -817,7 +1068,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             type="button"
             onClick={() => setMinimized(false)}
             aria-label="Expand call"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15"
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </button>
@@ -825,71 +1076,83 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             type="button"
             onClick={onLeaveCall}
             aria-label="Leave call"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-600 hover:bg-rose-500"
           >
             <PhoneOff className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* === 3. ACTIVE 1:1 DM VOICE/VIDEO CALL SCREEN === */}
+      {/* === 3. ACTIVE 1:1 DM VOICE/VIDEO CALL SCREEN (HopPic Theme, safe-area 100dvh) === */}
       {activeCall && activeCall.kind === 'dm' && !minimized && (
         <div
           role="dialog"
           aria-label="Active call"
-          className="fixed inset-0 z-[145] flex flex-col items-center justify-between bg-[radial-gradient(ellipse_at_50%_20%,#261346_0%,#111530_45%,#050914_100%)] px-6 py-8 text-white"
+          style={callBgStyle}
+          className="hp-page-enter fixed inset-0 z-[145] flex h-[100dvh] max-h-[100dvh] flex-col items-center justify-between overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(0.85rem,env(safe-area-inset-top))] text-white"
         >
-          {/* Top controls + Connected pill */}
-          <div className="flex w-full max-w-md flex-col items-center gap-4">
+          <div className="flex w-full max-w-md flex-col items-center gap-3">
             <div className="flex w-full items-center justify-between">
               <button
                 type="button"
                 onClick={() => setMinimized(true)}
                 aria-label="Minimize call"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-200 backdrop-blur-md transition hover:bg-white/10"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-black/25 text-white transition hover:bg-white/10"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
-              <button
-                type="button"
-                onClick={() => void toggleCamera()}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold backdrop-blur-md transition ${
-                  cameraOn
-                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                    : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
-                }`}
-              >
-                {cameraOn ? <Video className="h-3.5 w-3.5" /> : <VideoOff className="h-3.5 w-3.5" />}
-                <span>{cameraOn ? 'Video On' : 'Video'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setThemePickerOpen((v) => !v)}
+                  aria-label="Call screen theme"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-black/25 text-white transition hover:bg-white/10"
+                >
+                  <Palette className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleCamera()}
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                    cameraOn
+                      ? 'border-sky-400/60 bg-sky-500/25 text-sky-100'
+                      : 'border-white/15 bg-black/25 text-slate-100 hover:bg-white/10'
+                  }`}
+                >
+                  {cameraOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+                  <span>{cameraOn ? 'Video On' : 'Video'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#12162e]/85 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-100 backdrop-blur-md">
-              <span className={`h-2.5 w-2.5 rounded-full ${dmIsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-pulse'}`} />
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-100">
+              <span className={`h-2 w-2 rounded-full ${dmIsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-pulse'}`} />
               <span>
                 {dmIsConnected
-                  ? `${cameraOn || dmHasRemoteVideo ? 'Video' : 'Voice'} Call Connected`
+                  ? `${cameraOn || dmHasRemoteVideo ? 'Video' : 'Voice'} Call · ${formatCallDuration(durationSec)}`
                   : statusMsg}
               </span>
             </div>
 
             {micWarning && (
-              <div className="w-full rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-center text-[11px] text-amber-200">
+              <div className="w-full rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-center text-[11px] text-amber-100">
                 {micWarning}
               </div>
             )}
           </div>
 
-          {/* Center avatar or video preview + timer */}
-          <div className="flex w-full max-w-md flex-col items-center text-center">
-            {dmHasRemoteVideo || cameraOn ? (
-              <div className="relative h-64 w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-[#090d1b] shadow-[0_0_50px_rgba(168,85,247,0.3)]">
+          <div className="my-3 flex w-full max-w-md flex-col items-center text-center">
+            {dmHasRemoteVideo || cameraOn || screenSharing ? (
+              <div className="relative aspect-[3/4] max-h-[48dvh] w-full max-w-[340px] overflow-hidden rounded-2xl border border-white/15 bg-[#06101f] shadow-2xl">
                 {dmHasRemoteVideo ? (
                   <video
                     autoPlay
                     playsInline
                     ref={(el) => {
-                      if (el && dmRemoteStream && el.srcObject !== dmRemoteStream) el.srcObject = dmRemoteStream;
+                      if (el && dmRemoteStream && el.srcObject !== dmRemoteStream) {
+                        el.srcObject = dmRemoteStream;
+                        el.play().catch(() => {});
+                      }
                     }}
                     className="h-full w-full object-cover"
                   />
@@ -899,28 +1162,32 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                     autoPlay
                     muted
                     playsInline
-                    className="h-full w-full object-cover"
+                    className={`h-full w-full object-cover ${screenSharing ? '' : '-scale-x-100'}`}
                   />
                 )}
-                {dmHasRemoteVideo && cameraOn && (
+                {dmHasRemoteVideo && (cameraOn || screenSharing) && (
                   <video
                     ref={localVideoRef}
                     autoPlay
                     muted
                     playsInline
-                    className="absolute bottom-3 right-3 h-24 w-16 rounded-xl border border-white/25 object-cover shadow-lg"
+                    className={`absolute bottom-3 right-3 h-28 w-20 rounded-xl border border-white/25 object-cover shadow-lg ${screenSharing ? '' : '-scale-x-100'}`}
                   />
                 )}
               </div>
             ) : (
               <div className="relative flex items-center justify-center">
-                <div className="absolute h-48 w-48 rounded-full bg-fuchsia-600/20 blur-2xl" />
-                <div className="relative rounded-full bg-gradient-to-tr from-pink-500 via-fuchsia-500 to-violet-500 p-[3px] shadow-[0_0_55px_rgba(236,72,153,0.45)]">
-                  <div className="flex h-36 w-36 items-center justify-center overflow-hidden rounded-full bg-[#090d1b]">
+                <div
+                  className="relative rounded-full p-[3px] shadow-2xl"
+                  style={{
+                    background: `linear-gradient(135deg, ${callTheme.accentHex}, ${callTheme.accentSoftHex})`,
+                  }}
+                >
+                  <div className="flex h-32 w-32 items-center justify-center overflow-hidden rounded-full bg-[#06101f]">
                     {dmAvatarUrl ? (
                       <img src={dmAvatarUrl} alt={dmDisplayName} className="h-full w-full object-cover" />
                     ) : (
-                      <span className="text-4xl font-black tracking-tight text-pink-50">
+                      <span className="text-4xl font-black tracking-tight text-white">
                         {getInitials(dmDisplayName)}
                       </span>
                     )}
@@ -929,114 +1196,86 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
               </div>
             )}
 
-            <h2 className="mt-8 text-3xl font-black tracking-tight text-white">{dmDisplayName}</h2>
-            <p className="mt-1.5 text-sm text-slate-300/85">
-              {muted ? 'Your mic is muted' : dmIsConnected ? 'Speaking now' : statusMsg}
+            <h2 className="mt-5 text-2xl font-black tracking-tight text-white">{dmDisplayName}</h2>
+            <p className="mt-1 text-xs text-slate-300">
+              {muted ? 'Your mic is muted' : screenSharing ? 'Sharing your screen' : dmIsConnected ? 'Speaking now' : statusMsg}
             </p>
+          </div>
 
-            {/* Mint-green monospace timer pill */}
-            <div className="mt-5 inline-flex min-w-[92px] items-center justify-center rounded-full border border-emerald-400/25 bg-[#0e1526]/90 px-5 py-2 font-mono text-base font-bold tracking-wider text-emerald-300 shadow-inner">
-              {formatCallDuration(durationSec)}
-            </div>
-
-            {/* 3 circular icon buttons with labels */}
-            <div className="mt-8 flex items-center justify-center gap-7">
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="flex flex-col items-center gap-2 text-xs font-medium text-slate-200"
-              >
-                <span
-                  className={`flex h-14 w-14 items-center justify-center rounded-full border transition ${
-                    muted
-                      ? 'border-rose-400/60 bg-rose-500/25 text-rose-200'
-                      : 'border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  }`}
-                >
-                  {muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          <div className="w-full max-w-sm space-y-4">
+            <div className="grid grid-cols-4 gap-2 rounded-2xl border border-white/15 bg-black/30 p-2">
+              <button type="button" onClick={toggleMute} className="flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium hover:bg-white/10">
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${muted ? 'bg-rose-500/25 text-rose-200' : 'bg-white/10 text-white'}`}>
+                  {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 </span>
-                <span>{muted ? 'Unmute' : 'Mute'}</span>
+                <span>{muted ? 'Unmute' : 'Mic'}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setSpeakerOn((v) => !v)}
-                className="flex flex-col items-center gap-2 text-xs font-medium text-slate-200"
-              >
-                <span
-                  className={`flex h-14 w-14 items-center justify-center rounded-full border transition ${
-                    !speakerOn
-                      ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                      : 'border-white/15 bg-white/10 text-white hover:bg-white/15'
-                  }`}
-                >
-                  {speakerOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+              <button type="button" onClick={() => setSpeakerOn((v) => !v)} className="flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium hover:bg-white/10">
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${!speakerOn ? 'bg-amber-500/25 text-amber-200' : 'bg-white/10 text-white'}`}>
+                  {speakerOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
                 </span>
                 <span>Speaker</span>
               </button>
-
-              <button
-                type="button"
-                onClick={handleOpenMessages}
-                className="flex flex-col items-center gap-2 text-xs font-medium text-slate-200"
-              >
-                <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white transition hover:bg-white/15">
-                  <MessageCircle className="h-5 w-5" />
+              <button type="button" onClick={() => void toggleScreenShare()} className="flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium hover:bg-white/10">
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${screenSharing ? 'bg-emerald-500/25 text-emerald-200' : 'bg-white/10 text-white'}`}>
+                  {screenSharing ? <Monitor className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
                 </span>
-                <span>Message</span>
+                <span>Screen</span>
+              </button>
+              <button type="button" onClick={handleOpenMessages} className="flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium hover:bg-white/10">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white">
+                  <MessageCircle className="h-4 w-4" />
+                </span>
+                <span>Chat</span>
               </button>
             </div>
-          </div>
 
-          {/* Bottom End Call button */}
-          <div className="pb-4">
-            <button
-              type="button"
-              onClick={onLeaveCall}
-              aria-label="End call"
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-[0_0_38px_rgba(244,63,94,0.5)] transition active:scale-95 hover:brightness-110"
-            >
-              <PhoneOff className="h-6 w-6" />
-            </button>
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={onLeaveCall}
+                aria-label="End call"
+                className="inline-flex h-12 min-w-[160px] items-center justify-center gap-2 rounded-2xl bg-rose-600 px-6 text-sm font-bold text-white shadow-xl transition active:scale-95 hover:bg-rose-500"
+              >
+                <PhoneOff className="h-4 w-4" />
+                <span>End Call</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* === 4. COMMUNITY VOICE CHAT CHANNEL (Full-screen dark midnight room + 2-col tiles + floating pill dock) === */}
+      {/* === 4. COMMUNITY VOICE CHANNEL (HopPic Theme, non-scrolling 6-col dock, safe-area 100dvh) === */}
       {activeCall && activeCall.kind === 'group' && !minimized && (
         <div
           role="dialog"
           aria-label="Community voice channel"
-          className="fixed inset-0 z-[145] flex flex-col bg-[#060a14] text-white"
+          style={callBgStyle}
+          className="hp-page-enter fixed inset-0 z-[145] flex h-[100dvh] max-h-[100dvh] flex-col text-white"
         >
-          {/* Compact midnight top header */}
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0b0f1e]/95 px-4 py-3 backdrop-blur-md">
-            <div className="flex min-w-0 items-center gap-3">
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-black/25 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+            <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setMinimized(true)}
                 aria-label="Minimize voice room"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-300 transition hover:bg-white/10"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-200 transition hover:bg-white/10"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
               <div className="min-w-0">
-                <div className="truncate text-[10px] font-bold uppercase tracking-[0.16em] text-violet-300/90">
+                <div className="truncate text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: callTheme.accentSoftHex }}>
                   {groupMeta?.communityName}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Volume2 className="h-4 w-4 shrink-0 text-sky-400" />
-                  <span className="truncate text-base font-black tracking-tight text-white">
+                  <Volume2 className="h-3.5 w-3.5 shrink-0" style={{ color: callTheme.accentHex }} />
+                  <span className="truncate text-sm font-black tracking-tight text-white">
                     {groupMeta?.channelName}
                   </span>
                 </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  <span>
-                    {statusMsg === 'Connected'
-                      ? `Connected · ${latencyMs ?? 33}ms`
-                      : statusMsg}
-                  </span>
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <span>{statusMsg === 'Connected' ? `Connected · ${latencyMs ?? 28}ms` : statusMsg}</span>
                 </div>
               </div>
             </div>
@@ -1044,13 +1283,17 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => setThemePickerOpen((v) => !v)}
+                aria-label="Call screen theme"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/25 text-white hover:bg-white/10"
+              >
+                <Palette className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setVcAlertsOn((v) => !v)}
-                aria-label={vcAlertsOn ? 'Mute room notifications' : 'Unmute room notifications'}
-                className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
-                  vcAlertsOn
-                    ? 'border-fuchsia-400/35 bg-fuchsia-500/15 text-fuchsia-200'
-                    : 'border-white/10 bg-white/5 text-slate-400'
-                }`}
+                aria-label={vcAlertsOn ? 'Mute room alerts' : 'Unmute room alerts'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/25 text-slate-100 hover:bg-white/10"
               >
                 {vcAlertsOn ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
               </button>
@@ -1058,38 +1301,27 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                 type="button"
                 onClick={() => void handleInviteCopy()}
                 aria-label="Copy invite link"
-                title={copiedNotice ? 'Invite link copied!' : 'Copy invite link'}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/10"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/25 text-slate-100 hover:bg-white/10"
               >
                 <UserPlus className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMinimized(true)}
-                aria-label="Open channel chat"
-                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/10"
-              >
-                <MessageCircle className="h-4 w-4" />
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-pink-500" />
               </button>
             </div>
           </header>
 
           {micWarning && (
-            <div className="border-b border-amber-400/25 bg-amber-500/15 px-4 py-1.5 text-center text-[11px] text-amber-200">
+            <div className="border-b border-amber-400/25 bg-amber-500/15 px-4 py-1.5 text-center text-[11px] text-amber-100">
               {micWarning}
             </div>
           )}
 
           {copiedNotice && (
-            <div className="border-b border-emerald-400/25 bg-emerald-500/15 px-4 py-1.5 text-center text-[11px] font-semibold text-emerald-200">
-              Invite link copied to clipboard!
+            <div className="border-b border-emerald-400/25 bg-emerald-500/15 px-4 py-1.5 text-center text-[11px] font-semibold text-emerald-100">
+              Invite link copied!
             </div>
           )}
 
-          {/* 2-Column Participant Grid */}
-          <div className="flex-1 overflow-y-auto px-4 pb-28 pt-4">
-            <div className="mx-auto grid max-w-2xl grid-cols-2 gap-3.5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
+            <div className="mx-auto grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-3">
               {visibleGroupParticipants.map((p) => {
                 const isMe = p.userId === currentUser.id;
                 const rStream = !isMe ? remoteStreams[p.userId] : null;
@@ -1097,213 +1329,124 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                 const isMuted = isMe ? muted : p.muted;
                 const isDeafened = isMe ? deafened : false;
                 const isSpeaking = !isMuted && !isDeafened;
-                const ringClass = pickRingGradient(p.userId || p.username);
 
                 return (
                   <div
                     key={p.userId}
-                    className={`relative flex min-h-[168px] flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#0e1526] p-4 text-center transition ${
-                      isSpeaking
-                        ? 'border-violet-400/75 shadow-[0_0_28px_rgba(139,92,246,0.28)]'
-                        : 'border-white/[0.06]'
-                    }`}
+                    style={{
+                      backgroundColor: callTheme.surfaceBg,
+                      borderColor: isSpeaking ? callTheme.accentHex : 'rgba(255,255,255,0.1)',
+                    }}
+                    className="relative flex min-h-[164px] flex-col items-center justify-center overflow-hidden rounded-2xl border p-3.5 text-center transition"
                   >
-                    {isMe && cameraOn ? (
+                    {isMe && (cameraOn || screenSharing) ? (
                       <video
                         ref={localVideoRef}
                         autoPlay
                         muted
                         playsInline
-                        className="h-28 w-full rounded-xl object-cover"
+                        className={`h-28 w-full rounded-xl object-cover ${screenSharing ? '' : '-scale-x-100'}`}
                       />
                     ) : hasRemoteVideo ? (
                       <video
                         autoPlay
                         playsInline
                         ref={(el) => {
-                          if (el && rStream && el.srcObject !== rStream) el.srcObject = rStream;
+                          if (el && rStream && el.srcObject !== rStream) {
+                            el.srcObject = rStream;
+                            el.play().catch(() => {});
+                          }
                         }}
                         className="h-28 w-full rounded-xl object-cover"
                       />
                     ) : (
                       <div className="relative">
-                        <div className={`rounded-full bg-gradient-to-tr ${ringClass} p-[2.5px] ${isSpeaking ? 'shadow-[0_0_22px_rgba(168,85,247,0.4)]' : ''}`}>
-                          <div className="flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-full bg-[#070b15]">
+                        <div
+                          className="rounded-full p-[2.5px]"
+                          style={{
+                            background: isSpeaking
+                              ? `linear-gradient(135deg, ${callTheme.accentHex}, ${callTheme.accentSoftHex})`
+                              : 'rgba(255,255,255,0.18)',
+                          }}
+                        >
+                          <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-[#06101f]">
                             {p.avatarUrl ? (
                               <img src={p.avatarUrl} alt={p.displayName} className="h-full w-full object-cover" />
                             ) : (
-                              <span className="text-xl font-black tracking-tight text-white">
+                              <span className="text-lg font-black text-white">
                                 {getInitials(p.displayName || p.username)}
                               </span>
                             )}
                           </div>
                         </div>
-
                         {isDeafened ? (
-                          <span className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0e1526] bg-rose-500 text-white">
+                          <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white">
                             <VolumeX className="h-3 w-3" />
                           </span>
                         ) : isMuted ? (
-                          <span className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0e1526] bg-[#1e2438] text-rose-400">
+                          <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#0f172a] text-rose-400 ring-1 ring-white/20">
                             <MicOff className="h-3 w-3" />
                           </span>
                         ) : null}
                       </div>
                     )}
 
-                    <div className="mt-3 max-w-full truncate text-sm font-bold text-white">
+                    <div className="mt-2.5 max-w-full truncate text-xs font-bold text-white">
                       {isMe ? `${p.displayName || p.username} (You)` : p.displayName || p.username}
                     </div>
-
-                    {/* Active equalizer bars vs idle dotted bar */}
-                    {isSpeaking ? (
-                      <div className="mt-2 flex h-4 items-end gap-[3px]" aria-hidden="true">
-                        <span className="h-2.5 w-[3px] rounded-full bg-gradient-to-t from-violet-500 to-fuchsia-400 animate-pulse" />
-                        <span className="h-4 w-[3px] rounded-full bg-gradient-to-t from-fuchsia-500 to-pink-400 animate-pulse [animation-delay:120ms]" />
-                        <span className="h-2 w-[3px] rounded-full bg-gradient-to-t from-indigo-500 to-violet-400 animate-pulse [animation-delay:240ms]" />
-                        <span className="h-3.5 w-[3px] rounded-full bg-gradient-to-t from-violet-500 to-fuchsia-400 animate-pulse [animation-delay:360ms]" />
-                        <span className="h-2 w-[3px] rounded-full bg-gradient-to-t from-pink-500 to-rose-400 animate-pulse [animation-delay:480ms]" />
-                      </div>
-                    ) : (
-                      <div className="mt-2.5 flex h-3 items-center gap-1" aria-hidden="true">
-                        <span className="h-1 w-1 rounded-full bg-white/15" />
-                        <span className="h-1 w-1 rounded-full bg-white/15" />
-                        <span className="h-1 w-1 rounded-full bg-white/15" />
-                        <span className="h-1 w-1 rounded-full bg-white/15" />
-                      </div>
-                    )}
                   </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Helpful status hint above dock so VC feels clear */}
-          <div className="pointer-events-none fixed bottom-[calc(102px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-[145] flex justify-center px-4">
-            <p className="text-center text-[11px] font-medium text-slate-400">
-              {muted
-                ? 'Your mic is muted — tap Mic to speak.'
-                : deafened
-                ? 'Audio deafened — tap Deafen to hear everyone.'
-                : screenSharing
-                ? 'Sharing your screen live inside this room.'
-                : 'Tap Mic to mute · Screen share requires the HopPic App.'}
-            </p>
-          </div>
-
-          {/* Floating Bottom Rounded Pill Dock with clear text labels */}
-          <div className="pointer-events-none fixed bottom-[calc(14px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-[146] flex justify-center px-2">
-            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-3xl border border-white/10 bg-[#0d1322]/95 px-2.5 py-2 shadow-[0_14px_45px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:gap-2 sm:px-3">
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-                className="flex min-w-[48px] flex-col items-center gap-1"
-              >
-                <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                    muted
-                      ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400/40'
-                      : 'bg-[#1a2238] text-white hover:bg-[#242f4b]'
-                  }`}
-                >
-                  {muted ? <MicOff className="h-[18px] w-[18px]" /> : <Mic className="h-[18px] w-[18px]" />}
+          {/* Non-scrolling 6-column bottom dock fitting 390px cleanly */}
+          <footer className="shrink-0 border-t border-white/10 bg-[#06101f]/92 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5">
+            <div className="mx-auto grid max-w-md grid-cols-6 gap-1">
+              <button type="button" onClick={toggleMute} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl hover:bg-white/10">
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${muted ? 'bg-rose-500/25 text-rose-200' : 'bg-white/10 text-white'}`}>
+                  {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 </span>
-                <span className="text-[10px] font-medium text-slate-300">{muted ? 'Unmute' : 'Mic'}</span>
+                <span className="text-[10px] font-medium text-slate-200">{muted ? 'Unmute' : 'Mic'}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={toggleDeafen}
-                aria-label={deafened ? 'Undeafen audio' : 'Deafen audio'}
-                className="flex min-w-[48px] flex-col items-center gap-1"
-              >
-                <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                    deafened
-                      ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400/40'
-                      : 'bg-[#1a2238] text-white hover:bg-[#242f4b]'
-                  }`}
-                >
-                  {deafened ? <HeadphoneOff className="h-[18px] w-[18px]" /> : <Headphones className="h-[18px] w-[18px]" />}
+              <button type="button" onClick={toggleDeafen} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl hover:bg-white/10">
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${deafened ? 'bg-rose-500/25 text-rose-200' : 'bg-white/10 text-white'}`}>
+                  {deafened ? <HeadphoneOff className="h-4 w-4" /> : <Headphones className="h-4 w-4" />}
                 </span>
-                <span className="text-[10px] font-medium text-slate-300">Deafen</span>
+                <span className="text-[10px] font-medium text-slate-200">Deafen</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => void toggleCamera()}
-                aria-label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
-                className="flex min-w-[48px] flex-col items-center gap-1"
-              >
-                <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                    cameraOn
-                      ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-400/45'
-                      : 'bg-[#1a2238] text-white hover:bg-[#242f4b]'
-                  }`}
-                >
-                  {cameraOn ? <Video className="h-[18px] w-[18px]" /> : <VideoOff className="h-[18px] w-[18px]" />}
+              <button type="button" onClick={() => void toggleCamera()} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl hover:bg-white/10">
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${cameraOn ? 'bg-sky-500/25 text-sky-200' : 'bg-white/10 text-white'}`}>
+                  {cameraOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
                 </span>
-                <span className="text-[10px] font-medium text-slate-300">Video</span>
+                <span className="text-[10px] font-medium text-slate-200">Video</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => void toggleScreenShare()}
-                aria-label="Share screen"
-                title={isHopPicNativeApp() ? 'Share your screen' : 'Available in the HopPic App'}
-                className="flex min-w-[48px] flex-col items-center gap-1"
-              >
-                <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                    screenSharing
-                      ? 'bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-400/45'
-                      : 'bg-[#1a2238] text-white hover:bg-[#242f4b]'
-                  }`}
-                >
-                  {screenSharing ? <Monitor className="h-[18px] w-[18px]" /> : <MonitorUp className="h-[18px] w-[18px]" />}
+              <button type="button" onClick={() => void toggleScreenShare()} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl hover:bg-white/10">
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${screenSharing ? 'bg-emerald-500/25 text-emerald-200' : 'bg-white/10 text-white'}`}>
+                  {screenSharing ? <Monitor className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
                 </span>
-                <span className="text-[10px] font-medium text-slate-300">Screen</span>
+                <span className="text-[10px] font-medium text-slate-200">Screen</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setStudioVoiceOn((v) => !v)}
-                aria-label="Toggle Studio Voice"
-                title={studioVoiceOn ? 'Studio Voice ON' : 'Studio Voice OFF'}
-                className="flex min-w-[48px] flex-col items-center gap-1"
-              >
-                <span
-                  className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                    studioVoiceOn
-                      ? 'bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/35'
-                      : 'bg-[#1a2238] text-slate-300 hover:bg-[#242f4b]'
-                  }`}
-                >
-                  <Sparkles className="h-[18px] w-[18px]" />
+              <button type="button" onClick={() => setStudioVoiceOn((v) => !v)} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl hover:bg-white/10">
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${studioVoiceOn ? 'bg-amber-400/20 text-amber-200' : 'bg-white/10 text-slate-300'}`}>
+                  <Sparkles className="h-4 w-4" />
                 </span>
-                <span className="text-[10px] font-medium text-slate-300">Studio</span>
+                <span className="text-[10px] font-medium text-slate-200">Studio</span>
               </button>
-
-              <button
-                type="button"
-                onClick={onLeaveCall}
-                className="ml-1 flex min-w-[54px] flex-col items-center gap-1"
-              >
-                <span className="flex h-11 w-14 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-red-500 text-white shadow-[0_0_24px_rgba(244,63,94,0.45)] transition active:scale-95 hover:brightness-110">
-                  <PhoneOff className="h-[18px] w-[18px]" />
+              <button type="button" onClick={onLeaveCall} className="flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl hover:bg-white/10">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-600 text-white">
+                  <PhoneOff className="h-4 w-4" />
                 </span>
-                <span className="text-[10px] font-semibold text-rose-300">Leave</span>
+                <span className="text-[10px] font-semibold text-rose-200">Leave</span>
               </button>
             </div>
-          </div>
+          </footer>
         </div>
       )}
 
       <DownloadAppModal
         open={downloadAppModalOpen}
-        reason="Screen sharing is only available in the HopPic App. Download the package for your device to share your screen in voice rooms."
+        reason="Screen sharing works natively inside the HopPic App (and desktop browsers). Download HopPic for your device to share your screen smoothly in the background."
         onClose={() => setDownloadAppModalOpen(false)}
       />
     </>

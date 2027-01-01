@@ -146,6 +146,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
   const [relExternalUrl, setRelExternalUrl] = useState('');
   const [relFile, setRelFile] = useState<File | null>(null);
   const [relBusy, setRelBusy] = useState(false);
+  const [relUploadPct, setRelUploadPct] = useState<number | null>(null);
 
   const totalFeatureCount = useMemo(() => countTotalFeatures(FEATURE_CATEGORIES), []);
 
@@ -286,46 +287,85 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
   async function handlePublishRelease(e: React.FormEvent) {
     e.preventDefault();
     if (!relFile && !relExternalUrl.trim()) {
-      setError('Select an installer file (.apk, .ipa, .zip, .exe, .dmg) or paste an HTTPS download URL.');
+      setError('Select an installer file (.apk, .ipa, .zip, .exe, .msi, .dmg, .AppImage) or paste an HTTPS download URL.');
+      return;
+    }
+    const MAX_BYTES = 500 * 1024 * 1024;
+    if (relFile && relFile.size > MAX_BYTES) {
+      setError('Direct uploads support up to 500 MB. For larger builds, host on GitHub Releases or R2 and paste the HTTPS link.');
       return;
     }
     setRelBusy(true);
+    setRelUploadPct(relFile ? 0 : null);
     setError(null);
     try {
-      let fileDataBase64: string | undefined;
-      if (relFile) {
-        if (relFile.size > 12 * 1024 * 1024) {
-          throw new Error('Direct uploads are capped at 12 MB. Host larger builds on GitHub Releases or R2 and paste the HTTPS URL.');
+      if (relFile && !relExternalUrl.trim()) {
+        // 5 MB chunked binary upload supporting Windows .exe/.msi, macOS .dmg, Linux .AppImage, Android .apk up to 500 MB
+        const initRes = await apiRequest<{ uploadId: string }>('/api/dev/app-releases/upload-init', {
+          method: 'POST',
+          body: JSON.stringify({
+            platform: relPlatform,
+            version: relVersion.trim() || '1.0.0',
+            packageLabel: relLabel.trim() || undefined,
+            fileName: relFile.name || `hoppic-${relPlatform}-${relVersion.trim() || 'latest'}`,
+            mimeType: relFile.type || 'application/octet-stream',
+            sizeBytes: relFile.size,
+            releaseNotes: relNotes.trim(),
+          }),
+        });
+        const CHUNK_BYTES = 5 * 1024 * 1024;
+        const totalChunks = Math.max(1, Math.ceil(relFile.size / CHUNK_BYTES));
+        for (let idx = 0; idx < totalChunks; idx += 1) {
+          const start = idx * CHUNK_BYTES;
+          const end = Math.min(relFile.size, start + CHUNK_BYTES);
+          const slice = relFile.slice(start, end);
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Could not read file chunk.'));
+            reader.readAsDataURL(slice);
+          });
+          const commaIdx = dataUrl.indexOf(',');
+          const chunkBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+          await apiRequest('/api/dev/app-releases/upload-chunk', {
+            method: 'POST',
+            body: JSON.stringify({
+              uploadId: initRes.uploadId,
+              chunkIndex: idx,
+              chunkBase64,
+            }),
+          });
+          setRelUploadPct(Math.round(((idx + 1) / totalChunks) * 100));
         }
-        fileDataBase64 = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => reject(new Error('Could not read file.'));
-          reader.readAsDataURL(relFile);
+        await apiRequest('/api/dev/app-releases/upload-complete', {
+          method: 'POST',
+          body: JSON.stringify({ uploadId: initRes.uploadId }),
+        });
+      } else {
+        await apiRequest('/api/dev/app-releases', {
+          method: 'POST',
+          body: JSON.stringify({
+            platform: relPlatform,
+            version: relVersion.trim() || '1.0.0',
+            packageLabel: relLabel.trim() || undefined,
+            fileName: relFile?.name || `hoppic-${relPlatform}-${relVersion.trim() || 'latest'}`,
+            mimeType: relFile?.type || 'application/octet-stream',
+            sizeBytes: relFile?.size || 0,
+            releaseNotes: relNotes.trim(),
+            downloadUrl: relExternalUrl.trim(),
+          }),
         });
       }
-      await apiRequest('/api/dev/app-releases', {
-        method: 'POST',
-        body: JSON.stringify({
-          platform: relPlatform,
-          version: relVersion.trim() || '1.0.0',
-          packageLabel: relLabel.trim() || undefined,
-          fileName: relFile?.name || `hoppic-${relPlatform}-${relVersion.trim() || 'latest'}`,
-          mimeType: relFile?.type || 'application/octet-stream',
-          sizeBytes: relFile?.size || 0,
-          releaseNotes: relNotes.trim(),
-          downloadUrl: relExternalUrl.trim() || undefined,
-          fileDataBase64,
-        }),
-      });
       setRelFile(null);
       setRelExternalUrl('');
       setRelLabel('');
       setRelNotes('');
+      setRelUploadPct(null);
       flash(`Published ${relPlatform} v${relVersion}! Users can now download it.`);
       await loadAppReleases();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to publish app release.');
+      setRelUploadPct(null);
     } finally {
       setRelBusy(false);
     }
@@ -532,7 +572,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
           )}
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto no-scrollbar lg:flex-col lg:overflow-visible">
+        <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col">
           {(
             [
               { id: 'puter' as StationTab, label: 'Puter AI', icon: Sparkles },
@@ -550,14 +590,14 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`inline-flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
                   active
                     ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                     : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]'
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
@@ -888,7 +928,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">
-                      Upload File (up to 12 MB)
+                      Upload File (up to 500 MB · chunked)
                     </label>
                     <input
                       type="file"
@@ -896,6 +936,11 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                       onChange={(e) => setRelFile(e.target.files?.[0] || null)}
                       className="block w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 py-2 text-xs text-[var(--hp-text)]"
                     />
+                    {relFile && (
+                      <p className="mt-1 text-[11px] text-[var(--hp-muted)]">
+                        Selected: {relFile.name} ({(relFile.size / (1024 * 1024)).toFixed(1)} MB)
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">
@@ -905,9 +950,12 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                       type="url"
                       value={relExternalUrl}
                       onChange={(e) => setRelExternalUrl(e.target.value)}
-                      placeholder="https://github.com/.../hoppic.apk"
+                      placeholder="https://github.com/.../hoppic-setup.exe"
                       className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
                     />
+                    <p className="mt-1 text-[11px] text-[var(--hp-muted)]">
+                      Direct 500 MB chunked upload saves on server disk. Use HTTPS URL for builds on Cloudflare edge.
+                    </p>
                   </div>
                 </div>
 
@@ -921,13 +969,34 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                   />
                 </div>
 
+                {relUploadPct !== null && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-semibold text-[var(--hp-text)]">
+                      <span>Uploading build in chunks...</span>
+                      <span className="font-mono-nums">{relUploadPct}%</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--hp-surface-2)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--hp-accent)] transition-all duration-150"
+                        style={{ width: `${relUploadPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={relBusy}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-bold text-[var(--hp-accent-text)] disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-bold text-[var(--hp-accent-text)] disabled:opacity-50"
                 >
                   <Upload className="h-4 w-4" />
-                  <span>{relBusy ? 'Publishing...' : 'Publish Release'}</span>
+                  <span>
+                    {relBusy
+                      ? relUploadPct !== null
+                        ? `Uploading ${relUploadPct}%...`
+                        : 'Publishing...'
+                      : 'Publish Release'}
+                  </span>
                 </button>
               </form>
 

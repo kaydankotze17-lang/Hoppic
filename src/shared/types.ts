@@ -744,8 +744,10 @@ export interface AppReleaseRecord {
   sizeBytes: number;
   releaseNotes: string;
   downloadUrl: string;
-  /** Optional inline base64 data stored for direct download when no external CDN URL is provided. */
+  /** Optional inline base64 data stored for small direct downloads when no external CDN URL is provided. */
   binaryBase64?: string | null;
+  /** Optional relative disk path for large chunked uploads (up to 500 MB) on Node runtime. */
+  localFilePath?: string | null;
   uploadedBy: string;
   createdAt: string;
   isLatest: boolean;

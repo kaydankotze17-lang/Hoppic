@@ -14,10 +14,10 @@ export const SCRAPE_CATEGORY_ORDER: readonly ScrapeCategory[] = [
 ];
 
 export const SCRAPE_CATEGORY_TARGETS: Record<ScrapeCategory, number> = {
-  meme: 4000,
-  anime_movie_edits: 4000,
-  educational: 4000,
-  random: 8000,
+  meme: 25000,
+  anime_movie_edits: 20000,
+  educational: 15000,
+  random: 40000,
 };
 
 export const SCRAPE_TOTAL_TARGET =
@@ -26,7 +26,7 @@ export const SCRAPE_TOTAL_TARGET =
   SCRAPE_CATEGORY_TARGETS.educational +
   SCRAPE_CATEGORY_TARGETS.random;
 
-export const CURRENT_SCRAPE_CATALOG_VERSION = 3;
+export const CURRENT_SCRAPE_CATALOG_VERSION = 4;
 
 export const EXTERNAL_SOURCE_ACCOUNT = {
   id: 'usr_external_source_videos',

@@ -439,7 +439,7 @@ console.log(data.botName, "→", data.output);`;
           )}
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto no-scrollbar lg:flex-col lg:overflow-visible">
+        <nav className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col">
           {(
             [
               { id: 'apps' as PortalTab, label: 'Applications', icon: Bot },
@@ -602,7 +602,7 @@ console.log(data.botName, "→", data.output);`;
                     className="h-9 w-full rounded-xl border border-white/10 bg-[var(--hp-surface)] pl-9 pr-3 text-xs text-white placeholder:text-[var(--hp-muted)]/70 focus:border-[#00CFFF] focus:outline-none"
                   />
                 </div>
-                <div className="flex gap-1 overflow-x-auto no-scrollbar xl:flex-col xl:overflow-visible">
+                <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:flex xl:flex-col">
                   {filteredDocSections.map((sec) => (
                     <button
                       key={sec.id}

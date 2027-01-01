@@ -163,7 +163,7 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
           </div>
           <nav
             aria-label="Policy documents"
-            className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col lg:gap-0.5"
           >
             {LEGAL_POLICY_DOCUMENTS.map((doc) => {
               const active = doc.id === currentDoc.id;

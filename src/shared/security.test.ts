@@ -528,25 +528,25 @@ test('Feed scroll playback only commits when user lets go of gesture', () => {
   assert.deepEqual(afterRelease, { commit: true, targetIndex: 1 });
 });
 
-test('20,000-video external scrape quotas follow 4K Meme -> 4K Anime/Movie -> 4K Educational -> 8K Random order', () => {
-  assert.equal(SCRAPE_TOTAL_TARGET, 20000);
+test('100,000-video external scrape quotas follow 25K Meme -> 20K Anime/Movie -> 15K Educational -> 40K Random order', () => {
+  assert.equal(SCRAPE_TOTAL_TARGET, 100000);
   assert.deepEqual(SCRAPE_CATEGORY_ORDER, ['meme', 'anime_movie_edits', 'educational', 'random']);
   assert.deepEqual(SCRAPE_CATEGORY_TARGETS, {
-    meme: 4000,
-    anime_movie_edits: 4000,
-    educational: 4000,
-    random: 8000,
+    meme: 25000,
+    anime_movie_edits: 20000,
+    educational: 15000,
+    random: 40000,
   });
 
-  assert.equal(getNextScrapeCategory({ meme: 3999, anime_movie_edits: 0, educational: 0, random: 0 }), 'meme');
-  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 10, educational: 0, random: 0 }), 'anime_movie_edits');
-  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 4000, educational: 5, random: 0 }), 'educational');
-  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 4000, educational: 4000, random: 7999 }), 'random');
-  assert.equal(getNextScrapeCategory({ meme: 4000, anime_movie_edits: 4000, educational: 4000, random: 8000 }), null);
+  assert.equal(getNextScrapeCategory({ meme: 24999, anime_movie_edits: 0, educational: 0, random: 0 }), 'meme');
+  assert.equal(getNextScrapeCategory({ meme: 25000, anime_movie_edits: 10, educational: 0, random: 0 }), 'anime_movie_edits');
+  assert.equal(getNextScrapeCategory({ meme: 25000, anime_movie_edits: 20000, educational: 5, random: 0 }), 'educational');
+  assert.equal(getNextScrapeCategory({ meme: 25000, anime_movie_edits: 20000, educational: 15000, random: 39999 }), 'random');
+  assert.equal(getNextScrapeCategory({ meme: 25000, anime_movie_edits: 20000, educational: 15000, random: 40000 }), null);
 
-  const rem = getRemainingScrapeQuotas({ meme: 500, anime_movie_edits: 4000, educational: 1500, random: 100 });
-  assert.deepEqual(rem, { meme: 3500, anime_movie_edits: 0, educational: 2500, random: 7900 });
-  assert.equal(getTotalScrapeCount({ meme: 500, anime_movie_edits: 4000, educational: 1500, random: 100 }), 6100);
+  const rem = getRemainingScrapeQuotas({ meme: 500, anime_movie_edits: 20000, educational: 1500, random: 100 });
+  assert.deepEqual(rem, { meme: 24500, anime_movie_edits: 0, educational: 13500, random: 39900 });
+  assert.equal(getTotalScrapeCount({ meme: 500, anime_movie_edits: 20000, educational: 1500, random: 100 }), 22100);
 });
 
 import {

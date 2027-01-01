@@ -126,7 +126,7 @@ export const ProfileBadges: React.FC<ProfileBadgesProps> = ({
   return (
     <div className="mt-2.5 flex w-full max-w-md flex-col items-center gap-2">
       {/* Compact Single-Row Scrollable Badge Strip */}
-      <div className="flex w-full items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar px-1">
+      <div className="flex w-full flex-wrap items-center justify-center gap-1.5 px-1">
         {xp && (
           <button
             type="button"

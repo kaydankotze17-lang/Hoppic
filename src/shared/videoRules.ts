@@ -380,21 +380,19 @@ export function parseExternalSocialVideo(rawUrl: string | null | undefined): Par
 // ============================================================================
 // VIDEO EDITOR FILTERS, SOUND LIBRARY & VIRAL MOMENTUM ENGINE
 // ============================================================================
+import { FACE_FILTERS } from './faceFilters';
+
 export interface VideoFilterPreset {
   id: string;
   label: string;
   cssFilter: string;
 }
 
-export const VIDEO_FILTERS: VideoFilterPreset[] = [
-  { id: 'none', label: 'Original', cssFilter: 'none' },
-  { id: 'vivid_hd', label: 'Vivid HD', cssFilter: 'contrast(1.12) saturate(1.26) brightness(1.04)' },
-  { id: 'warm_2000s', label: '2000s DV', cssFilter: 'sepia(0.18) saturate(1.22) contrast(1.08) brightness(1.03)' },
-  { id: 'neon_night', label: 'Neon Night', cssFilter: 'contrast(1.22) saturate(1.38) hue-rotate(-8deg)' },
-  { id: 'crisp_bw', label: 'Mono Noir', cssFilter: 'grayscale(1) contrast(1.28)' },
-  { id: 'golden_hour', label: 'Golden Hour', cssFilter: 'sepia(0.28) saturate(1.32) brightness(1.06)' },
-  { id: 'cool_cinema', label: 'Cool Cinema', cssFilter: 'contrast(1.14) saturate(0.9) hue-rotate(8deg)' },
-];
+export const VIDEO_FILTERS: VideoFilterPreset[] = FACE_FILTERS.map((f) => ({
+  id: f.id,
+  label: f.label,
+  cssFilter: f.cssFilter,
+}));
 
 export function getVideoFilterCss(filterId: string | null | undefined): string {
   const found = VIDEO_FILTERS.find((f) => f.id === filterId);

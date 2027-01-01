@@ -116,6 +116,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
   const [camOff, setCamOff] = useState(false);
   const [startingLive, setStartingLive] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 
   // Viewer Playback State
   const [viewerMuted, setViewerMuted] = useState(true);
@@ -146,8 +147,22 @@ export const LiveView: React.FC<LiveViewProps> = ({
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = null;
     }
+    setLocalStream(null);
     setCameraReady(false);
   }, []);
+
+  // Dedicated effect attaches live camera stream after React mounts the <video> element
+  useEffect(() => {
+    const el = localVideoRef.current;
+    if (!el) return;
+    if (localStream && localStream.getVideoTracks().length > 0) {
+      el.srcObject = localStream;
+      el.muted = true;
+      el.play().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [localStream, cameraReady, mode]);
 
   const closeViewerConnection = useCallback(() => {
     if (viewerPeerRef.current) {
@@ -227,16 +242,21 @@ export const LiveView: React.FC<LiveViewProps> = ({
           : { facingMode: targetFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
         audio: selectedAudioId ? { deviceId: { exact: selectedAudioId } } : true,
       };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch {
+        const videoOnly = await navigator.mediaDevices
+          .getUserMedia({ video: { facingMode: { ideal: targetFacing } }, audio: false })
+          .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
+        if (audioOnly) audioOnly.getAudioTracks().forEach((t) => videoOnly.addTrack(t));
+        stream = videoOnly;
+      }
       localStreamRef.current = stream;
+      setLocalStream(new MediaStream(stream.getTracks()));
       setCameraReady(true);
       await refreshMediaDevicesList();
-      requestAnimationFrame(() => {
-        if (localVideoRef.current) {
-          localVideoRef.current.srcObject = stream;
-          localVideoRef.current.play().catch(() => {});
-        }
-      });
       return stream;
     } catch {
       setError('Camera or microphone permission denied. Enable permissions to broadcast LIVE.');

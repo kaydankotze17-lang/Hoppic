@@ -1,10 +1,11 @@
 /**
  * @file src/components/CreateStudioOverlay.tsx
- * @description TikTok-style Create flow matching the Media Picker and Full-Screen Live Camera
- * screens. Pressing '+' opens the Media Picker first with Camera card, Effects strip,
- * All/Videos/Photos tabs, File size toggle, 3-column grid, and Select multiple.
- * Tapping Camera opens the full-screen recorder with Sounds pill, Flip/Flash/Timer/Speed rail,
- * 3m/60s/15s/Photo mode selector, Effects button, concentric shutter, and Upload gallery button.
+ * @description Professional TikTok-style Create & Live Camera Studio for HopPic.
+ * Features a live filtered HTML5 Canvas renderer (baking 25+ Snapchat-style funny face,
+ * AR prop, pixel/glitch/VHS FX, and color filters straight into photos/videos via captureStream),
+ * real illustrated FilterThumbnail grid (no flat gradient boxes, no horizontal scroll strips),
+ * dedicated camera stream attachment fixing black previews, multi-segment progress bar,
+ * speed/timer/flip/ring-light controls, and clean device media picker.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ import {
   Music2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Timer,
   Upload,
@@ -26,7 +28,14 @@ import {
   Zap,
   ZapOff,
 } from 'lucide-react';
-import { CURATED_SOUNDS, getVideoFilterCss, VIDEO_FILTERS } from '../shared/videoRules';
+import { renderFilterFrame } from '../lib/faceFilterRenderer';
+import {
+  FACE_FILTERS,
+  type FaceFilterCategory,
+  getFaceFiltersByCategory,
+} from '../shared/faceFilters';
+import { CURATED_SOUNDS, getVideoFilterCss } from '../shared/videoRules';
+import { FilterThumbnail } from './FilterThumbnail';
 
 export interface PickedMediaItem {
   id: string;
@@ -56,19 +65,16 @@ const DURATION_MODES: Array<{ id: '3m' | '60s' | '15s' | 'photo'; label: string;
   { id: 'photo', label: 'Photo', maxSec: 0 },
 ];
 
-const SPEED_OPTIONS = [0.5, 1, 2] as const;
-const TIMER_OPTIONS = [0, 3, 10] as const;
-
-const EFFECT_GRADIENTS: string[] = [
-  'from-sky-400 via-indigo-500 to-purple-600',
-  'from-pink-400 via-rose-500 to-orange-400',
-  'from-emerald-400 via-teal-500 to-cyan-600',
-  'from-amber-400 via-orange-500 to-red-600',
-  'from-violet-400 via-fuchsia-500 to-pink-500',
-  'from-slate-300 via-slate-500 to-slate-800',
-  'from-cyan-300 via-blue-500 to-indigo-700',
-  'from-lime-300 via-emerald-500 to-teal-700',
+const FILTER_CATEGORIES: Array<{ id: FaceFilterCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'funny', label: 'Funny' },
+  { id: 'ar', label: 'AR' },
+  { id: 'fx', label: 'FX' },
+  { id: 'color', label: 'Color' },
 ];
+
+const SPEED_OPTIONS = [0.3, 0.5, 1, 2, 3] as const;
+const TIMER_OPTIONS = [0, 3, 10] as const;
 
 function formatBytesShort(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -90,12 +96,13 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
   const [pickedItems, setPickedItems] = useState<PickedMediaItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeFilterId, setActiveFilterId] = useState<string>('none');
+  const [filterCat, setFilterCat] = useState<FaceFilterCategory>('all');
   const [selectedSoundTitle, setSelectedSoundTitle] = useState<string>('Original Audio');
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
   const [effectsDrawerOpen, setEffectsDrawerOpen] = useState(false);
 
   // Camera state
-  const [durationMode, setDurationMode] = useState<'3m' | '60s' | '15s' | 'photo'>('photo');
+  const [durationMode, setDurationMode] = useState<'3m' | '60s' | '15s' | 'photo'>('15s');
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [flashOn, setFlashOn] = useState(false);
   const [timerSec, setTimerSec] = useState<(typeof TIMER_OPTIONS)[number]>(0);
@@ -103,18 +110,31 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
   const [countdown, setCountdown] = useState<number | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [segments, setSegments] = useState<Array<{ blob: Blob; durationSec: number }>>([]);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [flashPulse, setFlashPulse] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hiddenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const segStartRef = useRef<number>(0);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pickedUrlsRef = useRef<string[]>([]);
+  const activeFilterRef = useRef<string>(activeFilterId);
+  activeFilterRef.current = activeFilterId;
+  const facingModeRef = useRef<'user' | 'environment'>(facingMode);
+  facingModeRef.current = facingMode;
+
+  const visibleFilters = useMemo(() => getFaceFiltersByCategory(filterCat), [filterCat]);
+  const filterCss = useMemo(() => getVideoFilterCss(activeFilterId), [activeFilterId]);
+  const maxDurationSec = DURATION_MODES.find((d) => d.id === durationMode)?.maxSec || 15;
+  const totalRecordedSec = segments.reduce((acc, s) => acc + s.durationSec, 0) + (isRecording ? recordSeconds : 0);
 
   useEffect(() => {
     return () => {
@@ -134,6 +154,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    setCameraStream(null);
     setCameraReady(false);
   }
 
@@ -141,24 +162,35 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
     stopCameraStream();
     setCameraError(null);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Camera preview unavailable on this device — tap Upload to pick media.');
+      setCameraError('Camera unavailable on this device. Tap Upload to select a clip.');
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: nextFacing },
-        audio: durationMode !== 'photo',
-      });
-      streamRef.current = stream;
-      setCameraReady(true);
-      window.setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
+      let stream: MediaStream | null = null;
+      // Separate video first with ideal facingMode, then fallback to generic video
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: nextFacing }, width: { ideal: 1080 }, height: { ideal: 1920 } },
+          audio: durationMode !== 'photo',
+        });
+      } catch {
+        const videoOnly = await navigator.mediaDevices
+          .getUserMedia({ video: { facingMode: { ideal: nextFacing } }, audio: false })
+          .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
+        const audioOnly =
+          durationMode !== 'photo'
+            ? await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null)
+            : null;
+        if (audioOnly) {
+          audioOnly.getAudioTracks().forEach((t) => videoOnly.addTrack(t));
         }
-      }, 30);
+        stream = videoOnly;
+      }
+      streamRef.current = stream;
+      setCameraStream(new MediaStream(stream.getTracks()));
+      setCameraReady(true);
     } catch {
-      setCameraError('Camera permission not granted — previewing studio canvas.');
+      setCameraError('Camera permission denied. Allow camera access or tap Retry.');
     }
   }
 
@@ -169,6 +201,47 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
       stopCameraStream();
     }
   }, [screen, facingMode]);
+
+  // Dedicated effect attaches live stream to the hidden <video> element once mounted (fixes black camera!)
+  useEffect(() => {
+    const vid = hiddenVideoRef.current;
+    if (!vid) return;
+    if (cameraStream && cameraStream.getVideoTracks().length > 0) {
+      vid.srcObject = cameraStream;
+      vid.muted = true;
+      vid.play().catch(() => {});
+    } else {
+      vid.srcObject = null;
+    }
+  }, [cameraStream, screen]);
+
+  // Real-time filtered canvas loop (supports live preview + captureStream baking)
+  useEffect(() => {
+    if (screen !== 'camera') return;
+    let rafId = 0;
+    const draw = () => {
+      const canvas = previewCanvasRef.current;
+      const vid = hiddenVideoRef.current;
+      if (canvas) {
+        const w = 720;
+        const h = 1280;
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          renderFilterFrame(ctx, vid, w, h, activeFilterRef.current, {
+            mirror: facingModeRef.current === 'user',
+            timeSec: performance.now() / 1000,
+          });
+        }
+      }
+      rafId = window.requestAnimationFrame(draw);
+    };
+    rafId = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [screen]);
 
   function handleAddFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
@@ -211,15 +284,8 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
     });
   }, [pickedItems, mediaTab]);
 
-  const filterCss = useMemo(() => getVideoFilterCss(activeFilterId), [activeFilterId]);
-
   function handleNextFromPicker() {
     const chosen = pickedItems.filter((item) => selectedIds.includes(item.id));
-    if (chosen.length === 0) {
-      // Fall back straight into studio upload form
-      onContinueToPublish({ files: [], filterId: activeFilterId, soundTitle: selectedSoundTitle });
-      return;
-    }
     onContinueToPublish({
       files: chosen.map((c) => c.file),
       filterId: activeFilterId,
@@ -232,23 +298,10 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
       setFlashPulse(true);
       window.setTimeout(() => setFlashPulse(false), 180);
     }
-    const canvas = document.createElement('canvas');
-    const videoEl = videoRef.current;
-    canvas.width = videoEl?.videoWidth || 720;
-    canvas.height = videoEl?.videoHeight || 1280;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      if (videoEl && cameraReady) {
-        ctx.filter = filterCss || 'none';
-        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-      } else {
-        const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-        g.addColorStop(0, '#5B193D');
-        g.addColorStop(0.5, '#2E1848');
-        g.addColorStop(1, '#1A3B7A');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
+    const canvas = previewCanvasRef.current || document.createElement('canvas');
+    if (canvas.width === 0 || canvas.height === 0) {
+      canvas.width = 720;
+      canvas.height = 1280;
     }
     canvas.toBlob(
       (blob) => {
@@ -261,7 +314,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
         });
       },
       'image/jpeg',
-      0.9,
+      0.92,
     );
   }
 
@@ -275,37 +328,46 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
       }
       return;
     }
-    if (!streamRef.current || typeof MediaRecorder === 'undefined') {
+    const canvas = previewCanvasRef.current;
+    if (!canvas || typeof MediaRecorder === 'undefined') {
       triggerCapturePhoto();
       return;
     }
     try {
+      let recordStream: MediaStream;
+      if (typeof canvas.captureStream === 'function') {
+        const videoStream = canvas.captureStream(30);
+        const audioTracks = streamRef.current?.getAudioTracks() || [];
+        recordStream = new MediaStream([...videoStream.getVideoTracks(), ...audioTracks]);
+      } else if (streamRef.current) {
+        recordStream = streamRef.current;
+      } else {
+        triggerCapturePhoto();
+        return;
+      }
       chunksRef.current = [];
-      const mr = new MediaRecorder(streamRef.current);
+      segStartRef.current = Date.now();
+      const mr = new MediaRecorder(recordStream);
       recorderRef.current = mr;
       mr.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       mr.onstop = () => {
+        const segDur = Math.max(0.5, (Date.now() - segStartRef.current) / 1000);
         const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'video/webm' });
-        const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-        const file = new File([blob], `hoppic-clip-${Date.now()}.${ext}`, {
-          type: blob.type || 'video/webm',
-        });
-        onContinueToPublish({
-          files: [file],
-          filterId: activeFilterId,
-          soundTitle: selectedSoundTitle,
-        });
+        if (blob.size > 0) {
+          setSegments((prev) => [...prev, { blob, durationSec: segDur }]);
+        }
+        setRecordSeconds(0);
       };
       mr.start();
       setIsRecording(true);
       setRecordSeconds(0);
-      const maxSec = DURATION_MODES.find((d) => d.id === durationMode)?.maxSec || 60;
       recordTimerRef.current = setInterval(() => {
         setRecordSeconds((s) => {
-          const next = s + 1;
-          if (maxSec > 0 && next >= maxSec) {
+          const next = s + 0.1;
+          const already = segments.reduce((acc, seg) => acc + seg.durationSec, 0);
+          if (maxDurationSec > 0 && already + next >= maxDurationSec) {
             mr.stop();
             setIsRecording(false);
             if (recordTimerRef.current) {
@@ -315,10 +377,26 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           }
           return next;
         });
-      }, 1000);
+      }, 100);
     } catch {
       triggerCapturePhoto();
     }
+  }
+
+  function handleFinishSegments() {
+    if (segments.length === 0) return;
+    const type = segments[0].blob.type || 'video/webm';
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const merged = new Blob(
+      segments.map((s) => s.blob),
+      { type },
+    );
+    const file = new File([merged], `hoppic-clip-${Date.now()}.${ext}`, { type });
+    onContinueToPublish({
+      files: [file],
+      filterId: activeFilterId,
+      soundTitle: selectedSoundTitle,
+    });
   }
 
   function handleShutterPress() {
@@ -348,7 +426,6 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
     else startOrStopRecording();
   }
 
-  // Hidden real device file picker input
   const hiddenFileInput = (
     <input
       ref={fileInputRef}
@@ -364,146 +441,130 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
   );
 
   // ============================================================================
-  // SCREEN 1: MEDIA PICKER (matches Screenshot_20261219-151449_bbed2e00.png)
+  // SCREEN 1: TIKTOK-STYLE MEDIA PICKER (zero horizontal scrolling strips)
   // ============================================================================
   if (screen === 'picker') {
     return (
       <div
         role="dialog"
         aria-label="Create and upload media"
-        className="fixed inset-0 z-[70] flex flex-col bg-black text-white"
+        className="hp-page-enter fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-[#06090f] text-white"
       >
         {hiddenFileInput}
 
-        {/* Top Bar with Close X */}
-        <div className="flex items-center justify-between px-4 pt-3 pb-2">
+        <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close create screen"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/10"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-white hover:bg-white/10"
           >
-            <X className="h-6 w-6" />
+            <X className="h-5 w-5" />
           </button>
-          <span className="text-sm font-semibold tracking-tight text-white/90">New Post</span>
+          <span className="text-sm font-bold tracking-tight">Create Post</span>
           <button
             type="button"
             onClick={() => onContinueToPublish({ files: [], filterId: activeFilterId, soundTitle: selectedSoundTitle })}
-            className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#00CFFF] hover:bg-white/10"
+            className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15"
           >
-            Studio Form
+            Details Form
           </button>
         </div>
 
-        {/* Full-Width Rounded Camera Card Button */}
-        <div className="px-4 pt-1">
+        <div className="grid grid-cols-2 gap-2.5 px-4 pt-1">
           <button
             type="button"
-            onClick={() => setScreen('camera')}
-            className="flex h-24 w-full flex-col items-center justify-center gap-1.5 rounded-2xl bg-[#1C1C22] text-white transition-colors hover:bg-[#26262E] active:scale-[0.99]"
+            onClick={() => {
+              setEffectsDrawerOpen(false);
+              setScreen('camera');
+            }}
+            className="flex h-20 flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#121926] text-white transition hover:bg-[#1a2436] active:scale-[0.98]"
           >
-            <Camera className="h-7 w-7 fill-white text-[#1C1C22]" />
-            <span className="text-sm font-semibold">Camera</span>
+            <Camera className="h-6 w-6 text-[#00CFFF]" />
+            <span className="text-xs font-bold">Open Camera</span>
           </button>
-        </div>
-
-        {/* Horizontal Effects Strip */}
-        <div className="mt-3 flex gap-2.5 overflow-x-auto no-scrollbar px-4 pb-1">
-          <button
-            type="button"
-            onClick={() => setActiveFilterId('none')}
-            className={`flex h-20 w-[70px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-xl border transition-colors ${
-              activeFilterId === 'none'
-                ? 'border-white bg-[#23232A]'
-                : 'border-white/10 bg-[#18181E] hover:bg-[#22222A]'
-            }`}
-          >
-            <Sparkles className="h-6 w-6 text-white" />
-            <span className="text-[11px] font-semibold">Effects</span>
-          </button>
-          {VIDEO_FILTERS.filter((f) => f.id !== 'none').map((filter, idx) => {
-            const active = activeFilterId === filter.id;
-            return (
-              <button
-                key={filter.id}
-                type="button"
-                onClick={() => setActiveFilterId(filter.id)}
-                className={`relative h-20 w-[70px] shrink-0 overflow-hidden rounded-xl border-2 transition-transform active:scale-95 ${
-                  active ? 'border-[#00CFFF]' : 'border-transparent'
-                }`}
-              >
-                <div
-                  className={`h-full w-full bg-gradient-to-br ${EFFECT_GRADIENTS[idx % EFFECT_GRADIENTS.length]}`}
-                  style={{ filter: getVideoFilterCss(filter.id) }}
-                />
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1 py-1 text-[10px] font-semibold truncate">
-                  {filter.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* All ▾ + File size toggle row */}
-        <div className="mt-3 flex items-center justify-between px-4">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 text-base font-bold text-white"
+            className="flex h-20 flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#121926] text-white transition hover:bg-[#1a2436] active:scale-[0.98]"
           >
-            <span>All</span>
-            <ChevronDown className="h-4 w-4 text-white/80" />
+            <Upload className="h-6 w-6 text-emerald-400" />
+            <span className="text-xs font-bold">Choose from Device</span>
           </button>
+        </div>
+
+        {/* Filter preview grid (shows real illustrated faces, zero flat color boxes, zero horizontal scroll) */}
+        <div className="mt-3 px-4">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Quick Filter ({FACE_FILTERS.find((f) => f.id === activeFilterId)?.label || 'Original'})
+            </span>
+            <button
+              type="button"
+              onClick={() => setEffectsDrawerOpen((v) => !v)}
+              className="text-[11px] font-semibold text-[#00CFFF]"
+            >
+              {effectsDrawerOpen ? 'Hide all' : `All ${FACE_FILTERS.length} filters`}
+            </button>
+          </div>
+          <div className="grid grid-cols-5 gap-2">
+            {(effectsDrawerOpen ? FACE_FILTERS : FACE_FILTERS.slice(0, 5)).map((f) => {
+              const active = activeFilterId === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setActiveFilterId(f.id)}
+                  className={`flex flex-col items-center gap-1 rounded-xl border p-1 transition ${
+                    active ? 'border-[#00CFFF] bg-[#00CFFF]/10' : 'border-white/5 bg-[#101622] hover:border-white/20'
+                  }`}
+                >
+                  <FilterThumbnail filter={f} size="sm" />
+                  <span className="w-full truncate text-center text-[10px] font-semibold">{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* All | Videos | Photos + File size toggle */}
+        <div className="mt-3 flex items-center justify-between border-b border-white/10 px-4 pb-2">
+          <div className="flex items-center gap-4">
+            {(['all', 'videos', 'photos'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setMediaTab(t)}
+                className={`relative pb-1 text-xs font-bold capitalize transition ${
+                  mediaTab === t ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t}
+                {mediaTab === t && (
+                  <span className="absolute inset-x-0 -bottom-[9px] h-[2px] rounded-full bg-[#00CFFF]" />
+                )}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => setShowFileSize((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-              showFileSize ? 'bg-white text-black' : 'bg-[#222228] text-white/90 hover:bg-[#2C2C34]'
-            }`}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300"
           >
-            <span>File size</span>
             <EyeOff className="h-3.5 w-3.5" />
+            <span>{showFileSize ? 'Hide sizes' : 'File sizes'}</span>
           </button>
         </div>
 
-        {/* All | Videos | Photos tabs */}
-        <div className="mt-2 grid grid-cols-3 border-b border-white/10">
-          {([
-            { id: 'all', label: 'All' },
-            { id: 'videos', label: 'Videos' },
-            { id: 'photos', label: 'Photos' },
-          ] as const).map((t) => {
-            const active = mediaTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setMediaTab(t.id)}
-                className={`relative py-2.5 text-sm font-semibold transition-colors ${
-                  active ? 'text-white' : 'text-white/55 hover:text-white/85'
-                }`}
-              >
-                {t.label}
-                {active && (
-                  <span className="absolute inset-x-4 bottom-0 h-[2.5px] rounded-full bg-white" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         {/* 3-Column Media Grid */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-black">
-          <div className="grid grid-cols-3 gap-[2px] p-[2px]">
-            {/* Add from Device tile */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-1">
+          <div className="grid grid-cols-3 gap-1">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex aspect-square flex-col items-center justify-center gap-1.5 bg-[#16161C] text-white/85 hover:bg-[#202028]"
+              className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-[#101622] text-slate-300 hover:bg-[#161f30]"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10">
-                <Plus className="h-5 w-5" />
-              </div>
+              <Plus className="h-6 w-6" />
               <span className="text-[11px] font-semibold">Add Media</span>
             </button>
 
@@ -515,7 +576,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => toggleSelectItem(item.id)}
-                  className="relative aspect-square overflow-hidden bg-[#121216] text-left"
+                  className="relative aspect-square overflow-hidden rounded-xl bg-[#101622] text-left"
                 >
                   {item.kind === 'video' ? (
                     <video
@@ -536,14 +597,14 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   <span
                     className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 text-[11px] font-bold ${
                       selected
-                        ? 'border-white bg-[#00CFFF] text-[#071426]'
-                        : 'border-white/90 bg-black/30 text-transparent'
+                        ? 'border-white bg-[#00CFFF] text-[#06101f]'
+                        : 'border-white/90 bg-black/40 text-transparent'
                     }`}
                   >
                     {selected ? (selectMultiple ? selIdx + 1 : <Check className="h-3.5 w-3.5" />) : ''}
                   </span>
                   {item.kind === 'video' && (
-                    <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    <span className="absolute bottom-1.5 right-1.5 rounded bg-black/70 p-1 text-white">
                       <Film className="h-3 w-3" />
                     </span>
                   )}
@@ -561,43 +622,40 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                 <button
                   type="button"
                   onClick={() => setScreen('camera')}
-                  className="flex aspect-square flex-col items-center justify-center gap-1.5 bg-[#121218] text-white/60 hover:bg-[#1A1A22]"
+                  className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-[#0c121d] text-slate-400 hover:bg-[#141d2e]"
                 >
-                  <Camera className="h-6 w-6" />
-                  <span className="text-[11px]">Record Video</span>
+                  <Camera className="h-5 w-5" />
+                  <span className="text-[11px]">Record</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex aspect-square flex-col items-center justify-center gap-1.5 bg-[#121218] text-white/60 hover:bg-[#1A1A22]"
+                  className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-[#0c121d] text-slate-400 hover:bg-[#141d2e]"
                 >
-                  <ImageIcon className="h-6 w-6" />
-                  <span className="text-[11px]">Pick Photos</span>
+                  <ImageIcon className="h-5 w-5" />
+                  <span className="text-[11px]">Photos</span>
                 </button>
               </>
             )}
           </div>
         </div>
 
-        {/* Bottom Bar: Select multiple + Next */}
-        <div className="flex items-center justify-between border-t border-white/10 bg-black px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center justify-between border-t border-white/10 bg-[#06090f] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           <button
             type="button"
             onClick={() => {
               const next = !selectMultiple;
               setSelectMultiple(next);
-              if (!next && selectedIds.length > 1) {
-                setSelectedIds([selectedIds[0]]);
-              }
+              if (!next && selectedIds.length > 1) setSelectedIds([selectedIds[0]]);
             }}
-            className="inline-flex items-center gap-2.5 text-sm font-semibold text-white"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-white"
           >
             <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full border-2 transition-colors ${
-                selectMultiple ? 'border-[#00CFFF] bg-[#00CFFF] text-[#071426]' : 'border-white/80 bg-transparent'
+              className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+                selectMultiple ? 'border-[#00CFFF] bg-[#00CFFF] text-[#06101f]' : 'border-white/75'
               }`}
             >
-              {selectMultiple && <Check className="h-3.5 w-3.5" />}
+              {selectMultiple && <Check className="h-3 w-3" />}
             </span>
             <span>Select multiple</span>
           </button>
@@ -605,11 +663,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           <button
             type="button"
             onClick={handleNextFromPicker}
-            className={`min-h-[40px] rounded-full px-6 text-sm font-bold transition-colors ${
-              selectedIds.length > 0
-                ? 'bg-[#FF2D55] text-white hover:bg-[#ff4266]'
-                : 'bg-white/15 text-white/90 hover:bg-white/25'
-            }`}
+            className="min-h-[42px] rounded-xl bg-[#1677FF] px-6 text-xs font-bold text-white hover:brightness-110"
           >
             {selectedIds.length > 0 ? `Next (${selectedIds.length})` : 'Next'}
           </button>
@@ -619,103 +673,108 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
   }
 
   // ============================================================================
-  // SCREEN 2: FULL-SCREEN LIVE CAMERA (matches Screenshot_20261219-151440_8aa18bcc.png)
+  // SCREEN 2: FULL-SCREEN LIVE CAMERA (Real-time Canvas Face Filters + Segments)
   // ============================================================================
   return (
     <div
       role="dialog"
       aria-label="Live Camera Recorder"
-      className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#140A1E] text-white"
+      className="hp-page-enter fixed inset-0 z-[70] flex h-[100dvh] flex-col overflow-hidden bg-[#06101f] text-white"
     >
       {hiddenFileInput}
 
-      {/* Full-Bleed Camera Feed or Stylish Ambient Gradient */}
+      {/* Hidden source video element that feeds the real-time filtered canvas */}
+      <video
+        ref={hiddenVideoRef}
+        autoPlay
+        playsInline
+        muted
+        className="pointer-events-none fixed left-[-9999px] top-[-9999px] h-1 w-1 opacity-0"
+      />
+
+      {/* Full-Bleed Real-Time Filtered Canvas */}
       <div className="absolute inset-0">
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          style={{
-            filter: filterCss,
-            transform: facingMode === 'user' ? 'scaleX(-1)' : undefined,
-          }}
-          className={`h-full w-full object-cover transition-opacity duration-300 ${
-            cameraReady ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-        {!cameraReady && (
-          <div
-            className="absolute inset-0 bg-gradient-to-b from-[#5B163C] via-[#662354] to-[#2343A8]"
-            style={{ filter: filterCss }}
-          />
+        <canvas ref={previewCanvasRef} className="h-full w-full object-cover" />
+        {flashPulse && <div className="pointer-events-none absolute inset-0 bg-white/90" />}
+        {flashOn && !flashPulse && facingMode === 'user' && (
+          <div className="pointer-events-none absolute inset-0 ring-[16px] ring-inset ring-white/30" />
         )}
-        {flashPulse && <div className="absolute inset-0 bg-white/85 pointer-events-none" />}
       </div>
 
-      {/* Top Overlay: Close X + Sounds Pill */}
-      <div className="relative z-10 flex items-center justify-between px-4 pt-4">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close camera"
-          className="flex h-10 w-10 items-center justify-center rounded-full text-white drop-shadow hover:bg-black/25"
-        >
-          <X className="h-6 w-6" />
-        </button>
+      {/* Multi-segment progress bar at very top */}
+      <div className="relative z-10 px-3 pt-[max(0.6rem,env(safe-area-inset-top))]">
+        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+          {segments.map((seg, i) => (
+            <div
+              key={`seg_${i}`}
+              className="h-full border-r border-black/60 bg-[#00CFFF]"
+              style={{ width: `${Math.min(100, (seg.durationSec / Math.max(1, maxDurationSec)) * 100)}%` }}
+            />
+          ))}
+          {isRecording && (
+            <div
+              className="h-full bg-rose-500"
+              style={{ width: `${Math.min(100, (recordSeconds / Math.max(1, maxDurationSec)) * 100)}%` }}
+            />
+          )}
+        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEffectsDrawerOpen(false);
-            setSoundDrawerOpen((v) => !v);
-          }}
-          className="inline-flex min-h-[38px] max-w-[200px] items-center gap-2 rounded-full bg-black/45 px-4 text-sm font-semibold text-white backdrop-blur-md hover:bg-black/60"
-        >
-          <Music2 className="h-4 w-4 shrink-0" />
-          <span className="truncate">{selectedSoundTitle === 'Original Audio' ? 'Sounds' : selectedSoundTitle}</span>
-        </button>
+        <div className="mt-2.5 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close camera"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40 text-white hover:bg-black/60"
+          >
+            <X className="h-5 w-5" />
+          </button>
 
-        <div className="w-10" aria-hidden="true" />
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEffectsDrawerOpen(false);
+              setSoundDrawerOpen((v) => !v);
+            }}
+            className="inline-flex min-h-[38px] max-w-[190px] items-center gap-2 rounded-xl bg-black/45 px-3.5 text-xs font-semibold text-white hover:bg-black/60"
+          >
+            <Music2 className="h-4 w-4 shrink-0 text-[#00CFFF]" />
+            <span className="truncate">{selectedSoundTitle === 'Original Audio' ? 'Add Sound' : selectedSoundTitle}</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
+          </button>
 
-      {/* Recording Time Indicator */}
-      {isRecording && (
-        <div className="relative z-10 mx-auto mt-3 inline-flex items-center gap-2 rounded-full bg-rose-600/90 px-3 py-1 font-mono-nums text-xs font-bold shadow">
-          <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-          <span>
-            {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, '0')}
+          <span className="w-10 text-right font-mono-nums text-[11px] font-bold text-white/90">
+            {totalRecordedSec > 0 ? `${totalRecordedSec.toFixed(0)}s` : ''}
           </span>
         </div>
-      )}
+      </div>
 
       {/* Countdown Overlay */}
       {countdown !== null && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-          <span className="text-8xl font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)] animate-pulse">
+          <span className="text-8xl font-black text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.7)] animate-pulse">
             {countdown}
           </span>
         </div>
       )}
 
-      {/* Right Vertical Tool Rail: Flip, Flash, Timer, Speed */}
-      <div className="absolute right-3 top-16 z-10 flex flex-col items-center gap-5">
+      {/* Right Vertical Tool Rail */}
+      <div className="absolute right-3 top-24 z-10 flex flex-col items-center gap-4">
         <button
           type="button"
           onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
-          className="flex flex-col items-center gap-1 text-white drop-shadow"
+          className="flex flex-col items-center gap-0.5 text-white"
         >
-          <RefreshCw className="h-6 w-6" />
-          <span className="text-[11px] font-semibold">Flip</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40">
+            <RefreshCw className="h-5 w-5" />
+          </span>
+          <span className="text-[10px] font-semibold">Flip</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setFlashOn((f) => !f)}
-          className="flex flex-col items-center gap-1 text-white drop-shadow"
-        >
-          {flashOn ? <Zap className="h-6 w-6 text-amber-300" /> : <ZapOff className="h-6 w-6" />}
-          <span className="text-[11px] font-semibold">{flashOn ? 'On' : 'Off'}</span>
+        <button type="button" onClick={() => setFlashOn((f) => !f)} className="flex flex-col items-center gap-0.5 text-white">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40">
+            {flashOn ? <Zap className="h-5 w-5 text-amber-300" /> : <ZapOff className="h-5 w-5" />}
+          </span>
+          <span className="text-[10px] font-semibold">{flashOn ? 'Light' : 'Flash'}</span>
         </button>
 
         <button
@@ -724,10 +783,12 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
             const idx = TIMER_OPTIONS.indexOf(timerSec);
             setTimerSec(TIMER_OPTIONS[(idx + 1) % TIMER_OPTIONS.length]);
           }}
-          className="flex flex-col items-center gap-1 text-white drop-shadow"
+          className="flex flex-col items-center gap-0.5 text-white"
         >
-          <Timer className={`h-6 w-6 ${timerSec > 0 ? 'text-[#00CFFF]' : ''}`} />
-          <span className="text-[11px] font-semibold">{timerSec > 0 ? `${timerSec}s` : 'Timer'}</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40">
+            <Timer className={`h-5 w-5 ${timerSec > 0 ? 'text-[#00CFFF]' : ''}`} />
+          </span>
+          <span className="text-[10px] font-semibold">{timerSec > 0 ? `${timerSec}s` : 'Timer'}</span>
         </button>
 
         <button
@@ -736,26 +797,35 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
             const idx = SPEED_OPTIONS.indexOf(speed);
             setSpeed(SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length]);
           }}
-          className="flex flex-col items-center gap-1 text-white drop-shadow"
+          className="flex flex-col items-center gap-0.5 text-white"
         >
-          <Gauge className={`h-6 w-6 ${speed !== 1 ? 'text-[#00CFFF]' : ''}`} />
-          <span className="text-[11px] font-semibold">{speed}x</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40">
+            <Gauge className={`h-5 w-5 ${speed !== 1 ? 'text-[#00CFFF]' : ''}`} />
+          </span>
+          <span className="text-[10px] font-semibold">{speed}x</span>
         </button>
       </div>
 
-      {/* Camera error hint */}
-      {cameraError && (
-        <div className="relative z-10 mx-auto mt-auto mb-2 max-w-xs rounded-full bg-black/45 px-3.5 py-1 text-center text-[11px] text-white/85 backdrop-blur-md">
-          {cameraError}
+      {/* Camera error hint + retry */}
+      {cameraError && !cameraReady && (
+        <div className="relative z-10 mx-auto mt-auto mb-3 flex max-w-xs flex-col items-center gap-2 rounded-2xl border border-white/15 bg-black/65 px-4 py-3 text-center">
+          <p className="text-xs text-slate-200">{cameraError}</p>
+          <button
+            type="button"
+            onClick={() => void startCamera(facingMode)}
+            className="rounded-lg bg-[#1677FF] px-3.5 py-1.5 text-xs font-bold text-white"
+          >
+            Retry Camera
+          </button>
         </div>
       )}
 
-      {/* Optional Sound Picker Drawer */}
+      {/* Sound Picker Drawer */}
       {soundDrawerOpen && (
-        <div className="absolute inset-x-3 bottom-44 z-20 max-h-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#0D1322]/95 p-3 backdrop-blur-md">
+        <div className="absolute inset-x-3 bottom-44 z-20 max-h-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#091526]/95 p-3">
           <div className="mb-2 flex items-center justify-between text-xs font-bold">
             <span>Select Sound</span>
-            <button type="button" onClick={() => setSoundDrawerOpen(false)} className="text-white/70">
+            <button type="button" onClick={() => setSoundDrawerOpen(false)} className="text-[#00CFFF]">
               Done
             </button>
           </div>
@@ -768,8 +838,8 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   setSelectedSoundTitle(s.title);
                   setSoundDrawerOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
-                  selectedSoundTitle === s.title ? 'bg-[#00CFFF]/20 text-[#00CFFF] font-bold' : 'hover:bg-white/10'
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs ${
+                  selectedSoundTitle === s.title ? 'bg-[#1677FF]/25 text-[#7cc4ff] font-bold' : 'hover:bg-white/10'
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
@@ -783,56 +853,67 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
         </div>
       )}
 
-      {/* Optional Effects Drawer */}
+      {/* Real Illustrated Face Filters Grid Drawer (NO horizontal scroll, NO flat gradients!) */}
       {effectsDrawerOpen && (
-        <div className="absolute inset-x-3 bottom-44 z-20 rounded-2xl border border-white/15 bg-[#0D1322]/95 p-3 backdrop-blur-md">
-          <div className="mb-2 flex items-center justify-between text-xs font-bold">
-            <span>Effects</span>
-            <button type="button" onClick={() => setEffectsDrawerOpen(false)} className="text-white/70">
+        <div className="absolute inset-x-3 bottom-44 z-20 max-h-[42dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#091526]/96 p-3">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-xs font-bold">Face Filters & Effects</span>
+            <button type="button" onClick={() => setEffectsDrawerOpen(false)} className="text-xs font-semibold text-[#00CFFF]">
               Done
             </button>
           </div>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
-            {VIDEO_FILTERS.map((f, idx) => (
+          <div className="mb-3 grid grid-cols-5 gap-1">
+            {FILTER_CATEGORIES.map((c) => (
               <button
-                key={f.id}
+                key={c.id}
                 type="button"
-                onClick={() => setActiveFilterId(f.id)}
-                className={`flex h-14 w-14 shrink-0 flex-col items-center justify-end overflow-hidden rounded-xl border-2 bg-gradient-to-br ${
-                  EFFECT_GRADIENTS[idx % EFFECT_GRADIENTS.length]
-                } ${activeFilterId === f.id ? 'border-[#00CFFF]' : 'border-transparent'}`}
+                onClick={() => setFilterCat(c.id)}
+                className={`min-h-[32px] rounded-lg text-[11px] font-bold transition ${
+                  filterCat === c.id ? 'bg-[#1677FF] text-white' : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                }`}
               >
-                <span className="w-full bg-black/60 py-0.5 text-center text-[9px] font-bold truncate">
-                  {f.label}
-                </span>
+                {c.label}
               </button>
             ))}
+          </div>
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
+            {visibleFilters.map((f) => {
+              const active = activeFilterId === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setActiveFilterId(f.id)}
+                  className={`flex flex-col items-center gap-1 rounded-xl border p-1 transition ${
+                    active ? 'border-[#00CFFF] bg-[#00CFFF]/15' : 'border-white/5 bg-white/[0.04] hover:border-white/20'
+                  }`}
+                >
+                  <FilterThumbnail filter={f} size="sm" />
+                  <span className="w-full truncate text-center text-[10px] font-semibold">{f.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Bottom Controls: Mode Switcher + Shutter Row */}
-      <div className="relative z-10 mt-auto pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4">
-        {/* 3m | 60s | 15s | Photo */}
-        <div className="mb-5 flex items-center justify-center gap-2">
-          {DURATION_MODES.map((m) => {
-            const active = durationMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setDurationMode(m.id)}
-                className={`min-h-[32px] rounded-full px-3.5 text-sm font-bold transition-all ${
-                  active ? 'bg-white text-black shadow' : 'text-white/90 hover:text-white'
-                }`}
-              >
-                {m.label}
-              </button>
-            );
-          })}
+      {/* Bottom Controls: Mode Switcher + Shutter Row + Segment Actions */}
+      <div className="relative z-10 mt-auto pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
+        <div className="mb-4 flex items-center justify-center gap-1.5">
+          {DURATION_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setDurationMode(m.id)}
+              className={`min-h-[32px] rounded-xl px-3.5 text-xs font-bold transition ${
+                durationMode === m.id ? 'bg-white text-[#06101f]' : 'bg-black/35 text-white/90 hover:bg-black/50'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
 
-        {/* Effects | Concentric Shutter | Upload */}
         <div className="flex items-center justify-around px-6">
           <button
             type="button"
@@ -840,23 +921,21 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
               setSoundDrawerOpen(false);
               setEffectsDrawerOpen((v) => !v);
             }}
-            className="flex flex-col items-center gap-1.5"
+            className="flex flex-col items-center gap-1"
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-white/70 bg-gradient-to-br from-pink-400 via-purple-500 to-cyan-500 shadow">
-              <Sparkles className="h-5 w-5 text-white" />
-            </div>
-            <span className="text-xs font-semibold text-white drop-shadow">Effects</span>
+            <span className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${effectsDrawerOpen ? 'border-[#00CFFF] bg-[#00CFFF]/20' : 'border-white/30 bg-black/40'}`}>
+              <Sparkles className="h-5 w-5 text-[#00CFFF]" />
+            </span>
+            <span className="text-[11px] font-semibold">Filters</span>
           </button>
 
           <button
             type="button"
             onClick={handleShutterPress}
-            aria-label={
-              durationMode === 'photo' ? 'Take photo' : isRecording ? 'Stop recording' : 'Start recording'
-            }
-            className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white p-1 shadow-xl active:scale-95 transition-transform"
+            aria-label={durationMode === 'photo' ? 'Take photo' : isRecording ? 'Stop recording' : 'Start recording'}
+            className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-4 border-white p-1.5 shadow-xl transition active:scale-95"
           >
-            <div
+            <span
               className={`h-full w-full transition-all ${
                 isRecording
                   ? 'scale-50 rounded-xl bg-rose-500'
@@ -867,16 +946,33 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
             />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setScreen('picker')}
-            className="flex flex-col items-center gap-1.5"
-          >
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-white/80 bg-gradient-to-br from-sky-400 via-indigo-400 to-amber-300 shadow">
-              <Upload className="h-5 w-5 text-[#071426]" />
+          {segments.length > 0 && !isRecording ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSegments((prev) => prev.slice(0, -1))}
+                aria-label="Undo last clip"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-black/55 text-white hover:bg-black/75"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleFinishSegments}
+                className="flex h-11 items-center gap-1 rounded-xl bg-[#1677FF] px-3.5 text-xs font-bold text-white"
+              >
+                <Check className="h-4 w-4" />
+                <span>Next</span>
+              </button>
             </div>
-            <span className="text-xs font-semibold text-white drop-shadow">Upload</span>
-          </button>
+          ) : (
+            <button type="button" onClick={() => setScreen('picker')} className="flex flex-col items-center gap-1">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/30 bg-black/40">
+                <Upload className="h-5 w-5 text-white" />
+              </span>
+              <span className="text-[11px] font-semibold">Upload</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

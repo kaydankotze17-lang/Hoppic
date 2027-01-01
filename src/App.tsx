@@ -65,6 +65,10 @@ import {
   requestHopPicNotificationPermission,
   showHopPicLocalNotification,
 } from './lib/notifications';
+import {
+  cancelNativeIncomingCallNotification,
+  showNativeIncomingCallNotification,
+} from './lib/nativeApp';
 import { getSavedPublicShareOrigin, rememberLivePublicOrigin } from './lib/share';
 
 const DiscoverView = lazy(() =>
@@ -353,7 +357,11 @@ export default function App() {
     if (live) setPublicShareOrigin(live);
   }, []);
 
+  const incomingInviteRef = useRef<IncomingCallInvite | null>(null);
+  incomingInviteRef.current = incomingInvite;
+
   const handleAcceptInvite = useCallback((invite: IncomingCallInvite) => {
+    cancelNativeIncomingCallNotification();
     setIncomingInvite(null);
     setActiveCall({
       roomId: invite.roomId,
@@ -365,12 +373,34 @@ export default function App() {
   }, []);
 
   const handleDeclineInvite = useCallback((invite: IncomingCallInvite) => {
+    cancelNativeIncomingCallNotification();
     setIncomingInvite(null);
     void apiRequest('/api/calls/end', {
       method: 'POST',
       body: JSON.stringify({ roomId: invite.roomId, targetUserId: invite.fromUserId }),
     }).catch(() => {});
   }, []);
+
+  // Listen for Accept / Decline actions tapped from the Android incoming call notification
+  useEffect(() => {
+    const onNativeCallAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: string; roomId?: string }>).detail;
+      if (!detail || !detail.action) return;
+      const invite = incomingInviteRef.current;
+      if (!invite) {
+        cancelNativeIncomingCallNotification();
+        return;
+      }
+      if (detail.roomId && invite.roomId && detail.roomId !== invite.roomId) return;
+      if (detail.action === 'accept') {
+        handleAcceptInvite(invite);
+      } else if (detail.action === 'decline') {
+        handleDeclineInvite(invite);
+      }
+    };
+    window.addEventListener('hoppic-call-action', onNativeCallAction);
+    return () => window.removeEventListener('hoppic-call-action', onNativeCallAction);
+  }, [handleAcceptInvite, handleDeclineInvite]);
 
   const handleLeaveCall = useCallback(() => {
     setActiveCall((prev) => {
@@ -961,6 +991,7 @@ export default function App() {
           msg.payload
         ) {
           if (msg.type === 'call_end') {
+            cancelNativeIncomingCallNotification();
             setIncomingInvite((inv) =>
               inv && inv.roomId === String(msg.payload?.roomId || '') ? null : inv,
             );
@@ -971,17 +1002,21 @@ export default function App() {
         } else if (msg.type === 'call_invite' && msg.payload) {
           const p = msg.payload;
           if (String(p.fromUserId || '') && String(p.fromUserId) !== currentUser.id) {
+            const roomId = String(p.roomId || '');
+            const mode: 'audio' | 'video' = p.mode === 'video' ? 'video' : 'audio';
+            const callerName = String(p.fromDisplayName || p.fromUsername || 'Friend');
             setIncomingInvite({
-              roomId: String(p.roomId || ''),
-              mode: p.mode === 'video' ? 'video' : 'audio',
+              roomId,
+              mode,
               fromUserId: String(p.fromUserId),
               fromUsername: String(p.fromUsername || 'friend'),
-              fromDisplayName: String(p.fromDisplayName || p.fromUsername || 'Friend'),
+              fromDisplayName: callerName,
               fromAvatarUrl: String(p.fromAvatarUrl || ''),
             });
+            showNativeIncomingCallNotification(roomId, callerName, mode);
             showHopPicLocalNotification(
-              `Incoming ${p.mode === 'video' ? 'Video' : 'Voice'} Call`,
-              `${String(p.fromDisplayName || p.fromUsername || 'Someone')} is calling you on HopPic.`,
+              `Incoming ${mode === 'video' ? 'Video' : 'Voice'} Call`,
+              `${callerName} is calling you on HopPic.`,
             );
           }
         }

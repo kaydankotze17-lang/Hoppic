@@ -662,7 +662,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             {/* Clean Centered TikTok-style Tabs */}
-            <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar border-t border-white/10">
+            <div className="flex flex-wrap items-center justify-center border-t border-white/10">
               <button
                 type="button"
                 onClick={() => setFeedTab('videos')}
