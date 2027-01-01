@@ -2903,11 +2903,18 @@ register('POST', '/api/profile/assets/upload', async (ctx) => {
 register('POST', '/api/profile/clear-recommendations', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
-  ctx.currentUser!.recommendationHistoryCount = 0;
-  ctx.currentUser!.notInterestedVideoIds = [];
-  ctx.currentUser!.notInterestedTags = [];
+  const user = ctx.currentUser!;
+  user.recommendationHistoryCount = 0;
+  user.notInterestedVideoIds = [];
+  user.notInterestedTags = [];
+  user.notInterestedCreatorIds = [];
+  if (user.recState) {
+    user.recState.dislikedCreatorIds = [];
+    user.recState.skippedVideoIds = [];
+    user.recState.resetAt = new Date().toISOString();
+  }
   await ctx.adapter.saveDb(ctx.db);
-  return jsonResponse({ user: toPrivateAccount(ctx.db, ctx.currentUser!) });
+  return jsonResponse({ user: toPrivateAccount(ctx.db, user) });
 });
 
 register('POST', '/api/users/:id/follow', async (ctx) => {
@@ -3776,18 +3783,38 @@ register('GET', '/api/feed', async (ctx) => {
     ? new Set(db.follows.filter((f) => f.followerId === viewer.id).map((f) => f.followingId))
     : new Set<string>();
 
-  const excludeIdsParam = (ctx.url.searchParams.get('excludeIds') || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 100);
-  const deprioritizeTagsParam = (ctx.url.searchParams.get('deprioritizeTags') || '')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 50);
-  const notInterestedVideoIds = [...(viewer?.notInterestedVideoIds || []), ...excludeIdsParam];
-  const notInterestedTags = [...(viewer?.notInterestedTags || []), ...deprioritizeTagsParam];
+  // Only apply browser-supplied guest excludeIds/deprioritizeTags when signed out
+  // so one account's localStorage preferences can never hide videos for another account.
+  const excludeIdsParam = viewer
+    ? []
+    : (ctx.url.searchParams.get('excludeIds') || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 100);
+  const deprioritizeTagsParam = viewer
+    ? []
+    : (ctx.url.searchParams.get('deprioritizeTags') || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+        .slice(0, 50);
+  const rawNotInterestedIds = viewer ? viewer.notInterestedVideoIds || [] : excludeIdsParam;
+  let notInterestedVideoIds = rawNotInterestedIds;
+  if (viewer && rawNotInterestedIds.length > 0) {
+    const idSet = new Set(rawNotInterestedIds);
+    const ownHiddenIds = new Set<string>();
+    for (let i = 0; i < eligiblePool.length; i += 1) {
+      const v = eligiblePool[i];
+      if (v.creatorId === viewer.id && idSet.has(v.id)) {
+        ownHiddenIds.add(v.id);
+      }
+    }
+    if (ownHiddenIds.size > 0) {
+      notInterestedVideoIds = rawNotInterestedIds.filter((id) => !ownHiddenIds.has(id));
+    }
+  }
+  const notInterestedTags = viewer ? viewer.notInterestedTags || [] : deprioritizeTagsParam;
   const pinnedVideoId = (ctx.url.searchParams.get('videoId') || '').trim();
 
   // Fast O(window) path for large catalogs (10K–100K+ videos) when browsing without a search query
@@ -3799,7 +3826,8 @@ register('GET', '/api/feed', async (ctx) => {
     const windowSize = Math.max(limit * 4, 160);
     const blockStart = Math.floor(offset / windowSize) * windowSize;
     const inBlockOffset = offset - blockStart;
-    let candidateWindow = orderedPool.slice(blockStart, blockStart + windowSize);
+    const rawWindow = orderedPool.slice(blockStart, blockStart + windowSize);
+    let candidateWindow = rawWindow;
 
     if (tab === 'trending') {
       const soundCounts = new Map<string, number>();
@@ -3825,6 +3853,10 @@ register('GET', '/api/feed', async (ctx) => {
       notInterestedVideoIds,
       notInterestedTags,
     });
+
+    if (candidateWindow.length === 0 && rawWindow.length > 0 && offset === 0) {
+      candidateWindow = rawWindow;
+    }
 
     if (pinnedVideoId && offset === 0) {
       const existingIdx = candidateWindow.findIndex((v) => v.id === pinnedVideoId);
@@ -3891,10 +3923,20 @@ register('GET', '/api/feed', async (ctx) => {
       });
     }
 
+    const preFilterItems = items;
     items = filterAndRankFeedVideos(items, {
       notInterestedVideoIds,
       notInterestedTags,
     });
+    if (
+      items.length === 0 &&
+      preFilterItems.length > 0 &&
+      !search &&
+      tab !== 'following' &&
+      offset === 0
+    ) {
+      items = preFilterItems;
+    }
 
     if (tab === 'for_you' && !search && (!topicParam || topicParam === 'All') && eligiblePool.length <= 1500) {
       const viewerKey = viewer ? viewer.id : `guest:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
@@ -5066,6 +5108,10 @@ register('GET', '/api/videos/:id/download', async (ctx) => {
 register('POST', '/api/videos/:id/not-interested', async (ctx) => {
   const video = ctx.db.videos.find((v) => v.id === ctx.params.id);
   if (!video) return jsonResponse({ error: 'Video not found.' }, 404);
+  if (ctx.currentUser && video.creatorId === ctx.currentUser.id) {
+    return jsonResponse({ error: 'You cannot mark your own video as Not interested.' }, 400);
+  }
+  const hiddenTags: string[] = [];
   if (ctx.currentUser) {
     const user = ctx.currentUser;
     if (!Array.isArray(user.notInterestedVideoIds)) user.notInterestedVideoIds = [];
@@ -5074,14 +5120,50 @@ register('POST', '/api/videos/:id/not-interested', async (ctx) => {
       user.notInterestedVideoIds.unshift(video.id);
       if (user.notInterestedVideoIds.length > 200) user.notInterestedVideoIds.length = 200;
     }
+    const BROAD_CATEGORY_TAGS = new Set([
+      'meme', 'funny', 'viral', 'trending', 'clips', 'explore',
+      'animeedit', 'movieedit', 'edit', 'educational', 'science', 'explained',
+    ]);
     for (const tag of video.hashtags) {
       const clean = tag.trim().toLowerCase();
-      if (clean && !user.notInterestedTags.includes(clean)) user.notInterestedTags.unshift(clean);
+      if (!clean || BROAD_CATEGORY_TAGS.has(clean)) continue;
+      hiddenTags.push(clean);
+      if (!user.notInterestedTags.includes(clean)) user.notInterestedTags.unshift(clean);
     }
     if (user.notInterestedTags.length > 60) user.notInterestedTags.length = 60;
     await ctx.adapter.saveDb(ctx.db);
   }
-  return jsonResponse({ ok: true, hiddenVideoId: video.id, hiddenTags: video.hashtags });
+  return jsonResponse({ ok: true, hiddenVideoId: video.id, hiddenTags });
+});
+
+register('DELETE', '/api/videos/:id/not-interested', async (ctx) => {
+  const videoId = ctx.params.id;
+  if (!videoId) return jsonResponse({ error: 'Missing video ID.' }, 400);
+  const video = ctx.db.videos.find((v) => v.id === videoId);
+  if (ctx.currentUser) {
+    const user = ctx.currentUser;
+    user.notInterestedVideoIds = (user.notInterestedVideoIds || []).filter((id) => id !== videoId);
+    if (video) {
+      const tagSet = new Set((video.hashtags || []).map((t) => t.trim().toLowerCase()));
+      user.notInterestedTags = (user.notInterestedTags || []).filter((t) => !tagSet.has(t.toLowerCase()));
+      user.notInterestedCreatorIds = (user.notInterestedCreatorIds || []).filter((id) => id !== video.creatorId);
+      if (user.recState) {
+        user.recState.skippedVideoIds = (user.recState.skippedVideoIds || []).filter((id) => id !== videoId);
+        user.recState.dislikedCreatorIds = (user.recState.dislikedCreatorIds || []).filter(
+          (id) => id !== video.creatorId,
+        );
+      }
+    } else if (user.recState) {
+      user.recState.skippedVideoIds = (user.recState.skippedVideoIds || []).filter((id) => id !== videoId);
+    }
+    await ctx.adapter.saveDb(ctx.db);
+    return jsonResponse({
+      ok: true,
+      restoredVideoId: videoId,
+      user: toPrivateAccount(ctx.db, user),
+    });
+  }
+  return jsonResponse({ ok: true, restoredVideoId: videoId });
 });
 
 register('DELETE', '/api/videos/:id', async (ctx) => {
@@ -8574,7 +8656,12 @@ register('POST', '/api/videos/:id/signal', async (ctx) => {
     if (!user.recState.skippedVideoIds.includes(video.id)) {
       user.recState.skippedVideoIds.unshift(video.id);
     }
-    if (signalType === 'show_less' && !user.recState.dislikedCreatorIds.includes(video.creatorId)) {
+    if (
+      signalType === 'show_less' &&
+      video.creatorId !== user.id &&
+      video.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id &&
+      !user.recState.dislikedCreatorIds.includes(video.creatorId)
+    ) {
       user.recState.dislikedCreatorIds.unshift(video.creatorId);
     }
   }
@@ -8613,6 +8700,7 @@ register('POST', '/api/recommendations/preferences', async (ctx) => {
     user.recState.resetAt = new Date().toISOString();
     user.notInterestedVideoIds = [];
     user.notInterestedTags = [];
+    user.notInterestedCreatorIds = [];
     user.recommendationHistoryCount = 0;
   } else {
     if (Array.isArray(body['selectedTopics'])) {

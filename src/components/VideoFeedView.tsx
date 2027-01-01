@@ -145,6 +145,8 @@ interface VideoFeedViewProps {
   onOpenUploadTab: () => void;
   onVideoUpdated: (updated: VideoRecord) => void;
   onVideoRemovedFromFeed?: (videoId: string, hiddenTags: string[]) => void;
+  onUndoNotInterested?: (video: VideoRecord) => void;
+  onRestoreHiddenVideos?: () => void;
   onCreatorBlocked?: (creatorId: string) => void;
   onOpenCreatorProfile: (creatorId: string) => void;
   onReplyToVideo?: (video: VideoRecord) => void;
@@ -189,6 +191,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   onOpenUploadTab,
   onVideoUpdated,
   onVideoRemovedFromFeed,
+  onUndoNotInterested,
+  onRestoreHiddenVideos,
   onCreatorBlocked,
   onOpenCreatorProfile,
   onReplyToVideo,
@@ -230,6 +234,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [replyTo, setReplyTo] = useState<CommentRecord | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const [lastHiddenVideo, setLastHiddenVideo] = useState<VideoRecord | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [shareModalVideo, setShareModalVideo] = useState<VideoRecord | null>(null);
   const [shareUrlCopied, setShareUrlCopied] = useState(false);
   const [shareQuery, setShareQuery] = useState('');
@@ -1483,21 +1489,50 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   }
 
   async function handleNotInterested(video: VideoRecord) {
+    if (currentUser && video.creatorId === currentUser.id) {
+      setMenuVideoId(null);
+      setShareNotice('You cannot hide your own video with Not interested');
+      setTimeout(() => setShareNotice(null), 2600);
+      return;
+    }
+    let hiddenTags = video.hashtags || [];
     try {
-      await apiRequest(`/api/videos/${video.id}/not-interested`, { method: 'POST' });
+      const res = await apiRequest<{ hiddenTags?: string[] }>(
+        `/api/videos/${video.id}/not-interested`,
+        { method: 'POST' },
+      );
+      if (Array.isArray(res?.hiddenTags)) {
+        hiddenTags = res.hiddenTags;
+      }
       if (currentUser) {
         await apiRequest(`/api/videos/${video.id}/signal`, {
           method: 'POST',
           body: JSON.stringify({ type: 'show_less' }),
-        });
+        }).catch(() => {});
       }
     } catch {
-      // still update local session view
+      // still update local session view for guests
     }
     setMenuVideoId(null);
-    onVideoRemovedFromFeed?.(video.id, video.hashtags || []);
+    setLastHiddenVideo(video);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = window.setTimeout(() => setLastHiddenVideo(null), 7000);
+    onVideoRemovedFromFeed?.(video.id, hiddenTags);
     setShareNotice("We'll show fewer clips like this");
     setTimeout(() => setShareNotice(null), 2600);
+  }
+
+  function handleUndoLastHidden() {
+    if (!lastHiddenVideo) return;
+    const video = lastHiddenVideo;
+    setLastHiddenVideo(null);
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    onUndoNotInterested?.(video);
+    setShareNotice('Video restored to your feed');
+    setTimeout(() => setShareNotice(null), 2400);
   }
 
   async function handleRecSignal(video: VideoRecord, signalType: 'more_like_this' | 'show_less') {
@@ -1541,15 +1576,18 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   }
 
   async function handleResetRecommendations() {
-    if (currentUser) {
+    if (onRestoreHiddenVideos) {
+      onRestoreHiddenVideos();
+    } else if (currentUser) {
       await apiRequest('/api/recommendations/preferences', {
         method: 'POST',
         body: JSON.stringify({ reset: true }),
       }).catch(() => {});
     }
+    setLastHiddenVideo(null);
     setMenuVideoId(null);
-    setShareNotice('Recommendations reset to neutral discovery');
-    setTimeout(() => setShareNotice(null), 2600);
+    setShareNotice('Hidden videos restored & recommendations reset');
+    setTimeout(() => setShareNotice(null), 2800);
     onUserRecPreferencesUpdated?.();
   }
 
@@ -3191,7 +3229,43 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     Sign In to Upload
                   </button>
                 )}
+                {onRestoreHiddenVideos && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLastHiddenVideo(null);
+                      onRestoreHiddenVideos();
+                    }}
+                    className="min-h-[44px] rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] px-5 text-sm font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                  >
+                    Restore hidden videos
+                  </button>
+                )}
               </div>
+              {lastHiddenVideo && onUndoNotInterested && (
+                <button
+                  type="button"
+                  onClick={handleUndoLastHidden}
+                  className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--hp-accent)]/50 bg-[var(--hp-accent)]/15 px-4 text-xs font-semibold text-[var(--hp-accent)] hover:bg-[var(--hp-accent)]/25"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Undo hiding &ldquo;{lastHiddenVideo.title.slice(0, 28)}&rdquo;
+                </button>
+              )}
+            </div>
+          )}
+
+          {lastHiddenVideo && onUndoNotInterested && videos.length > 0 && (
+            <div className="pointer-events-auto absolute bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-white/20 bg-black/85 px-4 py-2.5 text-xs font-medium text-white shadow-xl backdrop-blur-md">
+              <span>Hidden from feed</span>
+              <button
+                type="button"
+                onClick={handleUndoLastHidden}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-[#60a5fa] hover:bg-white/25"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Undo
+              </button>
             </div>
           )}
         </div>
@@ -3585,14 +3659,16 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         <span>Reset recommendations</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleNotInterested(menuVideo)}
-                        className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
-                      >
-                        <EyeOff className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
-                        <span>Not interested</span>
-                      </button>
+                      {(!currentUser || menuVideo.creatorId !== currentUser.id) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleNotInterested(menuVideo)}
+                          className="flex min-h-[44px] w-full items-center gap-3 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 text-sm font-medium hover:bg-[var(--hp-surface-2)]"
+                        >
+                          <EyeOff className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
+                          <span>Not interested</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"

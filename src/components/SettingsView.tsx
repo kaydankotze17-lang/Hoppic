@@ -1629,17 +1629,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={async () => {
+                  try {
+                    window.localStorage.removeItem('hoppic_not_interested_ids');
+                    window.localStorage.removeItem('hoppic_not_interested_tags');
+                  } catch {
+                    // ignore storage errors
+                  }
                   const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile/clear-recommendations', {
                     method: 'POST',
                   });
                   onUserUpdated(res.user);
-                  setSavedMsg('Recommendation history cleared.');
+                  setSavedMsg('Hidden videos restored and recommendation history cleared.');
                 }}
                 className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-xs font-semibold hover:bg-[var(--hp-surface-2)]"
               >
-                <span>Clear Recommendation History</span>
+                <span>Restore Hidden Videos &amp; Clear Feed History</span>
                 <span className="font-mono-nums text-[var(--hp-muted)]">
-                  {currentUser.recommendationHistoryCount}
+                  {(currentUser.notInterestedVideoIds?.length || 0) +
+                    (currentUser.notInterestedTags?.length || 0) +
+                    (currentUser.notInterestedCreatorIds?.length || 0) +
+                    (currentUser.recommendationHistoryCount || 0)}
                 </span>
               </button>
 

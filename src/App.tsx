@@ -653,10 +653,15 @@ export default function App() {
     if (topic && topic !== 'All') {
       params.set('topic', topic);
     }
-    const guestHiddenIds = readStoredList(NOT_INTERESTED_IDS_KEY);
-    const guestDemotedTags = readStoredList(NOT_INTERESTED_TAGS_KEY);
-    if (guestHiddenIds.length > 0) params.set('excludeIds', guestHiddenIds.join(','));
-    if (guestDemotedTags.length > 0) params.set('deprioritizeTags', guestDemotedTags.join(','));
+    // Only send browser-local Not Interested exclusions when signed out (guest mode).
+    // Signed-in users store preferences per account on the server so switching accounts
+    // never carries hidden videos across profiles.
+    if (!currentUser) {
+      const guestHiddenIds = readStoredList(NOT_INTERESTED_IDS_KEY);
+      const guestDemotedTags = readStoredList(NOT_INTERESTED_TAGS_KEY);
+      if (guestHiddenIds.length > 0) params.set('excludeIds', guestHiddenIds.join(','));
+      if (guestDemotedTags.length > 0) params.set('deprioritizeTags', guestDemotedTags.join(','));
+    }
     if (offset === 0 && !q && tab === 'for_you' && (!topic || topic === 'All')) {
       try {
         const deepVideo = new URLSearchParams(window.location.search).get('video');
@@ -711,6 +716,57 @@ export default function App() {
     } finally {
       setBootLoading(false);
     }
+  }
+
+  function clearGuestHiddenLocalStorage() {
+    try {
+      window.localStorage.removeItem(NOT_INTERESTED_IDS_KEY);
+      window.localStorage.removeItem(NOT_INTERESTED_TAGS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async function handleUndoNotInterested(video: VideoRecord) {
+    try {
+      const ids = readStoredList(NOT_INTERESTED_IDS_KEY).filter((id) => id !== video.id);
+      window.localStorage.setItem(NOT_INTERESTED_IDS_KEY, JSON.stringify(ids));
+      if (video.hashtags?.length) {
+        const tagSet = new Set(video.hashtags.map((t) => t.toLowerCase()));
+        const tags = readStoredList(NOT_INTERESTED_TAGS_KEY).filter((t) => !tagSet.has(t.toLowerCase()));
+        window.localStorage.setItem(NOT_INTERESTED_TAGS_KEY, JSON.stringify(tags));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (currentUser) {
+      try {
+        const res = await apiRequest<{ user?: PrivateAccountDetails }>(
+          `/api/videos/${video.id}/not-interested`,
+          { method: 'DELETE' },
+        );
+        if (res.user) setCurrentUser(res.user);
+      } catch {
+        // still re-add video locally
+      }
+    }
+    setVideos((prev) => (prev.some((v) => v.id === video.id) ? prev : [video, ...prev]));
+  }
+
+  async function handleRestoreAllHiddenVideos() {
+    clearGuestHiddenLocalStorage();
+    if (currentUser) {
+      try {
+        const res = await apiRequest<{ user?: PrivateAccountDetails }>(
+          '/api/profile/clear-recommendations',
+          { method: 'POST' },
+        );
+        if (res.user) setCurrentUser(res.user);
+      } catch {
+        // still refresh feed after clearing localStorage
+      }
+    }
+    await refreshFeed(feedTab, searchQuery, feedTopic);
   }
 
   async function loadMoreFeed() {
@@ -1682,25 +1738,29 @@ export default function App() {
                   onVideoUpdated={handleVideoUpdated}
                   onVideoRemovedFromFeed={(videoId, hiddenTags) => {
                     setVideos((prev) => prev.filter((v) => v.id !== videoId));
-                    try {
-                      const ids = readStoredList(NOT_INTERESTED_IDS_KEY);
-                      if (!ids.includes(videoId)) {
-                        window.localStorage.setItem(
-                          NOT_INTERESTED_IDS_KEY,
-                          JSON.stringify([videoId, ...ids].slice(0, 100)),
-                        );
+                    if (!currentUser) {
+                      try {
+                        const ids = readStoredList(NOT_INTERESTED_IDS_KEY);
+                        if (!ids.includes(videoId)) {
+                          window.localStorage.setItem(
+                            NOT_INTERESTED_IDS_KEY,
+                            JSON.stringify([videoId, ...ids].slice(0, 100)),
+                          );
+                        }
+                        if (hiddenTags.length > 0) {
+                          const tags = readStoredList(NOT_INTERESTED_TAGS_KEY);
+                          const merged = Array.from(
+                            new Set([...hiddenTags.map((t) => t.toLowerCase()), ...tags]),
+                          ).slice(0, 50);
+                          window.localStorage.setItem(NOT_INTERESTED_TAGS_KEY, JSON.stringify(merged));
+                        }
+                      } catch {
+                        // ignore storage failure
                       }
-                      if (hiddenTags.length > 0) {
-                        const tags = readStoredList(NOT_INTERESTED_TAGS_KEY);
-                        const merged = Array.from(
-                          new Set([...hiddenTags.map((t) => t.toLowerCase()), ...tags]),
-                        ).slice(0, 50);
-                        window.localStorage.setItem(NOT_INTERESTED_TAGS_KEY, JSON.stringify(merged));
-                      }
-                    } catch {
-                      // ignore storage failure
                     }
                   }}
+                  onUndoNotInterested={(video) => void handleUndoNotInterested(video)}
+                  onRestoreHiddenVideos={() => void handleRestoreAllHiddenVideos()}
                   onCreatorBlocked={(creatorId) => {
                     setVideos((prev) => prev.filter((v) => v.creatorId !== creatorId));
                     void refreshAuth();
