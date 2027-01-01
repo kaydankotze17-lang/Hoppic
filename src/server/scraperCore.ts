@@ -256,56 +256,121 @@ export const YOUTUBE_SEARCH_QUERIES: Record<ScrapeCategory, string[]> = {
 };
 
 export const COUB_TAG_QUERIES: Record<ScrapeCategory, string[]> = {
-  meme: ['memes', 'meme', 'vine', 'vines', 'funny', 'dank', 'comedy', 'fails', 'cats', 'dogs', 'lol', 'wtf'],
-  anime_movie_edits: ['anime', 'amv', 'movie', 'cinema', 'naruto', 'jujutsu', 'cyberpunk', 'marvel', 'spiderman', 'starwars'],
-  educational: ['science', 'space', 'physics', 'nature', 'technology', 'astronomy', 'history', 'engineering'],
-  random: ['gaming', 'music', 'dance', 'cars', 'sports', 'skateboarding', 'parkour', 'art', 'animation', 'animals', 'food'],
+  meme: [
+    'memes', 'meme', 'vine', 'vines', 'funny', 'dank', 'comedy', 'fails', 'cats', 'dogs',
+    'lol', 'wtf', 'humor', 'fail', 'prank', 'dog', 'cat', 'puppy', 'kitten', 'reaction',
+    'troll', 'savage', 'bruh', 'cringe', 'weird', 'hilarious', 'joke', 'jokes', 'parody',
+    'satire', 'roast', 'laugh', 'smile', 'wholesome', 'relatable', 'tiktok', 'shorts',
+    'viral', 'trending', 'classic', 'retro', 'rickroll', 'spongebob', 'simpsons', 'familyguy',
+    'theoffice', 'shrek', 'pepe', 'doge', 'gamingfail',
+  ],
+  anime_movie_edits: [
+    'anime', 'amv', 'movie', 'cinema', 'naruto', 'jujutsu', 'cyberpunk', 'marvel', 'spiderman',
+    'starwars', 'onepiece', 'demonslayer', 'attackontitan', 'bleach', 'dragonball', 'goku',
+    'chainsawman', 'sololeveling', 'jojo', 'evangelion', 'tokyoghoul', 'myheroacademia',
+    'hunterxhunter', 'deathnote', 'studioGhibli', 'ghibli', 'akira', 'cowboybebop', 'berserk',
+    'batman', 'avengers', 'ironman', 'joker', 'deadpool', 'interstellar', 'inception', 'matrix',
+    'johnwick', 'dune', 'bladerunner', 'transformers', 'godzilla', 'edit', 'edits', 'sakuga',
+    'animation', 'cgi', 'vfx', 'trailer', 'film',
+  ],
+  educational: [
+    'science', 'space', 'physics', 'nature', 'technology', 'astronomy', 'history', 'engineering',
+    'chemistry', 'biology', 'math', 'nasa', 'universe', 'galaxy', 'blackhole', 'earth', 'ocean',
+    'wildlife', 'planet', 'robot', 'robotics', 'ai', 'coding', 'programming', 'computer', 'tech',
+    'architecture', 'design', 'geography', 'geology', 'volcano', 'weather', 'lightning',
+    'experiment', 'timelapse', 'macro', 'microscope', 'documentary', 'facts', 'learning',
+    'inventor', 'innovation', 'quantum', 'rocket', 'spacex', 'aviation', 'aircraft',
+  ],
+  random: [
+    'gaming', 'music', 'dance', 'cars', 'sports', 'skateboarding', 'parkour', 'art', 'animals',
+    'food', 'drift', 'car', 'supercar', 'motorcycle', 'f1', 'racing', 'driftcar', 'jdm',
+    'basketball', 'nba', 'football', 'soccer', 'boxing', 'mma', 'ufc', 'surfing', 'snowboarding',
+    'skiing', 'bmx', 'bike', 'extreme', 'stunt', 'fitness', 'gym', 'workout', 'hiphop', 'rap',
+    'rock', 'electronic', 'edm', 'phonk', 'synthwave', 'lofi', 'guitar', 'piano', 'drums',
+    'concert', 'dj', 'beatbox', 'travel', 'drone', 'fpv', 'sunset', 'city', 'tokyo', 'nyc',
+    'neon', 'aesthetic', 'vaporwave', 'satisfying', 'cooking', 'baking', 'coffee', 'streetfood',
+    'minecraft', 'roblox', 'fortnite', 'valorant', 'csgo', 'gta', 'eldenring', 'cod', 'esports',
+    'cosplay', 'fashion', 'photography', 'painting', 'drawing', 'sculpture', '3d', 'blender',
+  ],
 };
+
+export const COUB_TIMELINE_FEEDS: string[] = [
+  'hot',
+  'rising',
+  'explore/random',
+];
+
+export const DAILYMOTION_CHANNELS: Record<ScrapeCategory, string[]> = {
+  meme: ['fun', 'comedy', 'people'],
+  anime_movie_edits: ['shortfilms', 'creation', 'tv'],
+  educational: ['school', 'tech', 'animals'],
+  random: ['videogames', 'sport', 'music', 'lifestyle', 'travel', 'auto', 'news'],
+};
+
+/**
+ * Half-year Unix timestamp windows (2015–2026) so Dailymotion's 1,000-item
+ * per-query ceiling expands into tens of thousands of real, unique US clips.
+ */
+export function buildDailymotionTimeWindows(): Array<{ after: number; before: number }> {
+  const windows: Array<{ after: number; before: number }> = [];
+  for (let year = 2026; year >= 2015; year -= 1) {
+    const jan1 = Math.floor(Date.UTC(year, 0, 1) / 1000);
+    const jul1 = Math.floor(Date.UTC(year, 6, 1) / 1000);
+    const nextJan1 = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
+    windows.push({ after: jul1, before: nextJan1 });
+    windows.push({ after: jan1, before: jul1 });
+  }
+  return windows;
+}
 
 export const DAILYMOTION_QUERIES: Record<ScrapeCategory, string[]> = {
   meme: [
-    'funny viral video',
-    'meme compilation',
-    'try not to laugh',
-    'funny cat dog',
-    'comedy skit',
-    'epic fail compilation',
-    'viral prank',
-    'gaming funny moments',
+    'funny viral video', 'meme compilation', 'try not to laugh', 'funny cat dog', 'comedy skit',
+    'epic fail compilation', 'viral prank', 'gaming funny moments', 'instant karma funny',
+    'funny kids pets', 'stand up comedy clip', 'hilarious bloopers', 'funny tiktok compilation',
+    'funny reaction', 'prank gone wrong', 'laugh out loud', 'funny animals compilation',
+    'best memes 2025', 'best memes 2026', 'dank memes', 'funny sports fails', 'funny fails',
+    'foltyn funny', 'caseoh funny', 'ishowspeed funny', 'kai cenat funny', 'jynxzi funny',
+    'sketch funny', 'coryxkenshin funny', 'markiplier funny',
   ],
   anime_movie_edits: [
-    'anime amv edit',
-    'anime fight scene',
-    'movie trailer hd',
-    'superhero action scene',
-    'sci fi short film',
-    'cgi animation short',
+    'anime amv edit', 'anime fight scene', 'movie trailer hd', 'superhero action scene',
+    'sci fi short film', 'cgi animation short', 'jujutsu kaisen edit', 'demon slayer edit',
+    'one piece edit', 'naruto amv', 'attack on titan edit', 'solo leveling anime',
+    'dragon ball fight', 'chainsaw man edit', 'bleach fight scene', 'anime opening hd',
+    '3d animated short film', 'blender short film', 'pixar style short', 'indie short film',
+    'spiderman scene hd', 'batman scene hd', 'star wars scene hd', 'marvel trailer hd',
+    'cyberpunk animation', 'anime trailer 2026', 'movie clip hd', 'action movie scene',
   ],
   educational: [
-    'science experiment explained',
-    'space documentary universe',
-    'physics chemistry experiment',
-    'nature wildlife documentary',
-    'ancient history documentary',
-    'engineering how it works',
+    'science experiment explained', 'space documentary universe', 'physics chemistry experiment',
+    'nature wildlife documentary', 'ancient history documentary', 'engineering how it works',
+    'nasa space discovery', 'black hole astronomy', 'artificial intelligence explained',
+    'robotics technology demo', 'coding tutorial quick', 'quantum physics explained',
+    'ocean deep sea creatures', 'volcano eruption science', 'climate earth science',
+    'modern architecture design', 'electric car technology', 'medical science breakthrough',
+    'aviation jet engine', 'math tricks explained', 'history facts', 'geography facts',
+    'psychology explained', 'how its made', 'diy engineering build', '3d printing timelapse',
   ],
   random: [
-    'skateboarding tricks',
-    'basketball nba highlights',
-    'street food cooking',
-    'parkour highlights',
-    'music live performance',
-    'car drifting',
-    'gaming highlights',
-    'surfing snowboarding',
+    'skateboarding tricks', 'basketball nba highlights', 'street food cooking', 'parkour highlights',
+    'music live performance', 'car drifting', 'gaming highlights', 'surfing snowboarding',
+    'minecraft gameplay', 'roblox gameplay', 'fortnite highlights', 'valorant clutch',
+    'call of duty clips', 'gta gameplay', 'elden ring boss', 'rocket league goals',
+    'counter strike highlights', 'apex legends clips', 'fifa soccer goals', 'nfl highlights',
+    'ufc knockout highlights', 'boxing highlights', 'formula 1 racing', 'motogp racing',
+    'bmx freestyle', 'drone fpv cinematic', 'travel vlog 4k', 'supercar exhaust sound',
+    'chef recipe quick', 'satisfying video', 'art painting timelapse', 'guitar solo cover',
+    'beatbox showcase', 'hip hop dance battle', 'dog tricks agility', 'wildlife africa safari',
+    'esports tournament highlight', 'twitch stream highlight', 'youtube shorts gaming', 'viral clip 2026',
   ],
 };
 
 export const VIMEO_CHANNELS: Record<ScrapeCategory, string[]> = {
-  meme: ['comedy'],
-  anime_movie_edits: ['animation', 'shortfilms'],
-  educational: ['documentary', 'hd'],
-  random: ['staffpicks', 'musicvideos', 'sports', 'travel', 'design'],
+  meme: ['comedy', 'funny'],
+  anime_movie_edits: ['animation', 'shortfilms', 'motiongraphics', 'vfx', '3d'],
+  educational: ['documentary', 'hd', 'science', 'architecture'],
+  random: ['staffpicks', 'musicvideos', 'sports', 'travel', 'design', 'nature', 'experimental', 'gaming'],
 };
 
 const BLOCKED_TITLE_PATTERNS =
@@ -388,10 +453,27 @@ export async function fetchCoubTagVideos(
   tag: string,
   page = 1,
   perPage = 25,
+  orderBy: 'views_count' | 'likes_count' | 'newest' = 'views_count',
+  minViews = 500,
 ): Promise<RawScrapedItem[]> {
   const url =
     `https://coub.com/api/v2/timeline/tag/${encodeURIComponent(tag)}` +
-    `?order_by=views_count&per_page=${perPage}&page=${page}`;
+    `?order_by=${orderBy}&per_page=${perPage}&page=${page}`;
+  return fetchCoubEndpoint(url, minViews);
+}
+
+export async function fetchCoubTimelineFeed(
+  feed: string,
+  page = 1,
+  perPage = 25,
+  minViews = 500,
+): Promise<RawScrapedItem[]> {
+  const cleanFeed = feed.replace(/^\/+/, '');
+  const url = `https://coub.com/api/v2/timeline/${cleanFeed}?per_page=${perPage}&page=${page}`;
+  return fetchCoubEndpoint(url, minViews);
+}
+
+async function fetchCoubEndpoint(url: string, minViews: number): Promise<RawScrapedItem[]> {
   const data = await fetchJsonWithTimeout<{
     coubs?: Array<{
       title?: string;
@@ -417,7 +499,7 @@ export async function fetchCoubTagVideos(
 
   for (const row of list) {
     if (!row.permalink || row.age_restricted || row.not_safe_for_work) continue;
-    if ((row.views_count || 0) < 5000) continue;
+    if ((row.views_count || 0) < minViews) continue;
 
     const title = cleanExternalTitle(row.title || '');
     if (!isAcceptableModernTitle(title)) continue;
@@ -494,11 +576,91 @@ export async function fetchYouTubeFeedVideos(feedUrl: string): Promise<RawScrape
   return items;
 }
 
+function extractYouTubeVideoRenderers(
+  root: unknown,
+  items: RawScrapedItem[],
+  seenIds: Set<string>,
+): string | null {
+  let continuationToken: string | null = null;
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i -= 1) {
+        stack.push(node[i]);
+      }
+      continue;
+    }
+    const obj = node as Record<string, unknown>;
+    if (!continuationToken) {
+      const contCmd = obj['continuationCommand'] as { token?: string } | undefined;
+      if (contCmd && typeof contCmd.token === 'string' && contCmd.token.length > 10) {
+        continuationToken = contCmd.token;
+      }
+    }
+    const v = obj['videoRenderer'] as
+      | {
+          videoId?: string;
+          lengthText?: { simpleText?: string };
+          title?: { runs?: Array<{ text?: string }>; simpleText?: string };
+          ownerText?: { runs?: Array<{ text?: string }> };
+        }
+      | undefined;
+    if (v?.videoId && /^[A-Za-z0-9_-]{6,20}$/.test(v.videoId) && !seenIds.has(v.videoId)) {
+      const lenStr = v.lengthText?.simpleText?.trim();
+      if (lenStr) {
+        const parts = lenStr.split(':').map((n) => Number(n));
+        let durationSec = 60;
+        let skip = false;
+        if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
+          durationSec = parts[0] * 60 + parts[1];
+        } else if (parts.length === 3) {
+          skip = true;
+        }
+        if (!skip && durationSec <= 1200) {
+          const rawTitle = v.title?.runs?.map((r) => r.text || '').join('') || v.title?.simpleText || '';
+          const title = cleanExternalTitle(rawTitle);
+          if (isAcceptableModernTitle(title)) {
+            const sourceUrl = `https://www.youtube.com/watch?v=${v.videoId}`;
+            const parsed = parseExternalSocialVideo(sourceUrl);
+            if (parsed.valid && parsed.embedUrl) {
+              seenIds.add(v.videoId);
+              const owner = cleanExternalTitle(v.ownerText?.runs?.[0]?.text || 'YouTube').slice(0, 50);
+              items.push({
+                sourceUrl,
+                platformName: durationSec <= 65 ? 'YouTube Shorts' : 'YouTube',
+                title,
+                authorHandle: owner,
+                posterUrl: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+                directVideoUrl: '',
+                embedUrl: parsed.embedUrl,
+                playbackMode: 'upgraded_embed',
+                durationSec,
+                tags: [],
+              });
+            }
+          }
+        }
+      }
+      continue;
+    }
+    for (const key of Object.keys(obj)) {
+      if (key === 'responseContext' || key === 'trackingParams' || key === 'topbar') continue;
+      stack.push(obj[key]);
+    }
+  }
+  return continuationToken;
+}
+
 /**
- * Extracts real popular YouTube search clips & Shorts (2000s–2026) from ytInitialData JSON.
- * Skips livestreams and long multi-hour compilations (> 20 minutes).
+ * Extracts real popular YouTube search clips & Shorts (2000s–2026) from ytInitialData JSON,
+ * optionally following Innertube continuation tokens for deep pagination (100+ items/query).
  */
-export async function fetchYouTubeSearchVideos(query: string): Promise<RawScrapedItem[]> {
+export async function fetchYouTubeSearchVideos(
+  query: string,
+  maxPages = 1,
+): Promise<RawScrapedItem[]> {
   const html = await fetchTextWithTimeout(
     `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
     8000,
@@ -512,90 +674,98 @@ export async function fetchYouTubeSearchVideos(query: string): Promise<RawScrape
   const end = html.indexOf(';</script>', start);
   if (end === -1) return [];
 
-  let data: {
-    contents?: {
-      twoColumnSearchResultsRenderer?: {
-        primaryContents?: {
-          sectionListRenderer?: {
-            contents?: Array<{ itemSectionRenderer?: { contents?: Array<Record<string, unknown>> } }>;
-          };
-        };
-      };
-    };
-  } | null = null;
+  let data: unknown = null;
   try {
     data = JSON.parse(html.slice(start + marker.length, end));
   } catch {
     return [];
   }
 
-  const sections =
-    data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
   const items: RawScrapedItem[] = [];
+  const seenIds = new Set<string>();
+  let continuation = extractYouTubeVideoRenderers(data, items, seenIds);
 
-  for (const sec of sections) {
-    const entries = sec?.itemSectionRenderer?.contents || [];
-    for (const entry of entries) {
-      const v = entry['videoRenderer'] as
-        | {
-            videoId?: string;
-            lengthText?: { simpleText?: string };
-            title?: { runs?: Array<{ text?: string }> };
-            ownerText?: { runs?: Array<{ text?: string }> };
-          }
-        | undefined;
-      if (!v?.videoId || !/^[A-Za-z0-9_-]{6,20}$/.test(v.videoId)) continue;
-      const lenStr = v.lengthText?.simpleText?.trim();
-      if (!lenStr) continue; // skip livestreams
+  if (maxPages > 1 && continuation) {
+    const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+    const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+    const apiKey = apiKeyMatch?.[1];
+    const clientVersion = clientVerMatch?.[1] || '2.20250101.00.00';
 
-      const parts = lenStr.split(':').map((n) => Number(n));
-      let durationSec = 60;
-      if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
-        durationSec = parts[0] * 60 + parts[1];
-      } else if (parts.length === 3) {
-        continue; // skip 1h+ uploads
+    if (apiKey) {
+      for (let page = 2; page <= maxPages && continuation; page += 1) {
+        try {
+          const res = await fetch(
+            `https://www.youtube.com/youtubei/v1/search?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              signal: AbortSignal.timeout(8000),
+              headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                'Accept-Language': 'en-US,en;q=0.9',
+              },
+              body: JSON.stringify({
+                context: {
+                  client: {
+                    clientName: 'WEB',
+                    clientVersion,
+                    hl: 'en',
+                    gl: 'US',
+                  },
+                },
+                continuation,
+              }),
+            },
+          );
+          if (!res.ok) break;
+          const nextData = await res.json();
+          const before = items.length;
+          continuation = extractYouTubeVideoRenderers(nextData, items, seenIds);
+          if (items.length === before) break;
+        } catch {
+          break;
+        }
       }
-      if (durationSec > 1200) continue;
-
-      const rawTitle = (v.title?.runs || []).map((r) => r.text || '').join('');
-      const title = cleanExternalTitle(rawTitle);
-      if (!isAcceptableModernTitle(title)) continue;
-
-      const sourceUrl = `https://www.youtube.com/watch?v=${v.videoId}`;
-      const parsed = parseExternalSocialVideo(sourceUrl);
-      if (!parsed.valid || !parsed.embedUrl) continue;
-
-      const owner = cleanExternalTitle(v.ownerText?.runs?.[0]?.text || 'YouTube').slice(0, 50);
-      items.push({
-        sourceUrl,
-        platformName: durationSec <= 65 ? 'YouTube Shorts' : 'YouTube',
-        title,
-        authorHandle: owner,
-        posterUrl: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
-        directVideoUrl: '',
-        embedUrl: parsed.embedUrl,
-        playbackMode: 'upgraded_embed',
-        durationSec,
-        tags: [],
-      });
     }
   }
 
   return items;
 }
 
-export async function fetchDailymotionVideos(
-  query: string,
-  page: number,
-  limit = 100,
-): Promise<RawScrapedItem[]> {
-  // Strictly 2005+ (created_after=1104537600), US/English, sorted by views, under 5 minutes
-  const url =
-    `https://api.dailymotion.com/videos?search=${encodeURIComponent(query)}` +
-    `&country=us&language=en&sort=visited&created_after=1104537600` +
-    `&flags=no_live&shorter_than=5&limit=${limit}&page=${page}` +
-    `&fields=id,title,duration,thumbnail_720_url,url,owner.screenname,tags,allow_embed,views_total,language`;
+export interface DailymotionFetchOptions {
+  query?: string;
+  channel?: string;
+  page: number;
+  limit?: number;
+  sort?: 'visited' | 'recent' | 'trending';
+  createdAfter?: number;
+  createdBefore?: number;
+  minViews?: number;
+}
+
+export async function fetchDailymotionBatch(
+  opts: DailymotionFetchOptions,
+): Promise<{ items: RawScrapedItem[]; hasMore: boolean }> {
+  const params = new URLSearchParams({
+    country: 'us',
+    language: 'en',
+    sort: opts.sort || 'visited',
+    flags: 'no_live',
+    shorter_than: '5',
+    limit: String(Math.min(100, Math.max(10, opts.limit || 100))),
+    page: String(Math.max(1, opts.page)),
+    fields: 'id,title,duration,thumbnail_720_url,url,owner.screenname,tags,allow_embed,views_total,language',
+  });
+  if (opts.query) params.set('search', opts.query);
+  if (opts.channel) params.set('channel', opts.channel);
+  params.set('created_after', String(opts.createdAfter ?? 1104537600));
+  if (typeof opts.createdBefore === 'number' && opts.createdBefore > 0) {
+    params.set('created_before', String(opts.createdBefore));
+  }
+
+  const url = `https://api.dailymotion.com/videos?${params.toString()}`;
   const data = await fetchJsonWithTimeout<{
+    has_more?: boolean;
     list?: Array<{
       id?: string;
       title?: string;
@@ -612,10 +782,11 @@ export async function fetchDailymotionVideos(
 
   const list = data?.list || [];
   const items: RawScrapedItem[] = [];
+  const minViews = opts.minViews ?? 100;
 
   for (const row of list) {
     if (!row.id || row.allow_embed === false) continue;
-    if ((row.views_total || 0) < 1000) continue;
+    if ((row.views_total || 0) < minViews) continue;
     const title = cleanExternalTitle(row.title || '');
     if (!isAcceptableModernTitle(title)) continue;
     const sourceUrl = sanitizeExternalHttpUrl(row.url || `https://www.dailymotion.com/video/${row.id}`);
@@ -645,7 +816,16 @@ export async function fetchDailymotionVideos(
     });
   }
 
-  return items;
+  return { items, hasMore: Boolean(data?.has_more) && list.length > 0 };
+}
+
+export async function fetchDailymotionVideos(
+  query: string,
+  page: number,
+  limit = 100,
+): Promise<RawScrapedItem[]> {
+  const res = await fetchDailymotionBatch({ query, page, limit, sort: 'visited', minViews: 200 });
+  return res.items;
 }
 
 export async function fetchVimeoChannelVideos(channel: string, page = 1): Promise<RawScrapedItem[]> {

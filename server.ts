@@ -143,6 +143,16 @@ async function startServer(): Promise<void> {
     void hydrateDatabaseFromSupabase(process.env as unknown as RuntimeEnv)
       .catch((err) => console.warn('[HopPic Persistence] Startup hydrate error:', err))
       .finally(() => {
+        let lastCacheBump = 0;
+        externalScraper.setOnBatchAdded(() => {
+          const now = Date.now();
+          if (now - lastCacheBump >= 5000) {
+            lastCacheBump = now;
+            void import('./src/server/catalogCache')
+              .then((m) => m.invalidateCatalogCache())
+              .catch(() => {});
+          }
+        });
         externalScraper.ensureBackgroundScrapeStarted();
       });
   });

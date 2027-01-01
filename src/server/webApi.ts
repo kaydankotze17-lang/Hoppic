@@ -439,20 +439,100 @@ function getEligibleFeedVideos(db: StoredDatabase, viewer?: StoredUser): VideoRe
     ...(viewer?.blockedUserIds || []),
     ...(viewer?.mutedUserIds || []),
   ]);
+  const hiddenCreatorIds = new Set<string>();
+  for (const u of db.users) {
+    if (isUserHiddenPublicly(u)) hiddenCreatorIds.add(u.id);
+  }
+  const viewerId = viewer?.id;
+  const hasViewer = Boolean(viewer);
   return db.videos.filter((v) => {
     if (v.processingStatus !== 'ready') return false;
     if (v.isArchived) return false;
-    const creator = db.users.find((u) => u.id === v.creatorId);
-    if (isUserHiddenPublicly(creator)) return false;
+    if (hiddenCreatorIds.has(v.creatorId)) return false;
     if (blockedAndMuted.has(v.creatorId)) return false;
     if (v.visibility === 'draft' || v.visibility === 'unlisted') {
-      return viewer?.id === v.creatorId;
+      return viewerId === v.creatorId;
     }
     if (v.visibility === 'creator_beta') {
-      return Boolean(viewer);
+      return hasViewer;
     }
     return true;
   });
+}
+
+let cachedInterleavedRef: {
+  len: number;
+  firstId: string;
+  lastId: string;
+  items: VideoRecord[];
+} | null = null;
+
+function buildBalancedFeedOrder(pool: VideoRecord[]): VideoRecord[] {
+  if (pool.length <= 1500) return pool;
+  const firstId = pool[0]?.id || '';
+  const lastId = pool[pool.length - 1]?.id || '';
+  if (
+    cachedInterleavedRef &&
+    cachedInterleavedRef.len === pool.length &&
+    cachedInterleavedRef.firstId === firstId &&
+    cachedInterleavedRef.lastId === lastId
+  ) {
+    return cachedInterleavedRef.items;
+  }
+
+  const nativeVideos: VideoRecord[] = [];
+  const buckets: VideoRecord[][] = [[], [], [], []]; // meme, anime, edu, random
+  const coubBuckets: VideoRecord[][] = [[], [], [], []];
+  for (let i = 0; i < pool.length; i += 1) {
+    const v = pool[i];
+    if (v.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id) {
+      nativeVideos.push(v);
+      continue;
+    }
+    const primary = v.hashtags?.[0];
+    const bIdx = primary === 'meme' ? 0 : primary === 'animeedit' ? 1 : primary === 'educational' ? 2 : 3;
+    if (v.playbackMode === 'native_video') {
+      coubBuckets[bIdx].push(v);
+    } else {
+      buckets[bIdx].push(v);
+    }
+  }
+
+  // Round-robin interleave newest-first across all 4 categories, alternating
+  // instant native MP4 loops (Coub) with YouTube/Dailymotion/Vimeo clips!
+  const out: VideoRecord[] = [...nativeVideos];
+  const extCursors = buckets.map((b) => b.length - 1);
+  const coubCursors = coubBuckets.map((b) => b.length - 1);
+  let remaining =
+    buckets.reduce((sum, b) => sum + b.length, 0) +
+    coubBuckets.reduce((sum, b) => sum + b.length, 0);
+  let preferNative = true;
+  while (remaining > 0) {
+    let progressed = false;
+    for (let b = 0; b < 4; b += 1) {
+      const primary = preferNative ? coubBuckets[b] : buckets[b];
+      const primaryCursors = preferNative ? coubCursors : extCursors;
+      const fallback = preferNative ? buckets[b] : coubBuckets[b];
+      const fallbackCursors = preferNative ? extCursors : coubCursors;
+      if (primaryCursors[b] >= 0) {
+        out.push(primary[primaryCursors[b]]);
+        primaryCursors[b] -= 1;
+        remaining -= 1;
+        progressed = true;
+      } else if (fallbackCursors[b] >= 0) {
+        out.push(fallback[fallbackCursors[b]]);
+        fallbackCursors[b] -= 1;
+        remaining -= 1;
+        progressed = true;
+      }
+      preferNative = !preferNative;
+    }
+    preferNative = !preferNative;
+    if (!progressed) break;
+  }
+
+  cachedInterleavedRef = { len: pool.length, firstId, lastId, items: out };
+  return out;
 }
 
 function buildSoundSummaries(db: StoredDatabase, videos: VideoRecord[]): SoundSummary[] {
@@ -1719,7 +1799,7 @@ register('POST', '/api/scraper/run', async (ctx) => {
   }
   const body = await ctx.bodyJson();
   const limitRaw = Number(body['maxNewVideos']);
-  const maxNew = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(250, Math.round(limitRaw)) : 100;
+  const maxNew = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(5000, Math.round(limitRaw)) : 500;
   const status = await ctx.adapter.runScrapeBatch(ctx.db, maxNew);
   invalidateCatalogCache();
   await ctx.adapter.saveDb(ctx.db);
@@ -3692,52 +3772,9 @@ register('GET', '/api/feed', async (ctx) => {
     return true;
   });
 
-  let items = [...eligiblePool];
-
-  if (topicParam && topicParam !== 'All') {
-    items = items.filter((v) => extractDiscoveryTopics(v).includes(topicParam as DiscoveryTopic));
-  }
-
-  const soundCounts = new Map<string, number>();
-  for (const v of eligiblePool) {
-    const slug = slugifySoundTitle(v.soundTitle || 'Original Audio');
-    soundCounts.set(slug, (soundCounts.get(slug) || 0) + 1);
-  }
-
   const followingIds = viewer
     ? new Set(db.follows.filter((f) => f.followerId === viewer.id).map((f) => f.followingId))
     : new Set<string>();
-
-  if (tab === 'following') {
-    items = viewer
-      ? items.filter((v) => followingIds.has(v.creatorId) || v.creatorId === viewer.id)
-      : [];
-  } else if (tab === 'trending') {
-    items = [...items].sort((a, b) => {
-      const sa = computeViralScore(a, soundCounts.get(slugifySoundTitle(a.soundTitle)) || 1);
-      const sb = computeViralScore(b, soundCounts.get(slugifySoundTitle(b.soundTitle)) || 1);
-      return sb - sa;
-    });
-  } else if (tab === 'for_you' && !search) {
-    const recState = viewer?.recState || createDefaultRecommendationState();
-    items = rankPersonalizedFeed(items, recState, {
-      selectedTopic: topicParam as DiscoveryTopic | 'All',
-      followingIds,
-      maxPerCreatorWindow: 3,
-    });
-  }
-
-  if (search) {
-    items = items.filter(
-      (v) =>
-        v.title.toLowerCase().includes(search) ||
-        v.caption.toLowerCase().includes(search) ||
-        v.soundTitle.toLowerCase().includes(search) ||
-        v.creatorUsername.toLowerCase().includes(search) ||
-        v.creatorDisplayName.toLowerCase().includes(search) ||
-        v.hashtags.some((h) => h.toLowerCase().includes(search)),
-    );
-  }
 
   const excludeIdsParam = (ctx.url.searchParams.get('excludeIds') || '')
     .split(',')
@@ -3749,33 +3786,136 @@ register('GET', '/api/feed', async (ctx) => {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
     .slice(0, 50);
-
-  items = filterAndRankFeedVideos(items, {
-    notInterestedVideoIds: [...(viewer?.notInterestedVideoIds || []), ...excludeIdsParam],
-    notInterestedTags: [...(viewer?.notInterestedTags || []), ...deprioritizeTagsParam],
-  });
-
-  if (tab === 'for_you' && !search && (!topicParam || topicParam === 'All')) {
-    const viewerKey = viewer ? viewer.id : `guest:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
-    items = injectOneTimeViralVideos(items, eligiblePool, viewerKey);
-  }
-
+  const notInterestedVideoIds = [...(viewer?.notInterestedVideoIds || []), ...excludeIdsParam];
+  const notInterestedTags = [...(viewer?.notInterestedTags || []), ...deprioritizeTagsParam];
   const pinnedVideoId = (ctx.url.searchParams.get('videoId') || '').trim();
-  if (pinnedVideoId && offset === 0) {
-    const existingIdx = items.findIndex((v) => v.id === pinnedVideoId);
-    if (existingIdx > 0) {
-      const [match] = items.splice(existingIdx, 1);
-      items.unshift(match);
-    } else if (existingIdx === -1) {
-      const poolMatch = eligiblePool.find((v) => v.id === pinnedVideoId);
-      if (poolMatch) {
-        items.unshift(poolMatch);
+
+  // Fast O(window) path for large catalogs (10K–100K+ videos) when browsing without a search query
+  let totalCount = 0;
+  let pageSlice: VideoRecord[] = [];
+  if (eligiblePool.length > 1500 && !search && tab !== 'following' && (!topicParam || topicParam === 'All')) {
+    const orderedPool = buildBalancedFeedOrder(eligiblePool);
+    totalCount = orderedPool.length;
+    const windowSize = Math.max(limit * 4, 160);
+    const blockStart = Math.floor(offset / windowSize) * windowSize;
+    const inBlockOffset = offset - blockStart;
+    let candidateWindow = orderedPool.slice(blockStart, blockStart + windowSize);
+
+    if (tab === 'trending') {
+      const soundCounts = new Map<string, number>();
+      for (const v of candidateWindow) {
+        const slug = slugifySoundTitle(v.soundTitle || 'Original Audio');
+        soundCounts.set(slug, (soundCounts.get(slug) || 0) + 1);
+      }
+      candidateWindow = [...candidateWindow].sort((a, b) => {
+        const sa = computeViralScore(a, soundCounts.get(slugifySoundTitle(a.soundTitle)) || 1);
+        const sb = computeViralScore(b, soundCounts.get(slugifySoundTitle(b.soundTitle)) || 1);
+        return sb - sa;
+      });
+    } else if (tab === 'for_you') {
+      const recState = viewer?.recState || createDefaultRecommendationState();
+      candidateWindow = rankPersonalizedFeed(candidateWindow, recState, {
+        selectedTopic: 'All',
+        followingIds,
+        maxPerCreatorWindow: 4,
+      });
+    }
+
+    candidateWindow = filterAndRankFeedVideos(candidateWindow, {
+      notInterestedVideoIds,
+      notInterestedTags,
+    });
+
+    if (pinnedVideoId && offset === 0) {
+      const existingIdx = candidateWindow.findIndex((v) => v.id === pinnedVideoId);
+      if (existingIdx > 0) {
+        const [match] = candidateWindow.splice(existingIdx, 1);
+        candidateWindow.unshift(match);
+      } else if (existingIdx === -1) {
+        const poolMatch = orderedPool.find((v) => v.id === pinnedVideoId);
+        if (poolMatch) candidateWindow.unshift(poolMatch);
       }
     }
-  }
 
-  const totalCount = items.length;
-  const pageSlice = items.slice(offset, offset + limit);
+    pageSlice = candidateWindow.slice(inBlockOffset, inBlockOffset + limit);
+  } else {
+    let items = [...eligiblePool];
+
+    if (topicParam && topicParam !== 'All') {
+      items = items.filter((v) => extractDiscoveryTopics(v).includes(topicParam as DiscoveryTopic));
+    }
+
+    if (tab === 'following') {
+      items = viewer
+        ? items.filter((v) => followingIds.has(v.creatorId) || v.creatorId === viewer.id)
+        : [];
+    } else if (search) {
+      items = items.filter(
+        (v) =>
+          v.title.toLowerCase().includes(search) ||
+          v.caption.toLowerCase().includes(search) ||
+          v.soundTitle.toLowerCase().includes(search) ||
+          v.creatorUsername.toLowerCase().includes(search) ||
+          v.creatorDisplayName.toLowerCase().includes(search) ||
+          v.hashtags.some((h) => h.toLowerCase().includes(search)),
+      );
+    }
+
+    totalCount = items.length;
+    const useBlockSlice = totalCount > 1500;
+    const blockSize = Math.max(limit * 4, 160);
+    const blockStart = Math.floor(offset / blockSize) * blockSize;
+    const inBlockOffset = offset - blockStart;
+    if (useBlockSlice) {
+      const ordered = buildBalancedFeedOrder(items);
+      items = ordered.slice(blockStart, blockStart + blockSize);
+    }
+
+    if (tab === 'trending') {
+      const soundCounts = new Map<string, number>();
+      for (const v of items) {
+        const slug = slugifySoundTitle(v.soundTitle || 'Original Audio');
+        soundCounts.set(slug, (soundCounts.get(slug) || 0) + 1);
+      }
+      items = [...items].sort((a, b) => {
+        const sa = computeViralScore(a, soundCounts.get(slugifySoundTitle(a.soundTitle)) || 1);
+        const sb = computeViralScore(b, soundCounts.get(slugifySoundTitle(b.soundTitle)) || 1);
+        return sb - sa;
+      });
+    } else if (tab === 'for_you' && !search) {
+      const recState = viewer?.recState || createDefaultRecommendationState();
+      items = rankPersonalizedFeed(items, recState, {
+        selectedTopic: topicParam as DiscoveryTopic | 'All',
+        followingIds,
+        maxPerCreatorWindow: 3,
+      });
+    }
+
+    items = filterAndRankFeedVideos(items, {
+      notInterestedVideoIds,
+      notInterestedTags,
+    });
+
+    if (tab === 'for_you' && !search && (!topicParam || topicParam === 'All') && eligiblePool.length <= 1500) {
+      const viewerKey = viewer ? viewer.id : `guest:${sha256Hex(ctx.clientIp).slice(0, 12)}`;
+      items = injectOneTimeViralVideos(items, eligiblePool, viewerKey);
+    }
+
+    if (pinnedVideoId && offset === 0) {
+      const existingIdx = items.findIndex((v) => v.id === pinnedVideoId);
+      if (existingIdx > 0) {
+        const [match] = items.splice(existingIdx, 1);
+        items.unshift(match);
+      } else if (existingIdx === -1) {
+        const poolMatch = eligiblePool.find((v) => v.id === pinnedVideoId);
+        if (poolMatch) {
+          items.unshift(poolMatch);
+        }
+      }
+    }
+
+    pageSlice = useBlockSlice ? items.slice(inBlockOffset, inBlockOffset + limit) : items.slice(offset, offset + limit);
+  }
 
   const sponsoredPromo = !search
     ? selectActiveSponsoredPromotion(

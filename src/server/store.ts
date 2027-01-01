@@ -21,6 +21,11 @@ import {
   savePlatformStateToSupabase,
 } from './supabaseClient';
 import type { RuntimeEnv } from './runtimeEnv';
+import { EXTERNAL_SOURCE_ACCOUNT } from '../shared/feedScrollRules';
+import {
+  loadExternalCatalogFromDisk,
+  rewriteExternalCatalogToDisk,
+} from './externalCatalogStore';
 
 export * from './storeCore';
 
@@ -106,12 +111,76 @@ function mergeLocalAndCloudDb(local: StoredDatabase, cloud: StoredDatabase): Sto
   return merged;
 }
 
+function applyExternalEngagementOverlay(db: StoredDatabase): void {
+  const likesByVid = new Map<string, number>();
+  for (const like of db.videoLikes || []) {
+    likesByVid.set(like.videoId, (likesByVid.get(like.videoId) || 0) + 1);
+  }
+  const savesByVid = new Map<string, number>();
+  for (const save of db.videoSaves || []) {
+    savesByVid.set(save.videoId, (savesByVid.get(save.videoId) || 0) + 1);
+  }
+  const commentsByVid = new Map<string, number>();
+  for (const comment of db.comments || []) {
+    commentsByVid.set(comment.videoId, (commentsByVid.get(comment.videoId) || 0) + 1);
+  }
+  const viewsMap = db.videoViews || {};
+  for (const v of db.videos) {
+    if (v.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id) continue;
+    const likeCount = likesByVid.get(v.id);
+    if (likeCount) v.likesCount = Math.max(v.likesCount, likeCount);
+    const saveCount = savesByVid.get(v.id);
+    if (saveCount) v.savesCount = Math.max(v.savesCount, saveCount);
+    const commentCount = commentsByVid.get(v.id);
+    if (commentCount) v.commentsCount = Math.max(v.commentsCount, commentCount);
+    const viewEntry = viewsMap[v.id] as { total?: number; count?: number } | number | undefined;
+    if (typeof viewEntry === 'number' && viewEntry > v.viewsCount) {
+      v.viewsCount = viewEntry;
+    } else if (viewEntry && typeof viewEntry === 'object') {
+      const n = Number(viewEntry.total ?? viewEntry.count ?? 0);
+      if (Number.isFinite(n) && n > v.viewsCount) v.viewsCount = n;
+    }
+  }
+}
+
+function attachExternalCatalogToDb(db: StoredDatabase): void {
+  const account = ensureExternalSourceAccount(db);
+  const nativeVideos = db.videos.filter((v) => v.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id);
+  const legacyExternalInDb = db.videos.filter((v) => v.creatorId === EXTERNAL_SOURCE_ACCOUNT.id);
+  const diskExternal = loadExternalCatalogFromDisk({
+    id: account.id,
+    username: account.username,
+    displayName: account.displayName,
+    avatarUrl: account.avatarUrl || '',
+  });
+
+  // Merge disk JSONL + any legacy external videos still sitting in db.json
+  const mergedExternal = mergeUniqueById(diskExternal, legacyExternalInDb);
+  if (legacyExternalInDb.length > 0) {
+    rewriteExternalCatalogToDisk(mergedExternal);
+  }
+
+  db.videos = [...nativeVideos, ...mergedExternal];
+  applyExternalEngagementOverlay(db);
+
+  // Immediately shrink db.json if legacy external videos were still embedded inside it
+  if (legacyExternalInDb.length > 0) {
+    writeLocalAtomic(db);
+  }
+}
+
 function writeLocalAtomic(db: StoredDatabase): void {
   ensureDirs();
   const baseQuota = getConfiguredStorageQuotaBytes();
   db.config.storageUsedBytes = computeActualStorageUsedBytes();
   db.config.storageQuotaBytes = Math.max(Number(db.config.storageQuotaBytes) || 0, baseQuota);
-  const payload = db.videos.length > 300 ? JSON.stringify(db) : JSON.stringify(db, null, 2);
+  // Keep db.json small and fast by persisting ONLY non-external videos in db.json;
+  // external scraped videos live in compact append-only external-catalog.jsonl.
+  const dbToPersist: StoredDatabase = {
+    ...db,
+    videos: db.videos.filter((v) => v.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id),
+  };
+  const payload = dbToPersist.videos.length > 300 ? JSON.stringify(dbToPersist) : JSON.stringify(dbToPersist, null, 2);
   const tmpPath = `${DB_PATH}.tmp`;
   fs.writeFileSync(tmpPath, payload, 'utf8');
   fs.renameSync(tmpPath, DB_PATH);
@@ -145,7 +214,12 @@ async function flushSupabaseSave(env?: RuntimeEnv): Promise<void> {
 
 function scheduleSupabaseSync(db: StoredDatabase, env?: RuntimeEnv): void {
   if (!isSupabaseConfigured(env)) return;
-  pendingSupabaseSnapshot = db;
+  // Never push a 100K-video snapshot inside a single Supabase JSON document;
+  // mirror only core user/community/native-video state.
+  pendingSupabaseSnapshot = {
+    ...db,
+    videos: db.videos.filter((v) => v.creatorId !== EXTERNAL_SOURCE_ACCOUNT.id),
+  };
   if (supabaseSaveTimer) return;
   supabaseSaveTimer = setTimeout(() => {
     supabaseSaveTimer = null;
@@ -217,6 +291,7 @@ export function loadDb(): StoredDatabase {
     return cachedDb;
   }
   cachedDb = normalizeExistingDb(parsed);
+  attachExternalCatalogToDb(cachedDb);
   cachedDb.config.storageUsedBytes = computeActualStorageUsedBytes();
   cachedDb.config.storageQuotaBytes = Math.max(Number(cachedDb.config.storageQuotaBytes) || 0, baseQuota);
   return cachedDb;

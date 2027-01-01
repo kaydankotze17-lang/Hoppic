@@ -75,7 +75,7 @@ function createNodeWebAdapter(): WebApiPlatformAdapter {
       return fs.existsSync(zipPath) ? fs.statSync(zipPath).size : null;
     },
     getScrapeStatus: async () => externalScraper.getStatus(),
-    runScrapeBatch: async (_db, maxNewVideos) => externalScraper.runBatch(maxNewVideos || 150),
+    runScrapeBatch: async (_db, maxNewVideos) => externalScraper.runBatch(maxNewVideos || 500),
   };
 }
 
