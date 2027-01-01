@@ -43,8 +43,11 @@ import type {
   PrivateAccountDetails,
 } from '../shared/types';
 import { formatChatDateSeparator, formatCommentDateTime } from '../shared/videoPlayback';
+import { ChatMarkdown } from './ChatMarkdown';
 import { GifPickerModal } from './GifPickerModal';
 import { SecretWarningDialog } from './SecretWarningDialog';
+import { SharedVideoCard } from './SharedVideoCard';
+import { VoiceMessageBubble, VoiceMessageRecorder } from './VoiceMessageWidgets';
 import { SwipeableRow } from './ui/SwipeableRow';
 import { useHorizontalSwipe } from '../hooks/useSwipeGesture';
 import { isLeftEdgeTouch } from '../shared/gestures';
@@ -72,11 +75,13 @@ interface InboxViewProps {
 const REACTION_EMOJIS = ['❤️', '😂', '👍', '🔥', '😮'];
 
 interface PendingMessagePayload {
-  messageType: 'text' | 'image' | 'video' | 'gif' | 'shared_video';
+  messageType: 'text' | 'image' | 'video' | 'gif' | 'shared_video' | 'voice';
   body?: string;
   mediaUrl?: string;
   mediaPosterUrl?: string;
   gifProvider?: 'klipy' | 'giphy';
+  audioUrl?: string;
+  audioDurationSec?: number;
   acknowledgeSecretWarning?: boolean;
 }
 
@@ -328,6 +333,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     ? 'Sent a photo'
                     : msg.messageType === 'video'
                     ? 'Sent a video clip'
+                    : msg.messageType === 'voice'
+                    ? 'Sent a voice message'
                     : msg.sharedVideoSnapshot
                     ? `Shared: ${msg.sharedVideoSnapshot.title}`
                     : 'New message'),
@@ -549,6 +556,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
             mediaUrl: payload.mediaUrl,
             mediaPosterUrl: payload.mediaPosterUrl,
             gifProvider: payload.gifProvider,
+            audioUrl: payload.audioUrl,
+            audioDurationSec: payload.audioDurationSec,
             replyToId: replyingTo?.id || null,
             acknowledgeSecretWarning: Boolean(payload.acknowledgeSecretWarning),
           }),
@@ -568,6 +577,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     ? 'Sent a GIF'
                     : res.message.messageType === 'image'
                     ? 'Sent a photo'
+                    : res.message.messageType === 'voice'
+                    ? 'Sent a voice message'
                     : 'Sent a video clip'),
                 updatedAt: res.message.createdAt,
               }
@@ -746,19 +757,21 @@ export const InboxView: React.FC<InboxViewProps> = ({
             mobileThreadOpen ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--hp-border)] px-4 py-3.5">
-            <div>
+          <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight">Messages</h1>
+                <h1 className="text-xl font-extrabold tracking-tight text-[var(--hp-text)]">Inbox</h1>
                 {totalUnread > 0 && (
-                  <span className="rounded-full bg-[var(--hp-brand)] px-2 py-0.5 font-mono-nums text-[11px] font-bold text-white">
+                  <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#1677FF] px-1.5 font-mono-nums text-[10px] font-bold text-white">
                     {totalUnread}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[var(--hp-muted)]">Real-time chat · GIFs · Video shares</p>
+              <p className="truncate text-[11px] text-[var(--hp-muted)]">
+                Direct chats, voice notes &amp; shared clips
+              </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {totalUnread > 0 && (
                 <button
                   type="button"
@@ -859,7 +872,33 @@ export const InboxView: React.FC<InboxViewProps> = ({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 divide-y divide-[var(--hp-border)] overflow-y-auto">
+          {/* Active Now horizontal avatar strip */}
+          {threads.some((t) => t.otherIsOnline && !t.isTrustSafetySystem) && !search.trim() && (
+            <div className="flex items-center gap-3 overflow-x-auto border-b border-[var(--hp-border)] px-4 py-2.5">
+              {threads
+                .filter((t) => t.otherIsOnline && !t.isTrustSafetySystem)
+                .slice(0, 12)
+                .map((t) => (
+                  <button
+                    key={`online_${t.id}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedThreadId(t.id);
+                      setMobileThreadOpen(true);
+                      void loadInbox(t.id);
+                    }}
+                    className="flex w-14 shrink-0 flex-col items-center gap-1 text-center"
+                  >
+                    {renderAvatar(t.otherAvatarUrl, t.otherDisplayName || t.title, false, true)}
+                    <span className="w-full truncate text-[10px] font-medium text-[var(--hp-text)]">
+                      {(t.otherDisplayName || t.title).replace(/^@/, '').split(' ')[0]}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 divide-y divide-[var(--hp-border)]/70 overflow-y-auto">
             {visibleThreads.length === 0 ? (
               <div className="p-8 text-center text-xs text-[var(--hp-muted)]">
                 {tab === 'online'
@@ -1191,7 +1230,11 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       ([, uids]) => Array.isArray(uids) && uids.length > 0,
                     );
                     const isPureMedia =
-                      (m.messageType === 'image' || m.messageType === 'gif' || m.messageType === 'video') &&
+                      (m.messageType === 'image' ||
+                        m.messageType === 'gif' ||
+                        m.messageType === 'video' ||
+                        m.messageType === 'voice' ||
+                        m.messageType === 'shared_video') &&
                       !m.body?.trim() &&
                       !m.replyPreview;
 
@@ -1312,42 +1355,35 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                 </div>
                               )}
 
+                              {m.messageType === 'voice' && m.audioUrl && (
+                                <div className={m.body?.trim() ? 'mb-1.5' : ''}>
+                                  <VoiceMessageBubble
+                                    audioUrl={m.audioUrl}
+                                    durationSec={m.audioDurationSec}
+                                    isSentByMe={mine}
+                                  />
+                                </div>
+                              )}
+
                               {m.messageType === 'shared_video' && m.sharedVideoSnapshot && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenVideoInFeed?.(m.sharedVideoSnapshot!.id);
-                                  }}
-                                  className="mb-1.5 flex w-full min-w-[210px] items-center gap-3 rounded-xl border border-white/15 bg-black/35 p-2 text-left hover:bg-black/50"
-                                >
-                                  <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-black">
-                                    {m.sharedVideoSnapshot.posterUrl ? (
-                                      <img
-                                        src={m.sharedVideoSnapshot.posterUrl}
-                                        alt={m.sharedVideoSnapshot.title}
-                                        className="h-full w-full object-cover"
-                                      />
-                                    ) : (
-                                      <Film className="m-auto h-5 w-5 text-white/60" />
-                                    )}
-                                    <span className="absolute inset-0 flex items-center justify-center bg-black/30">
-                                      <Play className="h-4 w-4 fill-white text-white" />
-                                    </span>
-                                  </div>
-                                  <div className="min-w-0 flex-1 text-white">
-                                    <div className="truncate text-xs font-semibold">
-                                      {m.sharedVideoSnapshot.title}
-                                    </div>
-                                    <div className="mt-0.5 text-[11px] text-white/75">
-                                      @{m.sharedVideoSnapshot.creatorUsername} · Tap to watch
-                                    </div>
-                                  </div>
-                                </button>
+                                <div className={m.body?.trim() ? 'mb-2' : ''}>
+                                  <SharedVideoCard
+                                    video={m.sharedVideoSnapshot}
+                                    onOpenInFeed={onOpenVideoInFeed}
+                                  />
+                                </div>
                               )}
 
                               {m.body && (
-                                <p className="leading-snug break-words whitespace-pre-wrap">{m.body}</p>
+                                <ChatMarkdown
+                                  text={m.body}
+                                  isSentByMe={mine}
+                                  onMentionClick={(uname) => {
+                                    if (onOpenCreatorProfile && activeThread.otherUserId && uname === activeThread.title.replace(/^@/, '')) {
+                                      onOpenCreatorProfile(activeThread.otherUserId);
+                                    }
+                                  }}
+                                />
                               )}
                             </div>
 
@@ -1448,8 +1484,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     </div>
                   )}
 
-                  {/* Reference pill composer: [ (Gallery) Message... [GIF] ] (Send) */}
-                  <div className="flex items-center gap-2">
+                  {/* Reference pill composer with voice recorder + Markdown multi-line input */}
+                  <div className="flex items-end gap-2">
                     <input
                       ref={mediaInputRef}
                       type="file"
@@ -1457,7 +1493,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       onChange={(e) => void handleSelectMediaFile(e)}
                       className="sr-only"
                     />
-                    <div className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-full border border-white/10 bg-[#111827] px-2.5 py-1">
+                    <div className="flex min-h-[44px] min-w-0 flex-1 items-end gap-1.5 rounded-3xl border border-white/10 bg-[#111827] px-2 py-1.5">
                       <button
                         type="button"
                         disabled={uploadingMedia || sending}
@@ -1473,8 +1509,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         )}
                       </button>
 
-                      <input
-                        type="text"
+                      <textarea
+                        rows={1}
                         aria-label="Send direct message"
                         value={draft}
                         onChange={(e) => {
@@ -1487,8 +1523,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                             void sendPayload({ messageType: 'text', body: draft });
                           }
                         }}
-                        placeholder="Message..."
-                        className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                        placeholder="Message... (supports **bold**, `code`, # headings)"
+                        className="max-h-28 min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-1 text-sm text-white placeholder:text-slate-500 focus:outline-none"
                       />
 
                       <button
@@ -1503,19 +1539,28 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={sending || !draft.trim()}
-                      onClick={() => void sendPayload({ messageType: 'text', body: draft })}
-                      aria-label="Send message"
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition ${
-                        draft.trim()
-                          ? 'bg-[#2563eb] text-white shadow-md shadow-blue-900/40 hover:bg-[#3b82f6]'
-                          : 'bg-[#1a2234] text-slate-400 disabled:opacity-70'
-                      }`}
-                    >
-                      <Send className="h-[18px] w-[18px]" />
-                    </button>
+                    {draft.trim() ? (
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => void sendPayload({ messageType: 'text', body: draft })}
+                        aria-label="Send message"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white shadow-md shadow-blue-900/40 transition hover:bg-[#3b82f6]"
+                      >
+                        <Send className="h-[18px] w-[18px]" />
+                      </button>
+                    ) : (
+                      <VoiceMessageRecorder
+                        disabled={sending}
+                        onSendVoice={async ({ audioUrl, durationSec }) => {
+                          await sendPayload({
+                            messageType: 'voice',
+                            audioUrl,
+                            audioDurationSec: durationSec,
+                          });
+                        }}
+                      />
+                    )}
                   </div>
                 </div>
               )}

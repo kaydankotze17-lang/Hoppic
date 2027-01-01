@@ -436,16 +436,22 @@ export interface DirectMessageRecord {
   isSystemTrustSafety: boolean;
   isDeletedForAll?: boolean;
   deletedForUserIds?: string[];
-  messageType?: 'text' | 'image' | 'video' | 'gif' | 'shared_video';
+  messageType?: 'text' | 'image' | 'video' | 'gif' | 'shared_video' | 'voice';
   body: string;
   mediaUrl?: string | null;
   mediaPosterUrl?: string | null;
+  audioUrl?: string | null;
+  audioDurationSec?: number | null;
   gifProvider?: 'klipy' | 'giphy' | null;
   sharedVideoSnapshot?: {
     id: string;
     title: string;
     creatorUsername: string;
     posterUrl: string;
+    videoUrl?: string;
+    playbackMode?: 'native_video' | 'upgraded_embed' | 'poster_link';
+    externalEmbedUrl?: string | null;
+    externalPlatform?: string | null;
   } | null;
   replyToId: string | null;
   replyPreview?: {
@@ -539,12 +545,25 @@ export type CommunityRolePermission =
   | 'manage_roles'
   | 'manage_messages'
   | 'kick_members'
+  | 'ban_members'
   | 'mute_members'
   | 'pin_messages'
   | 'create_events'
   | 'manage_giveaways'
+  | 'manage_slowmode'
   | 'send_messages'
-  | 'mention_everyone';
+  | 'send_voice_messages'
+  | 'use_markdown'
+  | 'embed_videos'
+  | 'attach_files'
+  | 'create_polls'
+  | 'mention_everyone'
+  | 'speak_in_voice'
+  | 'share_screen'
+  | 'mute_voice_members'
+  | 'bypass_automod'
+  | 'view_audit_log'
+  | 'manage_webhooks';
 
 export interface CommunityCustomRole {
   id: string;
@@ -668,14 +687,41 @@ export interface CommunityChannelRecord {
   slowmodeSeconds?: number;
 }
 
+export interface CommunityPollOption {
+  id: string;
+  label: string;
+  voterIds: string[];
+}
+
+export interface CommunityPollData {
+  question: string;
+  options: CommunityPollOption[];
+  closed?: boolean;
+}
+
 export interface CommunityRoomMessageRecord {
   id: string;
   groupId: string;
   channelId?: string;
+  messageType?: 'text' | 'voice' | 'shared_video' | 'poll';
   replyToId?: string | null;
   replyPreview?: { senderUsername: string; body: string } | null;
   reactions?: Record<string, string[]>;
   pinned?: boolean;
+  audioUrl?: string | null;
+  audioDurationSec?: number | null;
+  sharedVideoSnapshot?: {
+    id: string;
+    title: string;
+    creatorUsername: string;
+    posterUrl: string;
+    videoUrl?: string;
+    playbackMode?: 'native_video' | 'upgraded_embed' | 'poster_link';
+    externalEmbedUrl?: string | null;
+    externalPlatform?: string | null;
+  } | null;
+  poll?: CommunityPollData | null;
+  mentions?: string[];
   senderId: string;
   senderUsername: string;
   senderDisplayName: string;
@@ -684,6 +730,25 @@ export interface CommunityRoomMessageRecord {
   body: string;
   editedAt?: string | null;
   createdAt: string;
+}
+
+export type AppReleasePlatform = 'android' | 'ios' | 'windows' | 'macos' | 'linux';
+
+export interface AppReleaseRecord {
+  id: string;
+  platform: AppReleasePlatform;
+  version: string;
+  packageLabel: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  releaseNotes: string;
+  downloadUrl: string;
+  /** Optional inline base64 data stored for direct download when no external CDN URL is provided. */
+  binaryBase64?: string | null;
+  uploadedBy: string;
+  createdAt: string;
+  isLatest: boolean;
 }
 
 export interface GroupEventRecord {

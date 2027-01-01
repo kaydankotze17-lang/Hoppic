@@ -59,6 +59,11 @@ import type { ReportPrefillTarget } from './components/ReportCentreView';
 import { StaffRecruitmentPopup } from './components/StaffRecruitmentPopup';
 import { VideoFeedView } from './components/VideoFeedView';
 import { apiRequest, getStoredSessionToken, setStoredSessionToken } from './lib/api';
+import {
+  getNotificationPermission,
+  requestHopPicNotificationPermission,
+  showHopPicLocalNotification,
+} from './lib/notifications';
 import { getSavedPublicShareOrigin, rememberLivePublicOrigin } from './lib/share';
 
 const DiscoverView = lazy(() =>
@@ -313,6 +318,14 @@ export default function App() {
   // Real-time WebRTC 1:1 & group voice call state
   const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
   const [incomingInvite, setIncomingInvite] = useState<IncomingCallInvite | null>(null);
+  const [notifBannerDismissed, setNotifBannerDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem('hoppic_notif_prompt_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [notifPermState, setNotifPermState] = useState(() => getNotificationPermission());
   const callSignalHandlersRef = useRef<
     Set<(evt: { type: string; payload: Record<string, unknown> }) => void>
   >(new Set());
@@ -965,6 +978,10 @@ export default function App() {
               fromDisplayName: String(p.fromDisplayName || p.fromUsername || 'Friend'),
               fromAvatarUrl: String(p.fromAvatarUrl || ''),
             });
+            showHopPicLocalNotification(
+              `Incoming ${p.mode === 'video' ? 'Video' : 'Voice'} Call`,
+              `${String(p.fromDisplayName || p.fromUsername || 'Someone')} is calling you on HopPic.`,
+            );
           }
         }
       } catch {
@@ -1814,6 +1831,7 @@ export default function App() {
                   }}
                   onOpenDirectChat={(target) => void openDirectChat(target)}
                   onStartGroupCall={handleStartGroupCall}
+                  onOpenVideoInFeed={openVideoInFeed}
                   onOpenLiveStream={(streamId) => {
                     if (streamId) setInitialLiveStreamId(streamId);
                     setActiveTab('live');
@@ -2296,6 +2314,49 @@ export default function App() {
           }
         }}
       />
+
+      {/* Non-intrusive in-app Notification Permission prompt */}
+      {currentUser && notifPermState === 'default' && !notifBannerDismissed && activeTab !== 'home' && (
+        <div
+          role="region"
+          aria-label="Enable notifications"
+          className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[90] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-white/12 bg-[#0c1426]/95 px-4 py-3 text-white shadow-2xl backdrop-blur-xl lg:bottom-5 lg:left-auto lg:right-5"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-bold">Turn on notifications</div>
+            <p className="truncate text-[11px] text-slate-300">
+              Get alerts for calls, DMs, and mentions.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setNotifBannerDismissed(true);
+                try {
+                  window.localStorage.setItem('hoppic_notif_prompt_dismissed', '1');
+                } catch {
+                  // ignore storage error
+                }
+              }}
+              className="rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/10"
+            >
+              Later
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const perm = await requestHopPicNotificationPermission();
+                setNotifPermState(perm);
+                if (perm !== 'default') setNotifBannerDismissed(true);
+              }}
+              className="rounded-lg bg-[#1677FF] px-3 py-1.5 text-[11px] font-bold text-white hover:brightness-110"
+            >
+              Allow
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* One-time 2026 Wrapped Prompt Modal (only shown once to eligible accounts) */}
       {wrappedPromptOpen && currentUser && (

@@ -230,9 +230,84 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [shareModalVideo, setShareModalVideo] = useState<VideoRecord | null>(null);
   const [shareUrlCopied, setShareUrlCopied] = useState(false);
+  const [shareQuery, setShareQuery] = useState('');
+  const [shareFriends, setShareFriends] = useState<Array<{ id: string; title: string; avatarUrl?: string }>>([]);
+  const [shareCommunities, setShareCommunities] = useState<Array<{ id: string; name: string; avatarUrl?: string }>>([]);
+  const [shareSentTargets, setShareSentTargets] = useState<Record<string, boolean>>({});
+  const [shareSendingTarget, setShareSendingTarget] = useState<string | null>(null);
   const [customLiveUrlInput, setCustomLiveUrlInput] = useState('');
   const [customLiveUrlError, setCustomLiveUrlError] = useState<string | null>(null);
   const [savingCustomLiveUrl, setSavingCustomLiveUrl] = useState(false);
+
+  useEffect(() => {
+    if (!shareModalVideo || !currentUser) {
+      setShareFriends([]);
+      setShareCommunities([]);
+      setShareSentTargets({});
+      setShareQuery('');
+      return;
+    }
+    let active = true;
+    apiRequest<{ threads: Array<{ id: string; title: string; otherDisplayName?: string; otherAvatarUrl?: string; isTrustSafetySystem?: boolean }> }>('/api/inbox')
+      .then((res) => {
+        if (!active) return;
+        setShareFriends(
+          (res.threads || [])
+            .filter((t) => !t.isTrustSafetySystem && t.title !== 'Deleted account')
+            .map((t) => ({ id: t.id, title: t.otherDisplayName || t.title, avatarUrl: t.otherAvatarUrl })),
+        );
+      })
+      .catch(() => {});
+    apiRequest<{ groups: Array<{ id: string; name: string; iconUrl?: string; viewerJoined?: boolean }> }>('/api/groups')
+      .then((res) => {
+        if (!active) return;
+        setShareCommunities(
+          (res.groups || [])
+            .filter((g) => g.viewerJoined)
+            .map((g) => ({ id: g.id, name: g.name, avatarUrl: g.iconUrl })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [shareModalVideo?.id, currentUser?.id]);
+
+  async function handleShareVideoToTarget(kind: 'dm' | 'group', targetId: string) {
+    if (!shareModalVideo || shareSendingTarget) return;
+    const key = `${kind}_${targetId}`;
+    setShareSendingTarget(key);
+    try {
+      if (kind === 'dm') {
+        await apiRequest(`/api/inbox/threads/${encodeURIComponent(targetId)}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({
+            messageType: 'shared_video',
+            sharedVideoId: shareModalVideo.id,
+            body: '',
+          }),
+        });
+      } else {
+        await apiRequest(`/api/groups/${encodeURIComponent(targetId)}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({
+            channelId: 'general',
+            messageType: 'shared_video',
+            sharedVideoId: shareModalVideo.id,
+            body: '',
+          }),
+        });
+      }
+      setShareSentTargets((prev) => ({ ...prev, [key]: true }));
+      setShareNotice(kind === 'dm' ? 'Sent video to friend!' : 'Shared video in community!');
+      window.setTimeout(() => setShareNotice(null), 2200);
+    } catch (err) {
+      setShareNotice(err instanceof Error ? err.message : 'Could not share clip.');
+      window.setTimeout(() => setShareNotice(null), 2600);
+    } finally {
+      setShareSendingTarget(null);
+    }
+  }
 
   // Three-dot video menu & downloads state
   const [menuVideoId, setMenuVideoId] = useState<string | null>(null);
@@ -3949,6 +4024,102 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   </button>
                 )}
               </div>
+
+              {currentUser && (shareFriends.length > 0 || shareCommunities.length > 0) && (() => {
+                const q = shareQuery.trim().toLowerCase();
+                const friends = shareFriends.filter((f) => !q || f.title.toLowerCase().includes(q));
+                const comms = shareCommunities.filter((c) => !q || c.name.toLowerCase().includes(q));
+                return (
+                  <div className="border-t border-[var(--hp-border)] pt-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[var(--hp-text)]">Send on HopPic</span>
+                      <span className="text-[11px] text-[var(--hp-muted)]">Sends playable clip card</span>
+                    </div>
+                    <input
+                      type="search"
+                      value={shareQuery}
+                      onChange={(e) => setShareQuery(e.target.value)}
+                      placeholder="Search friends or communities..."
+                      className="min-h-[36px] w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none focus:border-[var(--hp-brand)]"
+                    />
+                    <div className="max-h-48 divide-y divide-[var(--hp-border)]/60 overflow-y-auto rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)]">
+                      {friends.map((f) => {
+                        const key = `dm_${f.id}`;
+                        const sent = Boolean(shareSentTargets[key]);
+                        const busy = shareSendingTarget === key;
+                        return (
+                          <div key={key} className="flex items-center justify-between gap-2.5 px-3 py-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {f.avatarUrl ? (
+                                <img src={f.avatarUrl} alt={f.title} className="h-7 w-7 shrink-0 rounded-full object-cover" />
+                              ) : (
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--hp-surface-2)] text-[10px] font-bold">
+                                  {f.title.slice(0, 2).toUpperCase()}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-semibold">{f.title}</div>
+                                <div className="text-[10px] text-[var(--hp-muted)]">Direct Message</div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={sent || busy}
+                              onClick={() => void handleShareVideoToTarget('dm', f.id)}
+                              className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
+                                sent
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] hover:brightness-110 disabled:opacity-60'
+                              }`}
+                            >
+                              {sent ? 'Sent' : busy ? '...' : 'Send'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {comms.map((c) => {
+                        const key = `group_${c.id}`;
+                        const sent = Boolean(shareSentTargets[key]);
+                        const busy = shareSendingTarget === key;
+                        return (
+                          <div key={key} className="flex items-center justify-between gap-2.5 px-3 py-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {c.avatarUrl ? (
+                                <img src={c.avatarUrl} alt={c.name} className="h-7 w-7 shrink-0 rounded-lg object-cover" />
+                              ) : (
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-surface-2)] text-[10px] font-bold">
+                                  #
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-semibold">{c.name}</div>
+                                <div className="text-[10px] text-[var(--hp-muted)]">Community · #general</div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={sent || busy}
+                              onClick={() => void handleShareVideoToTarget('group', c.id)}
+                              className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
+                                sent
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] hover:brightness-110 disabled:opacity-60'
+                              }`}
+                            >
+                              {sent ? 'Sent' : busy ? '...' : 'Share'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {friends.length === 0 && comms.length === 0 && (
+                        <div className="p-3 text-center text-[11px] text-[var(--hp-muted)]">
+                          No matching friends or communities.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {showingAiStudioHost && (
                 <form

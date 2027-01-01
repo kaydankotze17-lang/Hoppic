@@ -1092,8 +1092,8 @@ export function postCommunityRoomMessage(
   }
 
   const trimmed = body.trim();
-  if (!trimmed || trimmed.length > 600) {
-    return { ok: false, status: 400, error: 'Message must be between 1 and 600 characters.' };
+  if (!trimmed || trimmed.length > 2000) {
+    return { ok: false, status: 400, error: 'Message must be between 1 and 2,000 characters.' };
   }
 
   // Rate limit: max 6 messages per 15 seconds per user in a room

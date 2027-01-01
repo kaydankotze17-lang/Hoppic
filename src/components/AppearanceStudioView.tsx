@@ -1,11 +1,23 @@
 /**
  * @file src/components/AppearanceStudioView.tsx
- * @description Theme & Interface Transparency Customisation Studio (Free & HopPic Plus tiers)
- * with live visual preview, reset-to-default, and reduced-motion/WCAG fallback guarantees.
+ * @description Clean, spacious Theme, Glass Transparency, Call Ringtone, and Profile Layout
+ * studio with hairline section dividers and a live interactive feed + chat Markdown preview.
  */
 
 import React, { useState } from 'react';
+import { Bell, Check, Music2, Play, RotateCcw, Square } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import {
+  getNotificationPermission,
+  requestHopPicNotificationPermission,
+} from '../lib/notifications';
+import {
+  HOPPIC_RINGTONES,
+  getSavedRingtoneId,
+  previewRingtone,
+  saveRingtoneId,
+  stopRingtone,
+} from '../lib/ringtones';
 import { applyThemeToDocument } from '../lib/themes';
 import {
   FREE_ACCENT_PALETTE,
@@ -21,13 +33,21 @@ import type {
   ThemeId,
   TransparencyMode,
 } from '../shared/types';
+import { ChatMarkdown } from './ChatMarkdown';
 import { CustomSelect } from './ui/CustomSelect';
 
 const PLUS_GRADIENTS = [
-  { id: 'none', label: 'None (Solid Theme Surface)', css: '' },
-  { id: 'twilight', label: 'Twilight Slate Gradient', css: 'radial-gradient(circle at top right, rgba(139,92,246,0.18), transparent 55%)' },
-  { id: 'emerald_mist', label: 'Emerald Mist Gradient', css: 'radial-gradient(circle at top left, rgba(129,201,149,0.16), transparent 55%)' },
-  { id: 'cobalt_night', label: 'Cobalt Studio Gradient', css: 'radial-gradient(circle at bottom right, rgba(56,189,248,0.16), transparent 60%)' },
+  { id: 'none', label: 'Solid Surface (No Gradient)', css: '' },
+  { id: 'twilight', label: 'Twilight Slate', css: 'radial-gradient(circle at top right, rgba(139,92,246,0.18), transparent 55%)' },
+  { id: 'emerald_mist', label: 'Emerald Mist', css: 'radial-gradient(circle at top left, rgba(129,201,149,0.16), transparent 55%)' },
+  { id: 'cobalt_night', label: 'Cobalt Studio', css: 'radial-gradient(circle at bottom right, rgba(56,189,248,0.16), transparent 60%)' },
+];
+
+const THEME_SWATCHES: Array<{ id: ThemeId; label: string; bg: string; accent: string }> = [
+  { id: 'sapphire', label: 'Sapphire', bg: '#071426', accent: '#1677FF' },
+  { id: 'charcoal', label: 'Charcoal', bg: '#111214', accent: '#38BDF8' },
+  { id: 'forest', label: 'Forest', bg: '#0B1612', accent: '#34D399' },
+  { id: 'white', label: 'Light', bg: '#F8FAFC', accent: '#1677FF' },
 ];
 
 export interface AppearanceStudioViewProps {
@@ -51,6 +71,9 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [ringtoneId, setRingtoneId] = useState<string>(() => getSavedRingtoneId());
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [notifPerm, setNotifPerm] = useState(() => getNotificationPermission());
 
   const previewUpdate = (nextTheme: ThemeId, nextDraft: AppearanceSettings) => {
     setThemeId(nextTheme);
@@ -83,7 +106,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
         },
       );
       onUserUpdated(res.user);
-      setStatusMsg('Appearance preferences saved across your HopPic workspace.');
+      setStatusMsg('Appearance saved.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save appearance.');
     } finally {
@@ -92,165 +115,187 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
   };
 
   const handleReset = () => {
-    const defaults = createDefaultAppearanceSettings();
-    previewUpdate('sapphire', defaults);
-    setStatusMsg('Reset live preview to Electric Sapphire + Balanced defaults. Save to persist.');
+    previewUpdate('sapphire', createDefaultAppearanceSettings());
+    setStatusMsg('Preview reset to Sapphire defaults.');
+  };
+
+  const handlePreviewRingtone = (id: string) => {
+    if (previewingId === id) {
+      stopRingtone();
+      setPreviewingId(null);
+      return;
+    }
+    setRingtoneId(id);
+    saveRingtoneId(id);
+    setPreviewingId(id);
+    previewRingtone(id);
+    window.setTimeout(() => {
+      setPreviewingId((cur: string | null) => (cur === id ? null : cur));
+    }, 2400);
+  };
+
+  const handleRequestNotifications = async () => {
+    const result = await requestHopPicNotificationPermission();
+    setNotifPerm(result);
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--hp-border)] pb-4">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 lg:py-8">
+      {/* Clean unboxed studio header */}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--hp-border)] pb-5">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-[var(--hp-text)]">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-[var(--hp-text)] sm:text-3xl">
             Appearance Studio
           </h1>
           <p className="mt-1 text-sm text-[var(--hp-muted)]">
-            Customize themes, interface transparency, comment dock density, and profile presentation.
+            Tune surface theme, glass depth, call ringtones, and profile framing.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleReset}
-            className="min-h-[44px] rounded-xl border border-[var(--hp-border-strong)] px-4 py-2 text-sm font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] whitespace-nowrap"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] px-3.5 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
           >
-            Reset to Default
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset</span>
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[var(--hp-brand)] px-5 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-60"
           >
-            {saving ? 'Saving...' : 'Save Appearance'}
+            <Check className="h-3.5 w-3.5" />
+            <span>{saving ? 'Saving...' : 'Save Changes'}</span>
           </button>
         </div>
-      </div>
+      </header>
 
       {statusMsg && (
-        <div className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+        <div className="mt-4 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-300">
           {statusMsg}
         </div>
       )}
       {errorMsg && (
-        <div className="mb-4 rounded-xl border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-4 py-3 text-sm text-[var(--hp-danger-text)]">
+        <div className="mt-4 rounded-xl border border-[var(--hp-danger-border)] bg-[var(--hp-danger-bg)] px-4 py-2.5 text-xs text-[var(--hp-danger-text)]">
           {errorMsg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* Spacious 2-column hairline layout */}
+      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
         {/* Controls Column */}
-        <div className="space-y-6 lg:col-span-7">
-          {/* Free Tier Controls */}
-          <section className="hp-panel-surface rounded-2xl border border-[var(--hp-border)] p-6 space-y-5">
+        <div className="divide-y divide-[var(--hp-border)] lg:col-span-7">
+          {/* 1. Theme & Surface */}
+          <section className="space-y-5 pb-7">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--hp-text)]">Core Theme & Transparency (Free)</h2>
-              <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                Available on every account with automatic contrast and Solid mode fallback.
+              <h2 className="text-base font-bold text-[var(--hp-text)]">Theme &amp; Accent</h2>
+              <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                Applied across feed, communities, and inbox with automatic contrast.
               </p>
             </div>
 
-            <div>
-              <label className="mb-2 block text-xs font-medium text-[var(--hp-muted)]">Base Surface Theme</label>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {(['sapphire', 'charcoal', 'white', 'forest'] as ThemeId[]).map((id) => (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {THEME_SWATCHES.map((sw) => {
+                const active = themeId === sw.id;
+                return (
                   <button
-                    key={id}
+                    key={sw.id}
                     type="button"
-                    onClick={() => previewUpdate(id, draft)}
-                    className={`min-h-[44px] rounded-xl border px-3 py-2 text-sm font-medium capitalize transition-colors ${
-                      themeId === id
-                        ? 'border-[var(--hp-brand)] bg-[var(--hp-brand)] text-white'
-                        : 'border-[var(--hp-border-strong)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
+                    onClick={() => previewUpdate(sw.id, draft)}
+                    className={`flex flex-col items-start gap-2.5 rounded-2xl border p-3 text-left transition ${
+                      active
+                        ? 'border-[var(--hp-brand)] bg-[var(--hp-surface-2)]'
+                        : 'border-[var(--hp-border)] hover:border-[var(--hp-border-strong)]'
                     }`}
                   >
-                    {id}
+                    <div
+                      className="flex h-10 w-full items-end justify-end rounded-lg p-1.5"
+                      style={{ backgroundColor: sw.bg }}
+                    >
+                      <span className="h-3 w-3 rounded-full" style={{ backgroundColor: sw.accent }} />
+                    </div>
+                    <span className="text-xs font-semibold text-[var(--hp-text)]">{sw.label}</span>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
             <div>
-              <label className="mb-2 block text-xs font-medium text-[var(--hp-muted)]">
-                Interface Transparency Mode
-              </label>
-              <div className="grid grid-cols-3 gap-2.5">
-                {(['solid', 'balanced', 'glass'] as TransparencyMode[]).map((mode) => (
+              <label className="mb-2 block text-xs font-medium text-[var(--hp-muted)]">Accent Color</label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {FREE_ACCENT_PALETTE.map((hex) => (
                   <button
-                    key={mode}
+                    key={hex}
                     type="button"
-                    onClick={() => previewUpdate(themeId, { ...draft, transparencyMode: mode })}
-                    className={`min-h-[44px] rounded-xl border px-3 py-2 text-sm font-medium capitalize transition-colors ${
-                      draft.transparencyMode === mode
-                        ? 'border-[var(--hp-brand)] bg-[var(--hp-brand)] text-white'
-                        : 'border-[var(--hp-border-strong)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
+                    aria-label={`Select accent color ${hex}`}
+                    onClick={() => previewUpdate(themeId, { ...draft, accentHex: hex })}
+                    className={`h-9 w-9 rounded-full border-2 transition ${
+                      draft.accentHex.toUpperCase() === hex
+                        ? 'scale-110 border-white shadow-md'
+                        : 'border-transparent opacity-80 hover:opacity-100'
                     }`}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-xs font-medium text-[var(--hp-muted)]">Accent Color</label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {FREE_ACCENT_PALETTE.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      aria-label={`Select accent color ${hex}`}
-                      onClick={() => previewUpdate(themeId, { ...draft, accentHex: hex })}
-                      className={`h-10 w-10 rounded-xl border-2 transition-transform ${
-                        draft.accentHex.toUpperCase() === hex
-                          ? 'scale-105 border-white'
-                          : 'border-transparent opacity-80 hover:opacity-100'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    aria-label="Custom accent color picker"
-                    value={draft.accentHex}
-                    onChange={(e) => previewUpdate(themeId, { ...draft, accentHex: e.target.value })}
-                    className="h-10 w-12 cursor-pointer rounded-lg border border-[var(--hp-border-strong)] bg-transparent p-0.5"
+                    style={{ backgroundColor: hex }}
                   />
-                </div>
+                ))}
+                <input
+                  type="color"
+                  aria-label="Custom accent color picker"
+                  value={draft.accentHex}
+                  onChange={(e) => previewUpdate(themeId, { ...draft, accentHex: e.target.value })}
+                  className="h-9 w-11 cursor-pointer rounded-lg border border-[var(--hp-border-strong)] bg-transparent p-0.5"
+                />
               </div>
-
-              <CustomSelect
-                label="Floating Comments Panel Height"
-                value={draft.commentPanelHeight}
-                options={[
-                  { value: 'compact', label: 'Compact (32% height)' },
-                  { value: 'standard', label: 'Standard (50% height)' },
-                  { value: 'tall', label: 'Tall (72% height)' },
-                ]}
-                onChange={(val) =>
-                  previewUpdate(themeId, { ...draft, commentPanelHeight: val as CommentPanelHeightMode })
-                }
-              />
             </div>
           </section>
 
-          {/* Backdrop & Profile Styling Section */}
-          <section className="hp-panel-surface rounded-2xl border border-[var(--hp-border)] p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--hp-text)]">
-                  Backdrop &amp; Profile Studio · Unlocked for Everyone
-                </h2>
-                <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                  Custom backdrop gradients, fine glass intensity, and profile spotlight layouts are free for all members.
-                </p>
-              </div>
+          {/* 2. Glass & Depth */}
+          <section className="space-y-5 py-7">
+            <div>
+              <h2 className="text-base font-bold text-[var(--hp-text)]">Transparency &amp; Backdrop</h2>
+              <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                Switch between solid matte surfaces or layered translucent panels.
+              </p>
             </div>
 
-            <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--hp-surface)] p-1">
+              {(['solid', 'balanced', 'glass'] as TransparencyMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => previewUpdate(themeId, { ...draft, transparencyMode: mode })}
+                  className={`min-h-[38px] rounded-lg text-xs font-semibold capitalize transition ${
+                    draft.transparencyMode === mode
+                      ? 'bg-[var(--hp-brand)] text-white shadow-sm'
+                      : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-[var(--hp-muted)]">
+                <span>Glass Blur Intensity</span>
+                <span className="font-mono-nums text-[var(--hp-text)]">{draft.glassIntensity}px</span>
+              </label>
+              <input
+                type="range"
+                min={6}
+                max={28}
+                value={draft.glassIntensity}
+                onChange={(e) =>
+                  previewUpdate(themeId, { ...draft, glassIntensity: Number(e.target.value) })
+                }
+                className="w-full accent-[var(--hp-brand)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <CustomSelect
-                label="Custom Background Gradient"
+                label="Background Gradient"
                 value={draft.gradientPreset}
                 options={PLUS_GRADIENTS.map((g) => ({ value: g.id, label: g.label }))}
                 onChange={(val) => {
@@ -262,87 +307,179 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
                   });
                 }}
               />
+              <CustomSelect
+                label="Comments Panel Height"
+                value={draft.commentPanelHeight}
+                options={[
+                  { value: 'compact', label: 'Compact (32%)' },
+                  { value: 'standard', label: 'Standard (50%)' },
+                  { value: 'tall', label: 'Tall (72%)' },
+                ]}
+                onChange={(val) =>
+                  previewUpdate(themeId, { ...draft, commentPanelHeight: val as CommentPanelHeightMode })
+                }
+              />
+            </div>
+          </section>
 
+          {/* 3. Profile Framing */}
+          <section className="space-y-4 py-7">
+            <div>
+              <h2 className="text-base font-bold text-[var(--hp-text)]">Profile Presentation</h2>
+              <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                Choose how your profile showcase and avatar frame render.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <CustomSelect
+                label="Profile Layout"
+                value={draft.profileLayout}
+                options={[
+                  { value: 'classic', label: 'Classic Grid' },
+                  { value: 'spotlight', label: 'Creator Spotlight' },
+                  { value: 'showcase', label: 'Cinema Showcase' },
+                ]}
+                onChange={(val) =>
+                  previewUpdate(themeId, { ...draft, profileLayout: val as ProfileLayoutStyle })
+                }
+              />
+              <CustomSelect
+                label="Frame Style"
+                value={draft.profileDecoration}
+                options={[
+                  { value: 'none', label: 'None' },
+                  { value: 'aurora_frame', label: 'Aurora Hairline' },
+                  { value: 'editorial_rule', label: 'Editorial Rule' },
+                  { value: 'sage_crest', label: 'Sage Crest Border' },
+                ]}
+                onChange={(val) =>
+                  previewUpdate(themeId, { ...draft, profileDecoration: val as ProfileDecorationId })
+                }
+              />
+            </div>
+          </section>
+
+          {/* 4. Sound & Notifications */}
+          <section className="space-y-4 pt-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-[var(--hp-muted)]">
-                  <span>Glass Blur Strength</span>
-                  <span className="font-mono-nums">{draft.glassIntensity}px</span>
-                </label>
-                <input
-                  type="range"
-                  min={6}
-                  max={28}
-                  value={draft.glassIntensity}
-                  onChange={(e) =>
-                    previewUpdate(themeId, { ...draft, glassIntensity: Number(e.target.value) })
-                  }
-                  className="w-full accent-[var(--hp-brand)]"
-                />
+                <h2 className="flex items-center gap-2 text-base font-bold text-[var(--hp-text)]">
+                  <Music2 className="h-4 w-4 text-[var(--hp-brand)]" />
+                  <span>Call Ringtone</span>
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
+                  Original synth loops synthesized live — tap to preview and select.
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => void handleRequestNotifications()}
+                disabled={notifPerm === 'granted'}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--hp-border-strong)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] disabled:opacity-60"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>
+                  {notifPerm === 'granted'
+                    ? 'Alerts Enabled'
+                    : notifPerm === 'denied'
+                    ? 'Alerts Blocked'
+                    : 'Enable Alerts'}
+                </span>
+              </button>
+            </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <CustomSelect
-                  label="Profile Layout Style"
-                  value={draft.profileLayout}
-                  options={[
-                    { value: 'classic', label: 'Classic Grid' },
-                    { value: 'spotlight', label: 'Creator Spotlight' },
-                    { value: 'showcase', label: 'Cinema Showcase' },
-                  ]}
-                  onChange={(val) => {
-                    previewUpdate(themeId, { ...draft, profileLayout: val as ProfileLayoutStyle });
-                  }}
-                />
-                <CustomSelect
-                  label="Profile Frame Decoration"
-                  value={draft.profileDecoration}
-                  options={[
-                    { value: 'none', label: 'None' },
-                    { value: 'aurora_frame', label: 'Aurora Hairline' },
-                    { value: 'editorial_rule', label: 'Editorial Rule' },
-                    { value: 'sage_crest', label: 'Sage Crest Border' },
-                  ]}
-                  onChange={(val) => {
-                    previewUpdate(themeId, { ...draft, profileDecoration: val as ProfileDecorationId });
-                  }}
-                />
-              </div>
+            <div className="divide-y divide-[var(--hp-border)]/70 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
+              {HOPPIC_RINGTONES.map((tone) => {
+                const selected = ringtoneId === tone.id;
+                const playing = previewingId === tone.id;
+                return (
+                  <div
+                    key={tone.id}
+                    className={`flex items-center justify-between gap-3 px-4 py-3 ${
+                      selected ? 'bg-[var(--hp-brand)]/10' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRingtoneId(tone.id);
+                        saveRingtoneId(tone.id);
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-[var(--hp-text)]">{tone.name}</span>
+                        {selected && <span className="text-[11px] font-semibold text-[var(--hp-brand)]">Active</span>}
+                      </div>
+                      <p className="truncate text-[11px] text-[var(--hp-muted)]">{tone.vibe}</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewRingtone(tone.id)}
+                      aria-label={playing ? `Stop ${tone.name}` : `Preview ${tone.name}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                    >
+                      {playing ? <Square className="h-3.5 w-3.5 fill-current" /> : <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </section>
         </div>
 
-        {/* Live Interactive Preview Column */}
-        <div className="lg:col-span-5">
-          <div className="sticky top-6 hp-panel-surface rounded-2xl border border-[var(--hp-border-strong)] p-5">
+        {/* Sticky Live Preview Column */}
+        <aside className="lg:col-span-5">
+          <div className="sticky top-6 space-y-4">
             <div className="flex items-center justify-between text-xs text-[var(--hp-muted)]">
-              <span>Live Interface Preview</span>
+              <span className="font-semibold text-[var(--hp-text)]">Live Preview</span>
               <span className="capitalize">
                 {themeId} · {draft.transparencyMode}
               </span>
             </div>
 
-            <div className="relative mt-4 overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-gradient-to-br from-slate-900 via-slate-800 to-zinc-900 p-4 text-white">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-white/80">@creator_preview</span>
+            <div
+              className="overflow-hidden rounded-3xl border border-[var(--hp-border-strong)] p-5 text-white"
+              style={{
+                background:
+                  draft.customGradientCss
+                    ? `${draft.customGradientCss}, linear-gradient(155deg, #0b1428 0%, #070b14 100%)`
+                    : 'linear-gradient(155deg, #0b1428 0%, #070b14 100%)',
+              }}
+            >
+              {/* Mock Feed Header */}
+              <div className="flex items-center justify-between pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-extrabold text-white"
+                    style={{ backgroundColor: draft.accentHex }}
+                  >
+                    HP
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold">@studio_preview</div>
+                    <div className="text-[11px] text-white/60">2m ago · {draft.profileLayout}</div>
+                  </div>
+                </div>
                 <span
-                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-white"
+                  className="rounded-lg px-3 py-1 text-[11px] font-bold text-white"
                   style={{ backgroundColor: draft.accentHex }}
                 >
                   Follow
                 </span>
               </div>
 
-              <div className="mt-12 hp-panel-surface rounded-xl border border-[var(--hp-border-strong)] p-3.5 text-[var(--hp-text)]">
-                <div className="text-xs font-semibold">Floating Translucent Comments ({draft.commentPanelHeight})</div>
-                <p className="mt-1 text-xs text-[var(--hp-muted)]">
-                  WCAG contrast stays readable over video frames in {draft.transparencyMode} mode.
-                </p>
-                <div className="mt-3 flex items-center gap-2">
-                  <div className="h-8 flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-xs leading-8 text-[var(--hp-muted)]">
+              {/* Chat Markdown Sample inside Translucent Panel */}
+              <div className="hp-panel-surface rounded-2xl border border-white/10 p-4 text-[var(--hp-text)] space-y-2">
+                <ChatMarkdown
+                  text={'# Night Session\nCheck this *clean* Markdown snippet:\n```py\nprint("hello hoppic")\n```'}
+                />
+                <div className="flex items-center gap-2 pt-2">
+                  <div className="h-9 flex-1 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs leading-9 text-[var(--hp-muted)]">
                     Add a comment...
                   </div>
                   <span
-                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-white"
+                    className="flex h-9 items-center rounded-xl px-3.5 text-xs font-bold text-white"
                     style={{ backgroundColor: draft.accentHex }}
                   >
                     Post
@@ -351,7 +488,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );

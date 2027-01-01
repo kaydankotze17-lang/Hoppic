@@ -28,6 +28,11 @@ import {
   isAnimatedMediaUrl,
 } from '../shared/communityPerks';
 import {
+  ALL_VALID_ROLE_PERMISSIONS,
+  evaluateMemberPermission,
+} from '../shared/communityCommands';
+import { extractMentions } from '../shared/markdown';
+import {
   buildOrganicCommentPrompt,
   canRunEngagementTickNow,
   canVideoReceiveAutoComment,
@@ -194,6 +199,7 @@ import type {
   VideoProcessingJobRecord,
   VideoRecord,
   VideoStorageClass,
+  CommunityRoomMessageRecord,
 } from '../shared/types';
 import {
   createDefaultNotificationPreferences,
@@ -1337,8 +1343,185 @@ register('GET', '/api/apps', (ctx) => {
     },
   ];
 
-  const payload: AppDistributionInfo = { version, releaseDate, officialSource, apps };
+    const latestFor = (plat: 'android' | 'ios' | 'windows' | 'macos' | 'linux') =>
+      (ctx.db.appReleases || []).find((r) => r.platform === plat && r.isLatest) || null;
+    const relA = latestFor('android');
+    const relI = latestFor('ios');
+    const relW = latestFor('windows');
+    const relM = latestFor('macos');
+    const relL = latestFor('linux');
+
+    const mapped = apps.map((entry) => {
+      const rel =
+        entry.platform === 'android'
+          ? relA
+          : entry.platform === 'ios'
+          ? relI
+          : entry.platform === 'windows'
+          ? relW
+          : entry.platform === 'macos'
+          ? relM
+          : entry.platform === 'linux'
+          ? relL
+          : null;
+      if (!rel) return entry;
+      return {
+        ...entry,
+        available: true,
+        version: rel.version,
+        releaseDate: rel.createdAt.slice(0, 10),
+        packageLabel: rel.packageLabel,
+        fileName: rel.fileName,
+        sizeBytes: rel.sizeBytes || entry.sizeBytes,
+        downloadUrl: `/api/app-releases/${encodeURIComponent(rel.id)}/download`,
+        note: rel.releaseNotes || entry.note,
+      };
+    });
+
+  const payload: AppDistributionInfo = { version, releaseDate, officialSource, apps: mapped };
   return jsonResponse(payload);
+});
+
+// Public App Releases list & download (used by Screen Share modal and Dev Station)
+register('GET', '/api/app-releases', (ctx) => {
+  const releases = (ctx.db.appReleases || []).map(({ binaryBase64: _bin, ...rest }) => rest);
+  return jsonResponse({ releases });
+});
+
+register('GET', '/api/app-releases/:id/download', (ctx) => {
+  const rel = (ctx.db.appReleases || []).find((r) => r.id === ctx.params.id);
+  if (!rel) return jsonResponse({ error: 'App release not found.' }, 404);
+  if (rel.binaryBase64) {
+    try {
+      const buf = Buffer.from(rel.binaryBase64, 'base64');
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': rel.mimeType || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${rel.fileName.replace(/["\r\n]/g, '')}"`,
+          'Cache-Control': 'public, max-age=300',
+        },
+      });
+    } catch {
+      return jsonResponse({ error: 'Stored app binary could not be decoded.' }, 500);
+    }
+  }
+  const safeExternal = sanitizeExternalHttpUrl(rel.downloadUrl);
+  if (safeExternal) {
+    return Response.redirect(safeExternal, 302);
+  }
+  return jsonResponse({ error: 'Download link is unavailable.' }, 404);
+});
+
+register('POST', '/api/dev/app-releases', async (ctx) => {
+  const authErr = requireAuthCheck(ctx);
+  if (authErr) return authErr;
+  if (!canTeamManageEngineering(ctx.currentUser!.role, ctx.currentUser!.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering Staff clearance required.' }, 403);
+  }
+  const body = await ctx.bodyJson();
+  const platformRaw = String(body['platform'] || 'android').toLowerCase();
+  const validPlatforms = ['android', 'ios', 'windows', 'macos', 'linux'];
+  if (!validPlatforms.includes(platformRaw)) {
+    return jsonResponse({ error: 'Invalid target platform.' }, 400);
+  }
+  const platform = platformRaw as import('../shared/types').AppReleasePlatform;
+  const version = String(body['version'] || '1.0.0').trim().slice(0, 24);
+  const fileName = String(body['fileName'] || `hoppic-${platform}`).trim().slice(0, 120);
+  const mimeType = String(body['mimeType'] || 'application/octet-stream').trim().slice(0, 120);
+  const packageLabel = String(
+    body['packageLabel'] ||
+      (platform === 'android'
+        ? 'Android APK'
+        : platform === 'ios'
+        ? 'iOS Package (.ipa / .zip)'
+        : platform === 'windows'
+        ? 'Windows Installer (.exe / .msi)'
+        : platform === 'macos'
+        ? 'macOS Package (.dmg)'
+        : 'Linux Package (.AppImage / .deb)'),
+  )
+    .trim()
+    .slice(0, 60);
+  const releaseNotes = String(body['releaseNotes'] || '').trim().slice(0, 400);
+  const externalUrlRaw = typeof body['downloadUrl'] === 'string' ? body['downloadUrl'].trim() : '';
+  const dataUrlRaw = typeof body['fileDataBase64'] === 'string' ? body['fileDataBase64'].trim() : '';
+
+  let binaryBase64: string | null = null;
+  let sizeBytes = Math.max(0, Number(body['sizeBytes']) || 0);
+  let resolvedUrl = '';
+
+  if (dataUrlRaw) {
+    const cleanB64 = dataUrlRaw.includes(',') ? dataUrlRaw.split(',')[1] : dataUrlRaw;
+    if (cleanB64.length > 16_000_000) {
+      return jsonResponse(
+        { error: 'Direct file upload exceeds 12MB limit. Upload large builds to GitHub Releases / R2 and paste the HTTPS link instead.' },
+        400,
+      );
+    }
+    binaryBase64 = cleanB64;
+    if (!sizeBytes) sizeBytes = Math.floor((cleanB64.length * 3) / 4);
+  } else if (externalUrlRaw) {
+    const safeUrl = sanitizeExternalHttpUrl(externalUrlRaw);
+    if (!safeUrl) {
+      return jsonResponse({ error: 'Provide a valid HTTPS download URL or select a file to upload.' }, 400);
+    }
+    resolvedUrl = safeUrl;
+  } else {
+    return jsonResponse({ error: 'Upload an app file or paste a direct HTTPS download link.' }, 400);
+  }
+
+  if (!Array.isArray(ctx.db.appReleases)) ctx.db.appReleases = [];
+  for (const existing of ctx.db.appReleases) {
+    if (existing.platform === platform) existing.isLatest = false;
+  }
+  const id = `rel_${crypto.randomBytes(5).toString('hex')}`;
+  const release: import('../shared/types').AppReleaseRecord = {
+    id,
+    platform,
+    version,
+    packageLabel,
+    fileName,
+    mimeType,
+    sizeBytes,
+    releaseNotes,
+    downloadUrl: resolvedUrl || `/api/app-releases/${id}/download`,
+    binaryBase64,
+    uploadedBy: ctx.currentUser!.username,
+    createdAt: new Date().toISOString(),
+    isLatest: true,
+  };
+  ctx.db.appReleases.unshift(release);
+  addAuditLog(
+    ctx.db,
+    ctx.currentUser!.id,
+    ctx.currentUser!.username,
+    'APP_RELEASE_PUBLISHED',
+    'config',
+    id,
+    `Published ${platform} v${version} (${fileName}).`,
+  );
+  await ctx.adapter.saveDb(ctx.db);
+  const { binaryBase64: _b, ...publicRelease } = release;
+  return jsonResponse({ ok: true, release: publicRelease }, 201);
+});
+
+register('DELETE', '/api/dev/app-releases/:id', async (ctx) => {
+  const authErr = requireAuthCheck(ctx);
+  if (authErr) return authErr;
+  if (!canTeamManageEngineering(ctx.currentUser!.role, ctx.currentUser!.teams)) {
+    return jsonResponse({ error: 'Developer or Engineering Staff clearance required.' }, 403);
+  }
+  if (!Array.isArray(ctx.db.appReleases)) ctx.db.appReleases = [];
+  const target = ctx.db.appReleases.find((r) => r.id === ctx.params.id);
+  if (!target) return jsonResponse({ error: 'Release not found.' }, 404);
+  ctx.db.appReleases = ctx.db.appReleases.filter((r) => r.id !== ctx.params.id);
+  if (target.isLatest) {
+    const replacement = ctx.db.appReleases.find((r) => r.platform === target.platform);
+    if (replacement) replacement.isLatest = true;
+  }
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true });
 });
 
 register('GET', '/api/scraper/status', async (ctx) => {
@@ -5210,22 +5393,113 @@ register('POST', '/api/groups/:id/messages', async (ctx) => {
   const err = requireAuthCheck(ctx);
   if (err) return err;
   const body = await ctx.bodyJson();
+  const group = ctx.db.groups.find((g) => g.id === ctx.params.id);
+  if (!group) return jsonResponse({ error: 'Community room not found.' }, 404);
   const actorMem = ctx.db.groupMemberships.find(
     (m) => m.groupId === ctx.params.id && m.userId === ctx.currentUser!.id,
   );
-  if (actorMem?.mutedUntil && Date.parse(actorMem.mutedUntil) > Date.now()) {
+  if (!actorMem) {
+    return jsonResponse({ error: 'Join this community room before posting messages.' }, 403);
+  }
+  if (actorMem.mutedUntil && Date.parse(actorMem.mutedUntil) > Date.now()) {
     const minsLeft = Math.max(1, Math.ceil((Date.parse(actorMem.mutedUntil) - Date.now()) / 60_000));
     return jsonResponse({ error: `You are muted in this server for ${minsLeft} more min.` }, 403);
   }
-  const res = postCommunityRoomMessage(ctx.db, ctx.currentUser!, ctx.params.id, String(body['body'] || ''));
+
+  const msgTypeRaw = String(body['messageType'] || 'text');
+  const messageType = (['text', 'voice', 'shared_video', 'poll'].includes(msgTypeRaw)
+    ? msgTypeRaw
+    : 'text') as 'text' | 'voice' | 'shared_video' | 'poll';
+
+  const hasPerm = (perm: import('../shared/types').CommunityRolePermission) =>
+    evaluateMemberPermission(actorMem.role, group.customRoles, actorMem.customRoleIds, perm);
+
+  if (!hasPerm('send_messages')) {
+    return jsonResponse({ error: 'Your role does not allow sending messages in this community.' }, 403);
+  }
+  if (messageType === 'voice' && !hasPerm('send_voice_messages')) {
+    return jsonResponse({ error: 'Voice messages are disabled for your role in this community.' }, 403);
+  }
+  if (messageType === 'shared_video' && !hasPerm('embed_videos')) {
+    return jsonResponse({ error: 'Sharing video cards is disabled for your role in this community.' }, 403);
+  }
+  if (messageType === 'poll' && !hasPerm('create_polls')) {
+    return jsonResponse({ error: 'Creating polls is disabled for your role in this community.' }, 403);
+  }
+
+  let audioUrl: string | null = null;
+  let audioDurationSec: number | null = null;
+  if (messageType === 'voice') {
+    const rawAudio = typeof body['audioUrl'] === 'string' ? body['audioUrl'].trim() : '';
+    const isAllowedAudio =
+      rawAudio.startsWith('data:audio/') && rawAudio.length <= 3_500_000;
+    const isHttpsAudio = rawAudio.startsWith('https://') ? sanitizeExternalHttpUrl(rawAudio) : null;
+    if (!isAllowedAudio && !isHttpsAudio && !rawAudio.startsWith('/uploads/')) {
+      return jsonResponse({ error: 'Valid voice recording is required (under ~2.5 MB).' }, 400);
+    }
+    audioUrl = isAllowedAudio || rawAudio.startsWith('/uploads/') ? rawAudio : isHttpsAudio;
+    audioDurationSec = Math.max(1, Math.min(300, Math.round(Number(body['audioDurationSec']) || 1)));
+  }
+
+  let sharedVideoSnapshot: CommunityRoomMessageRecord['sharedVideoSnapshot'] = null;
+  if (messageType === 'shared_video') {
+    const sharedVideoId = typeof body['sharedVideoId'] === 'string' ? body['sharedVideoId'].trim() : '';
+    const vid = ctx.db.videos.find((v) => v.id === sharedVideoId && !v.isArchived);
+    if (!vid) return jsonResponse({ error: 'Shared video is unavailable.' }, 404);
+    sharedVideoSnapshot = {
+      id: vid.id,
+      title: vid.title,
+      creatorUsername: vid.creatorUsername,
+      posterUrl: vid.posterUrl || '',
+      videoUrl: vid.videoUrl || '',
+      playbackMode: vid.playbackMode,
+      externalEmbedUrl: vid.externalEmbedUrl || null,
+      externalPlatform: vid.externalPlatform || null,
+    };
+  }
+
+  let pollData: CommunityRoomMessageRecord['poll'] = null;
+  if (messageType === 'poll') {
+    const rawPoll = body['poll'] as { question?: string; options?: string[] } | undefined;
+    const question = String(rawPoll?.question || '').trim().slice(0, 140);
+    const opts = Array.isArray(rawPoll?.options)
+      ? rawPoll.options.map((o) => String(o || '').trim().slice(0, 60)).filter(Boolean).slice(0, 6)
+      : [];
+    if (!question || opts.length < 2) {
+      return jsonResponse({ error: 'Poll needs a question and at least 2 options.' }, 400);
+    }
+    pollData = {
+      question,
+      options: opts.map((label, idx) => ({ id: `opt_${idx + 1}`, label, voterIds: [] })),
+      closed: false,
+    };
+  }
+
+  const rawText = String(body['body'] || '').trim();
+  const effectiveText =
+    rawText ||
+    (messageType === 'voice'
+      ? `Voice message (${audioDurationSec || 1}s)`
+      : messageType === 'shared_video' && sharedVideoSnapshot
+      ? `Shared clip: ${sharedVideoSnapshot.title}`
+      : messageType === 'poll' && pollData
+      ? `Poll: ${pollData.question}`
+      : '');
+
+  const res = postCommunityRoomMessage(ctx.db, ctx.currentUser!, ctx.params.id, effectiveText);
   if (!res.ok) return jsonResponse({ error: res.error }, res.status);
-  const msg = res.message as typeof res.message & {
-    channelId?: string;
-    replyToId?: string | null;
-    replyPreview?: { senderUsername: string; body: string } | null;
-    reactions?: Record<string, string[]>;
-    pinned?: boolean;
-  };
+  const msg = res.message;
+  msg.messageType = messageType;
+  if (audioUrl) msg.audioUrl = audioUrl;
+  if (audioDurationSec) msg.audioDurationSec = audioDurationSec;
+  if (sharedVideoSnapshot) msg.sharedVideoSnapshot = sharedVideoSnapshot;
+  if (pollData) msg.poll = pollData;
+
+  const extracted = extractMentions(effectiveText);
+  msg.mentions = hasPerm('mention_everyone')
+    ? extracted
+    : extracted.filter((m) => m !== 'everyone' && m !== 'here');
+
   const channelIdRaw = typeof body['channelId'] === 'string' ? body['channelId'].trim().slice(0, 64) : '';
   const replyToIdRaw = typeof body['replyToId'] === 'string' ? body['replyToId'].trim().slice(0, 80) : '';
   if (channelIdRaw) msg.channelId = channelIdRaw;
@@ -5244,6 +5518,27 @@ register('POST', '/api/groups/:id/messages', async (ctx) => {
   awardDailyPetChatBonus(ctx.db, ctx.currentUser!, 'community chat');
   await ctx.adapter.saveDb(ctx.db);
   return jsonResponse({ message: msg, user: toPrivateAccount(ctx.db, ctx.currentUser!) }, 201);
+});
+
+register('POST', '/api/groups/:id/messages/:msgId/vote', async (ctx) => {
+  const err = requireAuthCheck(ctx);
+  if (err) return err;
+  const body = await ctx.bodyJson();
+  const optionId = String(body['optionId'] || '').trim();
+  const msg = (ctx.db.roomMessages || []).find(
+    (m) => m.id === ctx.params.msgId && m.groupId === ctx.params.id,
+  );
+  if (!msg || !msg.poll) return jsonResponse({ error: 'Poll not found.' }, 404);
+  if (msg.poll.closed) return jsonResponse({ error: 'This poll is closed.' }, 400);
+  const opt = msg.poll.options.find((o) => o.id === optionId);
+  if (!opt) return jsonResponse({ error: 'Option not found.' }, 404);
+  const uid = ctx.currentUser!.id;
+  for (const o of msg.poll.options) {
+    o.voterIds = o.voterIds.filter((id) => id !== uid);
+  }
+  opt.voterIds.push(uid);
+  await ctx.adapter.saveDb(ctx.db);
+  return jsonResponse({ ok: true, message: msg });
 });
 
 register('PATCH', '/api/groups/:id/members/:userId/role', async (ctx) => {
@@ -5735,14 +6030,23 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
 
   const reqBody = await ctx.bodyJson();
   const messageTypeRaw = String(reqBody['messageType'] || 'text');
-  const messageType: DirectMessageRecord['messageType'] = ['text', 'image', 'video', 'gif', 'shared_video'].includes(
-    messageTypeRaw,
-  )
+  const messageType: DirectMessageRecord['messageType'] = [
+    'text',
+    'image',
+    'video',
+    'gif',
+    'shared_video',
+    'voice',
+  ].includes(messageTypeRaw)
     ? (messageTypeRaw as DirectMessageRecord['messageType'])
     : 'text';
-  const body = String(reqBody['body'] || '').trim().slice(0, 1500);
+  const body = String(reqBody['body'] || '').trim().slice(0, 2000);
   const mediaUrlRaw = typeof reqBody['mediaUrl'] === 'string' ? reqBody['mediaUrl'].trim() : '';
   const mediaPosterRaw = typeof reqBody['mediaPosterUrl'] === 'string' ? reqBody['mediaPosterUrl'].trim() : '';
+  const audioUrlRaw = typeof reqBody['audioUrl'] === 'string' ? reqBody['audioUrl'].trim() : '';
+  const audioDurationSec = audioUrlRaw
+    ? Math.max(1, Math.min(300, Math.round(Number(reqBody['audioDurationSec']) || 1)))
+    : null;
   const gifProvider = reqBody['gifProvider'] === 'klipy' || reqBody['gifProvider'] === 'giphy' ? reqBody['gifProvider'] : null;
   const replyToId = typeof reqBody['replyToId'] === 'string' && reqBody['replyToId'].trim() ? reqBody['replyToId'].trim() : null;
   const sharedVideoId = typeof reqBody['sharedVideoId'] === 'string' ? reqBody['sharedVideoId'].trim() : '';
@@ -5759,6 +6063,16 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
   }
   const mediaPosterUrl = mediaPosterRaw ? sanitizeExternalHttpUrl(mediaPosterRaw) : null;
 
+  let audioUrl: string | null = null;
+  if (messageType === 'voice') {
+    const isDataAudio = audioUrlRaw.startsWith('data:audio/') && audioUrlRaw.length <= 3_500_000;
+    const isHttpsAudio = audioUrlRaw.startsWith('https://') ? sanitizeExternalHttpUrl(audioUrlRaw) : null;
+    if (!isDataAudio && !isHttpsAudio && !audioUrlRaw.startsWith('/uploads/')) {
+      return jsonResponse({ error: 'Valid voice recording is required (under ~2.5 MB).' }, 400);
+    }
+    audioUrl = isDataAudio || audioUrlRaw.startsWith('/uploads/') ? audioUrlRaw : isHttpsAudio;
+  }
+
   let sharedVideoSnapshot: DirectMessageRecord['sharedVideoSnapshot'] = null;
   if (messageType === 'shared_video' && sharedVideoId) {
     const vid = db.videos.find((v) => v.id === sharedVideoId && !v.isArchived);
@@ -5768,6 +6082,10 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
       title: vid.title,
       creatorUsername: vid.creatorUsername,
       posterUrl: vid.posterUrl || '',
+      videoUrl: vid.videoUrl || '',
+      playbackMode: vid.playbackMode,
+      externalEmbedUrl: vid.externalEmbedUrl || null,
+      externalPlatform: vid.externalPlatform || null,
     };
   }
 
@@ -5816,6 +6134,8 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
     body,
     mediaUrl,
     mediaPosterUrl,
+    audioUrl,
+    audioDurationSec,
     gifProvider,
     sharedVideoSnapshot,
     replyToId: validReplyId,
@@ -5828,7 +6148,9 @@ register('POST', '/api/inbox/threads/:id/messages', async (ctx) => {
   const msg = enrichDirectMessage(db, rawMsg);
   thread.lastMessagePreview =
     body.slice(0, 80) ||
-    (messageType === 'gif'
+    (messageType === 'voice'
+      ? `Voice message (${audioDurationSec || 1}s)`
+      : messageType === 'gif'
       ? 'Sent a GIF'
       : messageType === 'image'
       ? 'Sent a photo'
@@ -11371,30 +11693,12 @@ function memberHasGroupPermission(
   db: StoredDatabase,
   groupId: string,
   userId: string,
-  perm:
-    | 'manage_server'
-    | 'manage_channels'
-    | 'manage_roles'
-    | 'manage_messages'
-    | 'kick_members'
-    | 'mute_members'
-    | 'pin_messages'
-    | 'create_events'
-    | 'manage_giveaways'
-    | 'send_messages'
-    | 'mention_everyone',
+  perm: import('../shared/types').CommunityRolePermission,
 ): boolean {
   const mem = db.groupMemberships.find((m) => m.groupId === groupId && m.userId === userId);
   if (!mem) return false;
-  if (mem.role === 'Owner' || mem.role === 'Admin') return true;
-  if (mem.role === 'Moderator' && ['manage_messages', 'kick_members', 'mute_members', 'pin_messages', 'create_events'].includes(perm)) {
-    return true;
-  }
   const group = db.groups.find((g) => g.id === groupId);
-  if (!group || !Array.isArray(group.customRoles) || !Array.isArray(mem.customRoleIds)) return false;
-  return group.customRoles.some(
-    (r) => mem.customRoleIds!.includes(r.id) && Array.isArray(r.permissions) && r.permissions.includes(perm),
-  );
+  return evaluateMemberPermission(mem.role, group?.customRoles, mem.customRoleIds, perm);
 }
 
 register('PATCH', '/api/groups/:id/messages/:msgId', async (ctx) => {
@@ -12267,19 +12571,7 @@ register('PATCH', '/api/groups/:id/channels/:channelId', async (ctx) => {
 });
 
 // Custom Roles CRUD & Assignment
-const VALID_ROLE_PERMS = new Set([
-  'manage_server',
-  'manage_channels',
-  'manage_roles',
-  'manage_messages',
-  'kick_members',
-  'mute_members',
-  'pin_messages',
-  'create_events',
-  'manage_giveaways',
-  'send_messages',
-  'mention_everyone',
-]);
+const VALID_ROLE_PERMS = ALL_VALID_ROLE_PERMISSIONS;
 
 register('POST', '/api/groups/:id/roles', async (ctx) => {
   const err = requireAuthCheck(ctx);

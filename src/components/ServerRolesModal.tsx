@@ -25,6 +25,10 @@ import type {
   CommunityRolePermission,
   GroupRole,
 } from '../shared/types';
+import {
+  COMMUNITY_PERMISSION_CATALOG,
+  DEFAULT_MEMBER_PERMISSIONS,
+} from '../shared/communityCommands';
 import { AvatarWithDecor } from './AvatarWithDecor';
 
 export interface ServerMemberRow {
@@ -59,19 +63,13 @@ const ROLE_COLORS = [
   '#94a3b8',
 ];
 
-const PERM_LABELS: Array<{ id: CommunityRolePermission; label: string; desc: string }> = [
-  { id: 'manage_server', label: 'Manage Server', desc: 'Edit name, rules, banner & slowmode' },
-  { id: 'manage_channels', label: 'Manage Channels', desc: 'Create, edit & delete channels' },
-  { id: 'manage_roles', label: 'Manage Roles', desc: 'Create roles & assign them to members' },
-  { id: 'manage_messages', label: 'Manage Messages', desc: 'Delete any message in channels' },
-  { id: 'pin_messages', label: 'Pin Messages', desc: 'Pin or unpin channel messages' },
-  { id: 'mute_members', label: 'Mute / Timeout', desc: 'Temporarily mute disruptive members' },
-  { id: 'kick_members', label: 'Kick Members', desc: 'Remove members from this server' },
-  { id: 'create_events', label: 'Create Events', desc: 'Host watch parties & server events' },
-  { id: 'manage_giveaways', label: 'Manage Giveaways', desc: 'Start and draw server giveaways' },
-  { id: 'mention_everyone', label: 'Mention Everyone', desc: 'Ping all members in announcements' },
-  { id: 'send_messages', label: 'Send Messages', desc: 'Chat normally inside text channels' },
-];
+const PERMISSION_CATEGORIES = [
+  'Text & Media',
+  'Voice & Screen',
+  'Moderation',
+  'Community',
+  'Administration',
+] as const;
 
 export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
   open,
@@ -91,7 +89,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
   // New / Edit Role draft
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#38bdf8');
-  const [newPerms, setNewPerms] = useState<CommunityRolePermission[]>(['send_messages']);
+  const [newPerms, setNewPerms] = useState<CommunityRolePermission[]>([...DEFAULT_MEMBER_PERMISSIONS]);
   const [creating, setCreating] = useState(false);
 
   const customRoles = group.customRoles || [];
@@ -135,7 +133,7 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
         }),
       });
       setNewName('');
-      setNewPerms(['send_messages']);
+      setNewPerms([...DEFAULT_MEMBER_PERMISSIONS]);
       setCreating(false);
       setSelectedRoleId(res.role.id);
       await onUpdated();
@@ -444,40 +442,49 @@ export const ServerRolesModal: React.FC<ServerRolesModalProps> = ({
                       </div>
                     )}
 
-                    <div className="space-y-2">
-                      <div className="text-[11px] font-bold text-[var(--hp-muted)]">Permissions</div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {PERM_LABELS.map((perm) => {
-                          const enabled = activeRole.permissions.includes(perm.id);
-                          return (
-                            <button
-                              key={perm.id}
-                              type="button"
-                              disabled={!canManage || busy}
-                              onClick={() => void handleToggleRolePerm(activeRole, perm.id)}
-                              className={`flex items-start justify-between gap-2 rounded-xl border p-3 text-left transition ${
-                                enabled
-                                  ? 'border-[#1677FF] bg-[#1677FF]/20'
-                                  : 'border-white/10 bg-[var(--hp-bg-deep)] hover:border-white/25'
-                              } disabled:opacity-60`}
-                            >
-                              <div>
-                                <div className="text-xs font-bold text-white">{perm.label}</div>
-                                <div className="text-[11px] text-[var(--hp-muted)]">{perm.desc}</div>
-                              </div>
-                              <span
-                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                                  enabled
-                                    ? 'border-[#00CFFF] bg-[#00CFFF] text-[var(--hp-bg-deep)]'
-                                    : 'border-white/25'
-                                }`}
-                              >
-                                {enabled && <Check className="h-3.5 w-3.5" />}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                    <div className="space-y-4">
+                      {PERMISSION_CATEGORIES.map((category) => {
+                        const items = COMMUNITY_PERMISSION_CATALOG.filter((p) => p.category === category);
+                        return (
+                          <div key={category} className="space-y-2">
+                            <div className="border-b border-white/[0.08] pb-1 text-xs font-bold text-slate-300">
+                              {category}
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {items.map((perm) => {
+                                const enabled = activeRole.permissions.includes(perm.id);
+                                return (
+                                  <button
+                                    key={perm.id}
+                                    type="button"
+                                    disabled={!canManage || busy}
+                                    onClick={() => void handleToggleRolePerm(activeRole, perm.id)}
+                                    className={`flex items-start justify-between gap-2 rounded-xl border p-3 text-left transition ${
+                                      enabled
+                                        ? 'border-[#1677FF] bg-[#1677FF]/15'
+                                        : 'border-white/10 bg-[var(--hp-bg-deep)] hover:border-white/25'
+                                    } disabled:opacity-60`}
+                                  >
+                                    <div>
+                                      <div className="text-xs font-bold text-white">{perm.label}</div>
+                                      <div className="text-[11px] text-[var(--hp-muted)]">{perm.desc}</div>
+                                    </div>
+                                    <span
+                                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                                        enabled
+                                          ? 'border-[#00CFFF] bg-[#00CFFF] text-[var(--hp-bg-deep)]'
+                                          : 'border-white/25'
+                                      }`}
+                                    >
+                                      {enabled && <Check className="h-3.5 w-3.5" />}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (

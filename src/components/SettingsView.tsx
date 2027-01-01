@@ -47,6 +47,17 @@ import {
 } from 'lucide-react';
 import { apiRequest, apiUploadWithProgress } from '../lib/api';
 import {
+  getNotificationPermission,
+  requestHopPicNotificationPermission,
+} from '../lib/notifications';
+import {
+  HOPPIC_RINGTONES,
+  getSavedRingtoneId,
+  previewRingtone,
+  saveRingtoneId,
+  stopRingtone,
+} from '../lib/ringtones';
+import {
   formatRoleLabel,
   HOPPIC_FONTS,
   HOPPIC_TEXT_SIZES,
@@ -220,6 +231,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenDevStation,
 }) => {
   const [category, setCategory] = useState<SettingsCategoryId | null>(initialCategory);
+  const [notifPermission, setNotifPermission] = useState(() => getNotificationPermission());
+  const [selectedRingtone, setSelectedRingtone] = useState<string>(() => getSavedRingtoneId());
+  const [previewingRingtone, setPreviewingRingtone] = useState<string | null>(null);
 
   // Profile form state
   const [editDisplayName, setEditDisplayName] = useState(currentUser?.displayName || '');
@@ -1435,7 +1449,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 const np = currentUser.notificationPrefs || createDefaultNotificationPreferences();
                 return (
                   <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 space-y-3">
-                    <div className="text-sm font-semibold">Notifications</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm font-semibold">Notifications</div>
+                      <button
+                        type="button"
+                        disabled={notifPermission === 'granted'}
+                        onClick={async () => {
+                          const perm = await requestHopPicNotificationPermission();
+                          setNotifPermission(perm);
+                          setSavedMsg(
+                            perm === 'granted'
+                              ? 'Device notifications enabled!'
+                              : perm === 'denied'
+                              ? 'Notifications blocked in browser/device settings.'
+                              : 'Notification permission dismissed.',
+                          );
+                        }}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] disabled:opacity-60"
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                        <span>
+                          {notifPermission === 'granted'
+                            ? 'Enabled on this device'
+                            : notifPermission === 'denied'
+                            ? 'Blocked in settings'
+                            : 'Enable Notifications'}
+                        </span>
+                      </button>
+                    </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <ToggleSwitch
                         checked={np.roomInvites}
@@ -1462,6 +1503,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onChange={(val) => void handleToggleNotificationPref('streakRemindersMuted', val)}
                         label="Mute Streak Reminders"
                       />
+                    </div>
+
+                    <div className="border-t border-[var(--hp-border)] pt-3 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hp-text)]">
+                        <Volume2 className="h-3.5 w-3.5 text-[var(--hp-brand)]" />
+                        <span>Call Ringtone</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {HOPPIC_RINGTONES.map((tone) => {
+                          const active = selectedRingtone === tone.id;
+                          const playing = previewingRingtone === tone.id;
+                          return (
+                            <div
+                              key={tone.id}
+                              className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                                active
+                                  ? 'border-[var(--hp-brand)] bg-[var(--hp-brand)]/10'
+                                  : 'border-[var(--hp-border)] bg-[var(--hp-surface)]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRingtone(tone.id);
+                                  saveRingtoneId(tone.id);
+                                }}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="truncate font-semibold">{tone.name}</div>
+                                <div className="truncate text-[10px] text-[var(--hp-muted)]">{tone.vibe}</div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (playing) {
+                                    stopRingtone();
+                                    setPreviewingRingtone(null);
+                                  } else {
+                                    setSelectedRingtone(tone.id);
+                                    saveRingtoneId(tone.id);
+                                    setPreviewingRingtone(tone.id);
+                                    previewRingtone(tone.id);
+                                    window.setTimeout(() => {
+                                      setPreviewingRingtone((cur: string | null) => (cur === tone.id ? null : cur));
+                                    }, 2400);
+                                  }
+                                }}
+                                className="shrink-0 rounded-md border border-[var(--hp-border-strong)] px-2 py-1 text-[10px] font-semibold hover:bg-[var(--hp-surface-2)]"
+                              >
+                                {playing ? 'Stop' : 'Play'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 );

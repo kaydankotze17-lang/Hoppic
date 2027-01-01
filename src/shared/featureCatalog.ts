@@ -34,7 +34,7 @@ export interface PatchNoteEntry {
   }>;
 }
 
-export const PLATFORM_VERSION = '2.5.2';
+export const PLATFORM_VERSION = '2.6.0';
 export const FEATURE_CATALOG_UPDATED_AT = '2026-12-31';
 
 export const FEATURE_CATEGORIES: FeatureCategory[] = [
@@ -339,6 +339,44 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
 ];
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
+  {
+    id: 'patch_2_6_0',
+    version: '2.6.0',
+    releasedAt: '2026-12-31',
+    title: 'Markdown Chat, Voice Messages, Playable Clip Sharing, Ringtones & App Releases',
+    summary:
+      'Huge messaging & community upgrade: safe Markdown with copyable code blocks, voice messages with role controls, playable in-chat video cards, redesigned Inbox & Appearance Studio, original call ringtones, in-app notifications, slash commands, and Dev Station app uploads.',
+    changes: [
+      {
+        type: 'new',
+        text: 'Full Markdown in DMs and Communities (# headings, *italic*, **bold**, __underline__, ~~strike~~, ||spoilers||, copyable fenced code blocks, quotes, lists, @mentions, and #channels).',
+      },
+      {
+        type: 'new',
+        text: 'Voice Messages in both DMs and Communities with inline waveform playback — Community Owners can turn off Send Voice Messages per role.',
+      },
+      {
+        type: 'new',
+        text: 'Share HopPic videos directly to friends or communities as rich playable clip cards that jump right to that video in your feed.',
+      },
+      {
+        type: 'new',
+        text: 'Six original procedural call ringtones with live previews in Settings, Appearance Studio, and the incoming call screen.',
+      },
+      {
+        type: 'new',
+        text: 'App-only Screen Share inside Community VC with an auto-detected device download popup and scrollable platform list backed by Dev Station App Releases.',
+      },
+      {
+        type: 'new',
+        text: 'Community slash commands (/help, /shrug, /roll, /flip, /8ball, /me, /code, /poll, /time), interactive polls, @mention / #channel autocomplete, and 24 categorized role permissions.',
+      },
+      {
+        type: 'improved',
+        text: 'Redesigned Inbox with active friends strip, clearer labeled Community VC dock, spacious Appearance Studio with live Markdown preview, and in-app notification permission prompts (Web & Android 13+).',
+      },
+    ],
+  },
   {
     id: 'patch_2_5_2',
     version: '2.5.2',

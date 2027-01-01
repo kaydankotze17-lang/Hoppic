@@ -59,9 +59,17 @@ import type {
   PrivateAccountDetails,
 } from '../shared/types';
 import { formatCommentDateTime } from '../shared/videoPlayback';
+import {
+  COMMUNITY_SLASH_COMMANDS,
+  evaluateMemberPermission,
+  executeSlashCommand,
+} from '../shared/communityCommands';
 import { AvatarWithDecor } from './AvatarWithDecor';
+import { ChatMarkdown } from './ChatMarkdown';
 import { CommunityHubDrawer } from './CommunityHubDrawer';
 import { ServerRolesModal } from './ServerRolesModal';
+import { SharedVideoCard } from './SharedVideoCard';
+import { VoiceMessageBubble, VoiceMessageRecorder } from './VoiceMessageWidgets';
 import { CustomSelect } from './ui/CustomSelect';
 import { SwipeableRow } from './ui/SwipeableRow';
 import { triggerHaptic, useHorizontalSwipe } from '../hooks/useSwipeGesture';
@@ -96,6 +104,7 @@ interface FriendsGroupsViewProps {
   onOpenCreatorProfile?: (userId: string) => void;
   onOpenDirectChat?: (target: { userId: string; username: string; displayName: string }) => void;
   onOpenLiveStream?: (streamId?: string) => void;
+  onOpenVideoInFeed?: (videoId: string) => void;
   onStartGroupCall?: (opts: { roomId: string; title: string; mode: 'audio' | 'video' }) => void;
   onOpenReportModal: (target: {
     targetType: 'group' | 'message';
@@ -168,6 +177,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   onOpenCreatorProfile,
   onOpenDirectChat,
   onOpenLiveStream,
+  onOpenVideoInFeed,
   onStartGroupCall,
   onOpenReportModal,
 }) => {
@@ -287,6 +297,7 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const [inviteUsername, setInviteUsername] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [loadingRoom, setLoadingRoom] = useState(false);
+  const [slashNotice, setSlashNotice] = useState<string | null>(null);
 
   const flashFeedback = (msg: string) => {
     setFeedback(msg);
@@ -428,6 +439,55 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
   const canManageServer = Boolean(
     activeGroup?.viewerRole && ['Owner', 'Admin', 'Moderator'].includes(activeGroup.viewerRole),
   );
+
+  const myMemberRecord = useMemo(
+    () => (currentUser ? roomMembers.find((m) => m.userId === currentUser.id) || null : null),
+    [roomMembers, currentUser?.id],
+  );
+
+  const canSendVoice = useMemo(() => {
+    if (!activeGroup?.viewerJoined || !activeGroup.viewerRole) return false;
+    return evaluateMemberPermission(
+      activeGroup.viewerRole,
+      activeGroup.customRoles,
+      myMemberRecord?.customRoleIds,
+      'send_voice_messages',
+    );
+  }, [activeGroup?.viewerJoined, activeGroup?.viewerRole, activeGroup?.customRoles, myMemberRecord?.customRoleIds]);
+
+  const composerAutocomplete = useMemo(() => {
+    const val = roomMessageInput;
+    if (!val) return null;
+    if (val.startsWith('/') && !val.includes(' ')) {
+      const q = val.slice(1).toLowerCase();
+      const items = COMMUNITY_SLASH_COMMANDS.filter((c) => c.name.includes(q) || c.description.toLowerCase().includes(q)).slice(0, 6);
+      return items.length > 0 ? { kind: 'slash' as const, items } : null;
+    }
+    const mentionMatch = val.match(/(?:^|\s)@([a-zA-Z0-9_.-]{0,20})$/);
+    if (mentionMatch) {
+      const q = mentionMatch[1].toLowerCase();
+      const special = [
+        { username: 'everyone', label: '@everyone', desc: 'Notify all members' },
+        { username: 'here', label: '@here', desc: 'Notify active members' },
+      ].filter((s) => s.username.startsWith(q));
+      const people = roomMembers
+        .filter((m) => !q || m.username.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q))
+        .slice(0, 5)
+        .map((m) => ({ username: m.username, label: `@${m.username}`, desc: m.displayName }));
+      const items = [...special, ...people].slice(0, 6);
+      return items.length > 0 ? { kind: 'mention' as const, queryLen: mentionMatch[1].length + 1, items } : null;
+    }
+    const chanMatch = val.match(/(?:^|\s)#([a-zA-Z0-9_-]{0,24})$/);
+    if (chanMatch) {
+      const q = chanMatch[1].toLowerCase();
+      const items = serverChannels
+        .filter((c) => !q || c.name.toLowerCase().includes(q))
+        .slice(0, 6)
+        .map((c) => ({ name: c.name, label: `#${c.name}`, desc: c.kind }));
+      return items.length > 0 ? { kind: 'channel' as const, queryLen: chanMatch[1].length + 1, items } : null;
+    }
+    return null;
+  }, [roomMessageInput, roomMembers, serverChannels]);
 
   const joinedGroups = useMemo(() => groups.filter((g) => g.viewerJoined), [groups]);
 
@@ -676,20 +736,40 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       onRequireAuth();
       return;
     }
-    const body = roomMessageInput.trim();
-    if (!body || sendingRoomMsg) return;
+    const raw = roomMessageInput.trim();
+    if (!raw || sendingRoomMsg) return;
+
+    const cmdResult = executeSlashCommand(raw);
+    if (cmdResult.kind === 'local_notice') {
+      setSlashNotice(cmdResult.text);
+      setRoomMessageInput('');
+      return;
+    }
+
+    setSlashNotice(null);
     setSendingRoomMsg(true);
     setError(null);
     try {
+      const payload =
+        cmdResult.kind === 'poll'
+          ? {
+              messageType: 'poll',
+              body: `Poll: ${cmdResult.question}`,
+              pollQuestion: cmdResult.question,
+              pollOptions: cmdResult.options,
+              channelId: activeChannel.id,
+              replyToId: replyingTo?.id || null,
+            }
+          : {
+              body: cmdResult.kind === 'text' ? cmdResult.body : raw,
+              channelId: activeChannel.id,
+              replyToId: replyingTo?.id || null,
+            };
       const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
         `/api/groups/${encodeURIComponent(activeGroup.id)}/messages`,
         {
           method: 'POST',
-          body: JSON.stringify({
-            body,
-            channelId: activeChannel.id,
-            replyToId: replyingTo?.id || null,
-          }),
+          body: JSON.stringify(payload),
         },
       );
       setRoomMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
@@ -699,6 +779,50 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
       setError(err instanceof Error ? err.message : 'Unable to send message.');
     } finally {
       setSendingRoomMsg(false);
+    }
+  }
+
+  async function handleSendRoomVoice(audioUrl: string, durationSec: number) {
+    if (!activeGroup || !activeChannel || !currentUser) return;
+    setError(null);
+    try {
+      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            channelId: activeChannel.id,
+            messageType: 'voice',
+            audioUrl,
+            audioDurationSec: durationSec,
+            body: '',
+            replyToId: replyingTo?.id || null,
+          }),
+        },
+      );
+      setRoomMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
+      setReplyingTo(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send voice message.');
+    }
+  }
+
+  async function handleVotePoll(msgId: string, optionId: string) {
+    if (!activeGroup || !currentUser) {
+      onRequireAuth();
+      return;
+    }
+    try {
+      const res = await apiRequest<{ message: CommunityRoomMessageRecord }>(
+        `/api/groups/${encodeURIComponent(activeGroup.id)}/messages/${encodeURIComponent(msgId)}/vote`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ optionId }),
+        },
+      );
+      setRoomMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, ...res.message } : m)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to record vote.');
     }
   }
 
@@ -2109,9 +2233,77 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                                 </button>
                               </form>
                             ) : (
-                              <p className="whitespace-pre-wrap break-words text-[14px] leading-snug text-[var(--hp-text)]">
-                                {m.body}
-                              </p>
+                              <div className="space-y-1.5">
+                                {m.messageType === 'voice' && m.audioUrl && (
+                                  <VoiceMessageBubble
+                                    audioUrl={m.audioUrl}
+                                    durationSec={m.audioDurationSec}
+                                    isSentByMe={isOwn}
+                                  />
+                                )}
+                                {m.messageType === 'shared_video' && m.sharedVideoSnapshot && (
+                                  <SharedVideoCard
+                                    video={m.sharedVideoSnapshot}
+                                    onOpenInFeed={onOpenVideoInFeed}
+                                  />
+                                )}
+                                {m.messageType === 'poll' && m.poll && (() => {
+                                  const totalVotes = m.poll.options.reduce((sum, o) => sum + (o.voterIds?.length || 0), 0);
+                                  return (
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="my-1 w-full max-w-sm rounded-2xl border border-white/12 bg-[#0d1424] p-3.5 text-white space-y-2.5"
+                                    >
+                                      <div className="text-xs font-bold leading-snug">{m.poll.question}</div>
+                                      <div className="space-y-1.5">
+                                        {m.poll.options.map((opt) => {
+                                          const votes = opt.voterIds?.length || 0;
+                                          const pct = totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0;
+                                          const voted = Boolean(currentUser && opt.voterIds?.includes(currentUser.id));
+                                          return (
+                                            <button
+                                              key={opt.id}
+                                              type="button"
+                                              onClick={() => void handleVotePoll(m.id, opt.id)}
+                                              className={`relative flex w-full items-center justify-between overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition ${
+                                                voted ? 'border-sky-400/70 bg-sky-500/15' : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
+                                              }`}
+                                            >
+                                              <span
+                                                className="pointer-events-none absolute inset-y-0 left-0 bg-sky-500/20 transition-all"
+                                                style={{ width: `${pct}%` }}
+                                              />
+                                              <span className="relative z-10 font-medium">{opt.label}</span>
+                                              <span className="relative z-10 font-mono text-[11px] tabular-nums text-sky-200">
+                                                {votes} ({pct}%)
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400">
+                                        {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'} · Tap an option to vote
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                                {m.body && m.messageType !== 'poll' && (
+                                  <ChatMarkdown
+                                    text={m.body}
+                                    onMentionClick={(uname) => {
+                                      const found = roomMembers.find((rm) => rm.username.toLowerCase() === uname.toLowerCase());
+                                      if (found) onOpenCreatorProfile?.(found.userId);
+                                    }}
+                                    onChannelClick={(cname) => {
+                                      const target = serverChannels.find((ch) => ch.name.toLowerCase() === cname.toLowerCase());
+                                      if (target) {
+                                        setActiveChannelId(target.id);
+                                        setStage(target.kind === 'voice' ? 'voice' : 'chat');
+                                      }
+                                    }}
+                                  />
+                                )}
+                              </div>
                             )}
 
                             {m.reactions && Object.keys(m.reactions).length > 0 && (
@@ -2257,8 +2449,66 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                   )}
                 </div>
 
-                {/* Compact Full-Width Composer */}
-                <div className="shrink-0 border-t border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 py-2 sm:px-3">
+                {/* Compact Full-Width Composer with Markdown, @/#/slash autocomplete & Voice notes */}
+                <div className="relative shrink-0 border-t border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 py-2 sm:px-3">
+                  {slashNotice && (
+                    <div className="mb-2 flex items-start justify-between gap-2 rounded-xl border border-sky-500/30 bg-[#0d1424] px-3 py-2 text-xs text-slate-100">
+                      <ChatMarkdown text={slashNotice} />
+                      <button type="button" onClick={() => setSlashNotice(null)} className="shrink-0 text-slate-400 hover:text-white">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {composerAutocomplete && (
+                    <div className="absolute bottom-full left-2.5 right-2.5 z-30 mb-1.5 max-h-56 overflow-y-auto rounded-2xl border border-[var(--hp-border-strong)] bg-[#0b1120] p-1.5 shadow-2xl">
+                      {composerAutocomplete.kind === 'slash' &&
+                        composerAutocomplete.items.map((item) => (
+                          <button
+                            key={item.name}
+                            type="button"
+                            onClick={() => setRoomMessageInput(`/${item.name} `)}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs hover:bg-white/[0.08]"
+                          >
+                            <span className="font-mono font-bold text-sky-300">/{item.name}</span>
+                            <span className="truncate text-[11px] text-slate-400">{item.description}</span>
+                          </button>
+                        ))}
+                      {composerAutocomplete.kind === 'mention' &&
+                        composerAutocomplete.items.map((item) => (
+                          <button
+                            key={item.username}
+                            type="button"
+                            onClick={() =>
+                              setRoomMessageInput((prev) =>
+                                `${prev.slice(0, prev.length - composerAutocomplete.queryLen)}@${item.username} `,
+                              )
+                            }
+                            className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs hover:bg-white/[0.08]"
+                          >
+                            <span className="font-semibold text-sky-300">{item.label}</span>
+                            <span className="truncate text-[11px] text-slate-400">{item.desc}</span>
+                          </button>
+                        ))}
+                      {composerAutocomplete.kind === 'channel' &&
+                        composerAutocomplete.items.map((item) => (
+                          <button
+                            key={item.name}
+                            type="button"
+                            onClick={() =>
+                              setRoomMessageInput((prev) =>
+                                `${prev.slice(0, prev.length - composerAutocomplete.queryLen)}#${item.name} `,
+                              )
+                            }
+                            className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs hover:bg-white/[0.08]"
+                          >
+                            <span className="font-semibold text-indigo-300">{item.label}</span>
+                            <span className="truncate text-[11px] text-slate-400 capitalize">{item.desc}</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+
                   {replyingTo && (
                     <div className="mb-1 flex items-center justify-between rounded-lg bg-[var(--hp-bg-deep)] px-2.5 py-1 text-[11px] text-[var(--hp-muted)]">
                       <span className="truncate">
@@ -2269,32 +2519,51 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                       </button>
                     </div>
                   )}
-                  <form
-                    onSubmit={(e) => void handleSendRoomMessage(e)}
-                    className="flex items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 py-1.5 focus-within:border-[var(--hp-cyan)]"
-                  >
-                    <input
-                      type="text"
-                      disabled={!activeGroup.viewerJoined}
-                      value={roomMessageInput}
-                      onChange={(e) => setRoomMessageInput(e.target.value)}
-                      placeholder={
-                        activeGroup.viewerJoined
-                          ? `Message #${activeChannel?.name || 'general'}`
-                          : `Join ${activeGroup.name} to chat`
-                      }
-                      aria-label="Community message"
-                      className="min-w-0 flex-1 bg-transparent text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none disabled:opacity-50"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!activeGroup.viewerJoined || sendingRoomMsg || !roomMessageInput.trim()}
-                      aria-label="Send message"
-                      className="hp-tap flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-text)] disabled:opacity-40"
+                  <div className="flex items-end gap-2">
+                    <form
+                      onSubmit={(e) => void handleSendRoomMessage(e)}
+                      className="flex min-w-0 flex-1 items-end gap-2 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 py-1.5 focus-within:border-[var(--hp-cyan)]"
                     >
-                      <Send className="h-4 w-4" />
-                    </button>
-                  </form>
+                      <textarea
+                        rows={1}
+                        disabled={!activeGroup.viewerJoined}
+                        value={roomMessageInput}
+                        onChange={(e) => setRoomMessageInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void handleSendRoomMessage(e);
+                          }
+                        }}
+                        placeholder={
+                          activeGroup.viewerJoined
+                            ? `Message #${activeChannel?.name || 'general'} · /help, @user, #room`
+                            : `Join ${activeGroup.name} to chat`
+                        }
+                        aria-label="Community message"
+                        className="max-h-28 min-h-[28px] min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none disabled:opacity-50"
+                      />
+                      {roomMessageInput.trim() && (
+                        <button
+                          type="submit"
+                          disabled={!activeGroup.viewerJoined || sendingRoomMsg}
+                          aria-label="Send message"
+                          className="hp-tap flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-accent)] text-[var(--hp-accent-text)] disabled:opacity-40"
+                        >
+                          <Send className="h-4 w-4" />
+                        </button>
+                      )}
+                    </form>
+                    {activeGroup.viewerJoined && !roomMessageInput.trim() && (
+                      <VoiceMessageRecorder
+                        disabled={!canSendVoice || sendingRoomMsg}
+                        disabledReason="Voice messages are disabled for your role in this community."
+                        onSendVoice={async ({ audioUrl, durationSec }) => {
+                          await handleSendRoomVoice(audioUrl, durationSec);
+                        }}
+                      />
+                    )}
+                  </div>
                 </div>
               </>
             )}
@@ -2390,6 +2659,10 @@ export const FriendsGroupsView: React.FC<FriendsGroupsViewProps> = ({
                     <Video className="h-4 w-4 text-sky-400" /> Join Video
                   </button>
                 </div>
+                <p className="max-w-sm text-[11px] leading-relaxed text-slate-400">
+                  Join Voice for mic-only chat, or Join Video to turn your camera on right away.
+                  Screen sharing works inside the HopPic App.
+                </p>
               </div>
             )}
 

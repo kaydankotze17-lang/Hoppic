@@ -28,6 +28,7 @@ import {
   Sparkles,
   Terminal,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
@@ -43,14 +44,14 @@ import {
   formatFeatureListText,
 } from '../shared/featureCatalog';
 import { canTeamManageEngineering } from '../shared/security';
-import type { PlatformConfigState, PrivateAccountDetails } from '../shared/types';
+import type { AppReleasePlatform, AppReleaseRecord, PlatformConfigState, PrivateAccountDetails } from '../shared/types';
 import type {
   EngagementActivityEntry,
   EngagementBotConfig,
 } from '../shared/engagementBots';
 import { StaffSeoStudioCard } from './StaffSeoStudioCard';
 
-type StationTab = 'puter' | 'engagement' | 'health' | 'seo' | 'features';
+type StationTab = 'puter' | 'engagement' | 'releases' | 'health' | 'seo' | 'features';
 
 const PUTER_MODELS = [
   { id: 'gpt-4o-mini', label: 'GPT-4o mini (Fast)' },
@@ -135,6 +136,16 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
   const [engSamples, setEngSamples] = useState<
     Array<{ id: string; username: string; displayName: string; bio: string; tone: string }>
   >([]);
+
+  // App Releases state (Dev Station only)
+  const [releases, setReleases] = useState<AppReleaseRecord[]>([]);
+  const [relPlatform, setRelPlatform] = useState<AppReleasePlatform>('android');
+  const [relVersion, setRelVersion] = useState('1.2.1');
+  const [relLabel, setRelLabel] = useState('');
+  const [relNotes, setRelNotes] = useState('');
+  const [relExternalUrl, setRelExternalUrl] = useState('');
+  const [relFile, setRelFile] = useState<File | null>(null);
+  const [relBusy, setRelBusy] = useState(false);
 
   const totalFeatureCount = useMemo(() => countTotalFeatures(FEATURE_CATEGORIES), []);
 
@@ -256,6 +267,80 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
       setError(err instanceof Error ? err.message : 'Failed to update setting.');
     } finally {
       setEngBusy(false);
+    }
+  }
+
+  const loadAppReleases = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ releases: AppReleaseRecord[] }>('/api/app-releases');
+      setReleases(res.releases || []);
+    } catch {
+      // ignore initial load error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'releases') void loadAppReleases();
+  }, [tab, loadAppReleases]);
+
+  async function handlePublishRelease(e: React.FormEvent) {
+    e.preventDefault();
+    if (!relFile && !relExternalUrl.trim()) {
+      setError('Select an installer file (.apk, .ipa, .zip, .exe, .dmg) or paste an HTTPS download URL.');
+      return;
+    }
+    setRelBusy(true);
+    setError(null);
+    try {
+      let fileDataBase64: string | undefined;
+      if (relFile) {
+        if (relFile.size > 12 * 1024 * 1024) {
+          throw new Error('Direct uploads are capped at 12 MB. Host larger builds on GitHub Releases or R2 and paste the HTTPS URL.');
+        }
+        fileDataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read file.'));
+          reader.readAsDataURL(relFile);
+        });
+      }
+      await apiRequest('/api/dev/app-releases', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: relPlatform,
+          version: relVersion.trim() || '1.0.0',
+          packageLabel: relLabel.trim() || undefined,
+          fileName: relFile?.name || `hoppic-${relPlatform}-${relVersion.trim() || 'latest'}`,
+          mimeType: relFile?.type || 'application/octet-stream',
+          sizeBytes: relFile?.size || 0,
+          releaseNotes: relNotes.trim(),
+          downloadUrl: relExternalUrl.trim() || undefined,
+          fileDataBase64,
+        }),
+      });
+      setRelFile(null);
+      setRelExternalUrl('');
+      setRelLabel('');
+      setRelNotes('');
+      flash(`Published ${relPlatform} v${relVersion}! Users can now download it.`);
+      await loadAppReleases();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to publish app release.');
+    } finally {
+      setRelBusy(false);
+    }
+  }
+
+  async function handleDeleteRelease(id: string) {
+    setRelBusy(true);
+    try {
+      await apiRequest(`/api/dev/app-releases/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      flash('Release removed.');
+      await loadAppReleases();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete release.');
+    } finally {
+      setRelBusy(false);
     }
   }
 
@@ -452,6 +537,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
             [
               { id: 'puter' as StationTab, label: 'Puter AI', icon: Sparkles },
               { id: 'engagement' as StationTab, label: '100 Accounts', icon: Users },
+              { id: 'releases' as StationTab, label: 'App Releases', icon: Upload },
               { id: 'health' as StationTab, label: 'System Health', icon: HeartPulse },
               { id: 'seo' as StationTab, label: 'SEO & Indexing', icon: Globe2 },
               { id: 'features' as StationTab, label: 'Features & Notes', icon: FileText },
@@ -513,6 +599,7 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
               <h1 className="text-xl font-black tracking-tight text-[var(--hp-text)] sm:text-2xl">
                 {tab === 'puter' && 'Puter AI Configuration'}
                 {tab === 'engagement' && 'Paced Engagement Accounts'}
+                {tab === 'releases' && 'App Releases & Installers'}
                 {tab === 'health' && 'System Health & Diagnostics'}
                 {tab === 'seo' && 'SEO & Search Indexing'}
                 {tab === 'features' && 'Feature List & Patch Notes'}
@@ -520,6 +607,8 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
               <p className="mt-0.5 text-xs text-[var(--hp-muted)]">
                 {tab === 'features'
                   ? `Complete live inventory of ${totalFeatureCount} features across ${FEATURE_CATEGORIES.length} categories · Updated ${FEATURE_CATALOG_UPDATED_AT}.`
+                  : tab === 'releases'
+                  ? 'Upload official APK, iOS, Windows, macOS, and Linux builds served inside the Download App & Screen Share popups.'
                   : 'Internal platform infrastructure console. Bot apps and public API docs live in the Bot Developer Portal.'}
               </p>
             </div>
@@ -751,6 +840,140 @@ export const DevStationView: React.FC<DevStationViewProps> = ({
                   Load SEO Studio
                 </button>
               )}
+            </div>
+          )}
+
+          {tab === 'releases' && (
+            <div className="space-y-6">
+              <form
+                onSubmit={(e) => void handlePublishRelease(e)}
+                className="space-y-4 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5"
+              >
+                <h2 className="text-base font-bold text-[var(--hp-text)]">Upload New App Build</h2>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">Platform</label>
+                    <select
+                      value={relPlatform}
+                      onChange={(e) => setRelPlatform(e.target.value as AppReleasePlatform)}
+                      className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    >
+                      <option value="android">Android (.apk / .zip)</option>
+                      <option value="ios">iOS (.ipa / .zip)</option>
+                      <option value="windows">Windows (.exe / .msi)</option>
+                      <option value="macos">macOS (.dmg)</option>
+                      <option value="linux">Linux (.AppImage / .deb)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">Version</label>
+                    <input
+                      value={relVersion}
+                      onChange={(e) => setRelVersion(e.target.value)}
+                      placeholder="1.2.1"
+                      className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">Package Label</label>
+                    <input
+                      value={relLabel}
+                      onChange={(e) => setRelLabel(e.target.value)}
+                      placeholder="Signed APK"
+                      className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">
+                      Upload File (up to 12 MB)
+                    </label>
+                    <input
+                      type="file"
+                      accept=".apk,.ipa,.zip,.exe,.msi,.dmg,.AppImage,.deb"
+                      onChange={(e) => setRelFile(e.target.files?.[0] || null)}
+                      className="block w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 py-2 text-xs text-[var(--hp-text)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">
+                      Or Direct HTTPS Download URL
+                    </label>
+                    <input
+                      type="url"
+                      value={relExternalUrl}
+                      onChange={(e) => setRelExternalUrl(e.target.value)}
+                      placeholder="https://github.com/.../hoppic.apk"
+                      className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--hp-muted)]">Release Notes</label>
+                  <input
+                    value={relNotes}
+                    onChange={(e) => setRelNotes(e.target.value)}
+                    placeholder="Screen share support, notification fixes, faster launch..."
+                    className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg-deep)] px-3 text-xs text-[var(--hp-text)]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={relBusy}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-bold text-[var(--hp-accent-text)] disabled:opacity-50"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>{relBusy ? 'Publishing...' : 'Publish Release'}</span>
+                </button>
+              </form>
+
+              <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 space-y-3">
+                <h3 className="text-sm font-bold text-[var(--hp-text)]">Published Builds ({releases.length})</h3>
+                {releases.length === 0 ? (
+                  <p className="text-xs text-[var(--hp-muted)]">
+                    No custom builds uploaded yet. Users currently see the default HopPic package links.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--hp-border)]">
+                    {releases.map((rel) => (
+                      <div key={rel.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-xs font-bold text-[var(--hp-text)]">
+                            <span className="capitalize">{rel.platform}</span>
+                            <span>v{rel.version}</span>
+                            {rel.isLatest && (
+                              <span className="text-[11px] font-semibold text-emerald-400">· Latest</span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--hp-muted)]">
+                            {rel.fileName} · {rel.packageLabel} · Uploaded by @{rel.uploadedBy}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={`/api/app-releases/${encodeURIComponent(rel.id)}/download`}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--hp-border)] px-3 text-xs font-semibold text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
+                          >
+                            <Download className="h-3.5 w-3.5" /> Download
+                          </a>
+                          <button
+                            type="button"
+                            disabled={relBusy}
+                            onClick={() => void handleDeleteRelease(rel.id)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

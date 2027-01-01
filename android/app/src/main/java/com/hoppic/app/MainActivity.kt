@@ -2,6 +2,8 @@ package com.hoppic.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -16,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -37,6 +40,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -99,6 +104,17 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     req.deny()
                 }
+            }
+        }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            webView.post {
+                val status = if (granted) "granted" else "denied"
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('hoppic-notification-permission',{detail:'$status'}));",
+                    null
+                )
             }
         }
 
@@ -175,9 +191,84 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        ensureNotificationChannel()
         val initialUrl = intent?.dataString?.takeIf { it.startsWith("http") } ?: BuildConfig.HOPPIC_BASE_URL
         loadInitialUrl(initialUrl)
         checkForWebOtaSync(force = true)
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "hoppic_alerts",
+                "HopPic Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Calls, direct messages, and community mentions"
+            }
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.createNotificationChannel(channel)
+        }
+    }
+
+    private inner class HopPicJsBridge {
+        @JavascriptInterface
+        fun requestNotificationPermission(): String {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    "granted"
+                } else {
+                    runOnUiThread {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    "default"
+                }
+            } else {
+                "granted"
+            }
+        }
+
+        @JavascriptInterface
+        fun getNotificationPermission(): String {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) "granted" else "default"
+            } else {
+                "granted"
+            }
+        }
+
+        @JavascriptInterface
+        fun showNotification(title: String, body: String) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val notif = NotificationCompat.Builder(this@MainActivity, "hoppic_alerts")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title.take(80))
+                .setContentText(body.take(200))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .build()
+            try {
+                NotificationManagerCompat.from(this@MainActivity)
+                    .notify((System.currentTimeMillis() and 0x7fffffff).toInt(), notif)
+            } catch (_: SecurityException) {
+                // ignore when denied
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -205,6 +296,7 @@ class MainActivity : AppCompatActivity() {
 
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(HopPicJsBridge(), "HopPicAndroid")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(

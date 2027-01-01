@@ -306,6 +306,7 @@ export interface StoredDatabase {
   };
   engagementBotsConfig?: import('../shared/engagementBots').EngagementBotConfig;
   engagementActivityLog?: import('../shared/engagementBots').EngagementActivityEntry[];
+  appReleases?: import('../shared/types').AppReleaseRecord[];
   auditLogs: AuditLogRecord[];
   scrapeState: ExternalScrapeStatus;
 }
@@ -471,6 +472,7 @@ export function createCleanInitialDatabase(
     userWrappedCounters: {},
     videoViews: {},
     userPets: [],
+    appReleases: [],
     auditLogs: [
       {
         id: 'aud_init_1',
@@ -568,6 +570,7 @@ export function normalizeExistingDb(parsed: StoredDatabase, env?: RuntimeEnv): S
   parsed.moments = parsed.moments.filter((m) => Date.parse(m.expiresAt || '') > nowMs);
   if (!Array.isArray(parsed.collections)) parsed.collections = [];
   if (!Array.isArray(parsed.roomMessages)) parsed.roomMessages = [];
+  if (!Array.isArray(parsed.appReleases)) parsed.appReleases = [];
   if (!Array.isArray(parsed.eventReminders)) parsed.eventReminders = [];
   if (!Array.isArray(parsed.platformUpdates) || parsed.platformUpdates.length === 0) {
     parsed.platformUpdates = DEFAULT_PLATFORM_UPDATES.map((u) => ({ ...u, highlights: [...u.highlights] }));
