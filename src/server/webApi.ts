@@ -32,6 +32,7 @@ import {
   evaluateMemberPermission,
 } from '../shared/communityCommands';
 import { extractMentions } from '../shared/markdown';
+import { filterActiveLiveAnnouncement } from '../shared/liveAnnouncement';
 import {
   buildOrganicCommentPrompt,
   canRunEngagementTickNow,
@@ -11448,7 +11449,7 @@ register('GET', '/api/platform/live-state', (ctx) => {
     christmasModeEnabled: Boolean(cfg.christmasModeEnabled),
     christmasActivatedAt: cfg.christmasActivatedAt || null,
     christmasActivatedBy: cfg.christmasActivatedBy || null,
-    liveAnnouncement: cfg.liveAnnouncement || null,
+    liveAnnouncement: filterActiveLiveAnnouncement(cfg.liveAnnouncement || null),
     serverTime: new Date().toISOString(),
   });
 });

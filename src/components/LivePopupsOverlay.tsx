@@ -107,9 +107,9 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="staff-live-announcement-title"
-          className="hp-backdrop-in fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+          className="hp-backdrop-in fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="hp-modal-in relative w-full max-w-md overflow-hidden rounded-[28px] border border-white/12 bg-[#0b192f]/95 p-6 text-white shadow-[0_32px_80px_-20px_rgba(0,0,0,0.8)]">
+          <div className="hp-modal-in relative my-auto w-full max-w-md overflow-hidden rounded-[28px] border border-white/12 bg-[#0b192f] p-6 text-white shadow-[0_32px_80px_-20px_rgba(0,0,0,0.8)]">
             <div
               className={`pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full blur-3xl ${
                 activeAnnouncement.severity === 'urgent'

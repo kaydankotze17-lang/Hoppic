@@ -47,6 +47,10 @@ window.addEventListener('unhandledrejection', (event) => {
 const isAndroidWebView =
   typeof navigator !== 'undefined' && /HopPicAndroid/i.test(navigator.userAgent || '');
 
+if (isAndroidWebView && typeof document !== 'undefined') {
+  document.documentElement.classList.add('hp-android-webview');
+}
+
 // Clean up legacy dev SWs and disable SW inside the native Android WebView shell
 // to prevent stale Workbox chunk deadlocks or reload loops that produce a blank screen.
 if ((import.meta.env.DEV || isAndroidWebView) && 'serviceWorker' in navigator) {

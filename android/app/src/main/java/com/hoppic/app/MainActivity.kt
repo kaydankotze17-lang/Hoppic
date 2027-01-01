@@ -70,7 +70,7 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var blankScreenWatchdog: Runnable? = null
 
-    private val bgDark = Color.parseColor("#071426")
+    private val bgDark = Color.parseColor("#06101f")
     private val accentCyan = Color.parseColor("#00CFFF")
     private val surfaceBlue = Color.parseColor("#0D223E")
 
@@ -275,7 +275,9 @@ class MainActivity : AppCompatActivity() {
     private fun createConfiguredWebView(): WebView {
         return WebView(this).apply {
             setBackgroundColor(bgDark)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Do NOT force View.LAYER_TYPE_HARDWARE on WebView itself: Chromium manages
+            // GPU/video surface compositing natively, and an explicit offscreen FBO layer
+            // causes blank dark-blue screens over playing videos on many Android GPUs.
             settings.apply {
                 javaScriptEnabled = true
                 javaScriptCanOpenWindowsAutomatically = true
@@ -346,6 +348,11 @@ class MainActivity : AppCompatActivity() {
                         offlineView.visibility = View.GONE
                     }
                     scheduleBlankScreenWatchdog(url ?: BuildConfig.HOPPIC_BASE_URL)
+                }
+
+                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    view?.invalidate()
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -537,9 +544,16 @@ class MainActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@evaluateJavascript
             if (result == "\"1\"" || result == "1") {
                 cancelBlankScreenWatchdog()
+                loadingView.animate().cancel()
+                loadingView.alpha = 0f
                 loadingView.visibility = View.GONE
+                loadingView.isClickable = false
                 offlineView.visibility = View.GONE
                 webView.visibility = View.VISIBLE
+                webView.alpha = 1f
+                webView.requestLayout()
+                webView.invalidate()
+                rootContainer.requestLayout()
             } else if (attempt < 6) {
                 mainHandler.postDelayed({ verifyPageRendered(target, url, attempt + 1) }, 900L)
             } else if (!didAutoCacheReset) {

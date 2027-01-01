@@ -53,6 +53,7 @@ import {
   LivePopupsOverlay,
   type LiveToastItem,
 } from './components/LivePopupsOverlay';
+import { filterActiveLiveAnnouncement } from './shared/liveAnnouncement';
 import { PlatformUpdatesModal } from './components/PlatformUpdatesModal';
 import { RegionalNoticeCard } from './components/RegionalNoticeCard';
 import type { ReportPrefillTarget } from './components/ReportCentreView';
@@ -346,7 +347,7 @@ export default function App() {
       setChristmasModeEnabled(cfg.christmasModeEnabled);
     }
     if ('liveAnnouncement' in cfg) {
-      setLiveAnnouncement(cfg.liveAnnouncement || null);
+      setLiveAnnouncement(filterActiveLiveAnnouncement(cfg.liveAnnouncement || null));
     }
     const live = rememberLivePublicOrigin() || cfg.publicAppUrl || null;
     if (live) setPublicShareOrigin(live);
@@ -891,7 +892,7 @@ export default function App() {
         }>('/api/platform/live-state');
         if (cancelled) return;
         setChristmasModeEnabled(Boolean(res.christmasModeEnabled));
-        setLiveAnnouncement(res.liveAnnouncement || null);
+        setLiveAnnouncement(filterActiveLiveAnnouncement(res.liveAnnouncement || null));
       } catch {
         // non-fatal background sync
       }
@@ -927,7 +928,7 @@ export default function App() {
           const ann = msg.payload.announcement as
             | NonNullable<import('./shared/types').PlatformConfigState['liveAnnouncement']>
             | null;
-          setLiveAnnouncement(ann || null);
+          setLiveAnnouncement(filterActiveLiveAnnouncement(ann || null));
         } else if (msg.type === 'like_received' && msg.payload) {
           const likerUsername = String(msg.payload.likerUsername || 'someone');
           const videoTitle = String(msg.payload.videoTitle || 'your video');
@@ -2298,11 +2299,10 @@ export default function App() {
             setActiveTab(toast.actionTab);
           }
         }}
-        activeAnnouncement={
-          liveAnnouncement && liveAnnouncement.id !== dismissedAnnId
-            ? liveAnnouncement
-            : null
-        }
+        activeAnnouncement={(() => {
+          const active = filterActiveLiveAnnouncement(liveAnnouncement);
+          return active && active.id !== dismissedAnnId ? active : null;
+        })()}
         onDismissAnnouncement={() => {
           if (liveAnnouncement) {
             setDismissedAnnId(liveAnnouncement.id);
