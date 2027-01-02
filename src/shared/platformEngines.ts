@@ -1444,12 +1444,12 @@ export function rankPersonalizedFeed(
 
 export function createDefaultAppearanceSettings(): AppearanceSettings {
   return {
-    transparencyMode: 'balanced',
-    accentHex: '#8B5CF6',
+    transparencyMode: 'glass',
+    accentHex: '#E8EAED',
     gradientPreset: 'none',
     customGradientCss: '',
     customBgPattern: 'none',
-    glassIntensity: 14,
+    glassIntensity: 22,
     commentPanelHeight: 'standard',
     profileLayout: 'classic',
     profileDecoration: 'none',

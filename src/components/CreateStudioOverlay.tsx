@@ -822,7 +822,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
 
       {/* Sound Picker Drawer */}
       {soundDrawerOpen && (
-        <div className="absolute inset-x-3 bottom-44 z-20 max-h-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#18191C]/95 p-3 backdrop-blur-md">
+        <div className="absolute inset-x-3 bottom-44 z-20 max-h-56 overflow-y-auto rounded-2xl border border-white/20 bg-[#14161A]/62 p-3 backdrop-blur-2xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_20px_48px_rgba(0,0,0,0.58)]">
           <div className="mb-2 flex items-center justify-between text-xs font-bold">
             <span>Select Sound</span>
             <button type="button" onClick={() => setSoundDrawerOpen(false)} className="text-white/90 hover:text-white">
@@ -855,7 +855,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
 
       {/* Real Illustrated Face Filters Grid Drawer (NO horizontal scroll, NO flat gradients!) */}
       {effectsDrawerOpen && (
-        <div className="absolute inset-x-3 bottom-44 z-20 max-h-[42dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#18191C]/96 p-3 backdrop-blur-md">
+        <div className="absolute inset-x-3 bottom-44 z-20 max-h-[42dvh] overflow-y-auto rounded-2xl border border-white/20 bg-[#14161A]/64 p-3 backdrop-blur-2xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_20px_48px_rgba(0,0,0,0.58)]">
           <div className="mb-2.5 flex items-center justify-between">
             <span className="text-xs font-bold">Face Filters & Effects</span>
             <button type="button" onClick={() => setEffectsDrawerOpen(false)} className="text-xs font-semibold text-white/90 hover:text-white">

@@ -64,6 +64,7 @@ import {
 } from '../shared/videoRules';
 import { DISCOVERY_TOPICS } from '../shared/platformEngines';
 import { shouldCommitReleasedSlide } from '../shared/feedScrollRules';
+import { computeSnapScrollTop, resolveTargetSlideIndex } from '../shared/feedJump';
 import {
   CONTENT_REACTION_META,
   CONTENT_REACTION_TYPES,
@@ -114,6 +115,8 @@ function formatRelativeCommentTime(iso: string): string {
 interface VideoFeedViewProps {
   videos: VideoRecord[];
   initialVideoId?: string | null;
+  jumpSeq?: number;
+  openingVideo?: boolean;
   onClearInitialVideoId?: () => void;
   totalVideosCount?: number;
   hasMore?: boolean;
@@ -165,6 +168,8 @@ interface VideoFeedViewProps {
 export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   videos,
   initialVideoId = null,
+  jumpSeq = 0,
+  openingVideo = false,
   onClearInitialVideoId,
   totalVideosCount,
   hasMore = false,
@@ -406,13 +411,22 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   activeIndexRef.current = clampedIndex;
   const currentVideo = videos[clampedIndex] || null;
 
+  const prevTabQueryRef = useRef<{ tab: string; query: string }>({
+    tab: activeTab,
+    query: searchQuery,
+  });
   useEffect(() => {
+    const prev = prevTabQueryRef.current;
+    prevTabQueryRef.current = { tab: activeTab, query: searchQuery };
+    // Never clobber an explicit video jump on initial mount or while opening a specific video
+    if (prev.tab === activeTab && prev.query === searchQuery) return;
+    if (initialVideoId || openingVideo) return;
     setActiveIndex(0);
     activeIndexRef.current = 0;
     if (feedScrollerRef.current) {
       feedScrollerRef.current.scrollTop = 0;
     }
-  }, [activeTab, searchQuery]);
+  }, [activeTab, searchQuery, initialVideoId, openingVideo]);
 
   // Trigger infinite pagination cleanly before reaching the end of loaded videos
   useEffect(() => {
@@ -422,38 +436,55 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }
   }, [clampedIndex, videos.length, hasMore, loadingMore, onLoadMore]);
 
-  // Support shared ?video= deep links and programmatic video jumps from Discover/Sounds/Profile
+  // Support shared ?video= deep links and programmatic video jumps from Discover/Sounds/Profile/DMs/Groups
   const deepLinkedHandledRef = useRef<string | null>(null);
   useEffect(() => {
     if (videos.length === 0) return;
-    if (initialVideoId) {
-      const idx = videos.findIndex((v) => v.id === initialVideoId);
-      if (idx >= 0) {
-        setActiveIndex(idx);
+
+    const jumpToIndex = (idx: number, targetId: string) => {
+      clearScrollSettleTimer();
+      isUserHoldingRef.current = false;
+      activeIndexRef.current = idx;
+      setActiveIndex(idx);
+      setPausedById((prev) => (prev[targetId] ? { ...prev, [targetId]: false } : prev));
+      const applyScroll = () => {
+        const scroller = feedScrollerRef.current;
+        if (scroller) {
+          scroller.scrollTop = computeSnapScrollTop(idx, scroller.clientHeight);
+        }
         const slide = slideRefs.current[idx];
         if (slide) {
           slide.scrollIntoView({ behavior: 'auto', block: 'start' });
         }
+      };
+      applyScroll();
+      requestAnimationFrame(applyScroll);
+    };
+
+    if (initialVideoId) {
+      const idx = resolveTargetSlideIndex(videos, initialVideoId);
+      if (idx >= 0) {
+        const targetId = videos[idx].id;
+        jumpToIndex(idx, targetId);
         onClearInitialVideoId?.();
         return;
       }
+      // Target video is still being fetched by App shell; keep initialVideoId intact until it arrives
+      return;
     }
+
     try {
       const targetVideoId = new URLSearchParams(window.location.search).get('video');
       if (!targetVideoId || deepLinkedHandledRef.current === targetVideoId) return;
-      const idx = videos.findIndex((v) => v.id === targetVideoId);
+      const idx = resolveTargetSlideIndex(videos, targetVideoId);
       if (idx >= 0) {
         deepLinkedHandledRef.current = targetVideoId;
-        setActiveIndex(idx);
-        const slide = slideRefs.current[idx];
-        if (slide) {
-          slide.scrollIntoView({ behavior: 'auto', block: 'start' });
-        }
+        jumpToIndex(idx, videos[idx].id);
       }
     } catch {
       // ignore invalid URL params
     }
-  }, [videos, initialVideoId, onClearInitialVideoId]);
+  }, [videos, initialVideoId, jumpSeq, onClearInitialVideoId]);
 
   function clearScrollSettleTimer() {
     if (scrollSettleTimerRef.current) {
@@ -2110,9 +2141,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     <div className="relative flex h-full w-full overflow-hidden bg-[var(--hp-bg)]">
       {/* Desktop Cinema Stage + Full-Height Right Comments Dock */}
       <div className="flex h-full w-full min-w-0 items-center overflow-hidden">
-        <div className="relative flex h-full min-w-0 flex-1 items-center justify-center gap-5 bg-[var(--hp-bg)] lg:bg-[#0C0D0F] lg:px-6 lg:py-4">
+        <div className="hp-glass-stage-halo relative flex h-full min-w-0 flex-1 items-center justify-center gap-5 bg-[var(--hp-bg)] lg:bg-[#0C0D0F] lg:px-6 lg:py-4">
         <div
-          className={`relative h-full w-full overflow-hidden lg:flex-none lg:h-[min(100%,calc(100vh-2rem))] lg:w-auto lg:max-w-full lg:aspect-[9/16] lg:rounded-2xl lg:border lg:border-white/10 lg:shadow-[0_24px_80px_rgba(0,0,0,0.65)] ${
+          className={`relative h-full w-full overflow-hidden lg:flex-none lg:h-[min(100%,calc(100vh-2rem))] lg:w-auto lg:max-w-full lg:aspect-[9/16] lg:rounded-2xl lg:border lg:border-white/15 lg:shadow-[0_28px_90px_rgba(0,0,0,0.72),0_0_0_1px_rgba(255,255,255,0.06)] ${
             videos.length > 0 ? 'bg-black' : 'bg-[var(--hp-surface)]'
           }`}
         >
@@ -2120,8 +2151,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           <div
             className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-3 sm:px-4 pt-3 ${
               videos.length > 0
-                ? 'bg-gradient-to-b from-black/70 via-black/25 to-transparent pb-7'
-                : 'border-b border-[var(--hp-border)] bg-[var(--hp-surface)]/95 pb-3 backdrop-blur-md'
+                ? 'bg-gradient-to-b from-black/68 via-black/22 to-transparent pb-7'
+                : 'hp-glass-chrome border-b border-[var(--hp-glass-border)] pb-3'
             }`}
           >
             <div className="pointer-events-auto flex items-center justify-between gap-1.5">
@@ -2136,8 +2167,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               <div
                 className={`flex min-w-0 flex-1 max-w-full items-center justify-between gap-0.5 rounded-xl p-1 lg:flex-initial lg:justify-start ${
                   videos.length > 0
-                    ? 'border border-white/15 bg-black/50 backdrop-blur-md shadow-lg'
-                    : 'border border-white/10 bg-[var(--hp-bg)]'
+                    ? 'border border-white/20 bg-black/42 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.20),0_10px_28px_rgba(0,0,0,0.42)]'
+                    : 'border border-[var(--hp-glass-border)] bg-[var(--hp-bg)]/60'
                 }`}
               >
                 <button
@@ -2326,6 +2357,14 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           </div>
 
           {/* SEARCH SAFETY RESTRICTION CARD OR SNAP-SCROLL CONTAINER */}
+          {openingVideo && (
+            <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-md">
+              <div className="hp-glass-chip flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-sm font-semibold text-white">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                <span>Opening video...</span>
+              </div>
+            </div>
+          )}
           {feedRestricted ? (
             <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[var(--hp-bg)] px-4 pt-16 pb-20">
               <SearchRestrictedCard
@@ -2908,7 +2947,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             if (parentIdx >= 0) scrollToIndex(parentIdx);
                             else onOpenCreatorProfile(video.replyToSnapshot!.creatorId);
                           }}
-                          className="pointer-events-auto mb-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-white/20 bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-md"
+                          className="pointer-events-auto mb-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-white/22 bg-black/46 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
                         >
                           <Repeat2 className="h-3 w-3 shrink-0" />
                           <span className="truncate">
@@ -2924,7 +2963,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               key={collab.userId}
                               type="button"
                               onClick={() => onOpenCreatorProfile(collab.userId)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm hover:bg-white/15"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/22 bg-black/46 px-2 py-0.5 text-[11px] font-semibold text-white/95 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-white/15"
                             >
                               <span>Collab · @{collab.username}</span>
                               {collab.roleLabel && <span className="text-white/70">({collab.roleLabel})</span>}
@@ -2937,9 +2976,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setCommentsOpenMobile(true)}
-                          className="pointer-events-auto mb-2 block max-w-sm rounded-xl border border-white/20 bg-black/75 px-3 py-2 text-left text-xs text-white backdrop-blur-md"
+                          className="pointer-events-auto mb-2 block max-w-sm rounded-xl border border-white/22 bg-black/52 px-3 py-2 text-left text-xs text-white backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_rgba(0,0,0,0.42)]"
                         >
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-white/70">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-white/75">
                             {video.creatorPrompt.postType === 'prompt' ? 'Community Prompt' : 'Creator Question'}
                           </div>
                           <div className="mt-0.5 font-medium">{video.creatorPrompt.promptText}</div>
@@ -2952,7 +2991,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         const hasVoted = Boolean(poll.viewerVotedOptionId);
                         const showResults = !open || hasVoted || poll.showResultsBeforeVote;
                         return (
-                          <div className="pointer-events-auto mb-2.5 max-w-sm rounded-xl border border-white/20 bg-black/80 p-3 text-white backdrop-blur-md">
+                          <div className="pointer-events-auto mb-2.5 max-w-sm rounded-xl border border-white/22 bg-black/54 p-3 text-white backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_12px_32px_rgba(0,0,0,0.46)]">
                             <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-white/75">
                               <span>{poll.postType === 'quiz' ? 'Interactive Quiz' : 'Live Poll'}</span>
                               <span className="font-mono-nums text-white/75">
@@ -3063,7 +3102,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           <div
                             role="toolbar"
                             aria-label="Live video reactions and Creator Kudos"
-                            className="mb-2 max-w-[330px] rounded-2xl border border-white/20 bg-[#18191C]/95 p-2 backdrop-blur-md shadow-2xl"
+                            className="mb-2 max-w-[330px] rounded-2xl border border-white/22 bg-[#16181D]/62 p-2 backdrop-blur-2xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_18px_44px_rgba(0,0,0,0.56)]"
                           >
                             <div className="flex flex-wrap items-center gap-1">
                               {CONTENT_REACTION_TYPES.map((rType) => {
@@ -3316,7 +3355,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               onClick={() => scrollToIndex(clampedIndex - 1)}
               disabled={clampedIndex === 0}
               aria-label="Previous video"
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)] disabled:opacity-30"
+              className="hp-glass-chip flex h-11 w-11 items-center justify-center rounded-full border text-[var(--hp-text)] transition-all hover:scale-105 disabled:opacity-30"
             >
               <ChevronUp className="h-5 w-5" />
             </button>
@@ -3337,7 +3376,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               onClick={() => scrollToIndex(clampedIndex + 1)}
               disabled={clampedIndex >= videos.length - 1}
               aria-label="Next video"
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)] disabled:opacity-30"
+              className="hp-glass-chip flex h-11 w-11 items-center justify-center rounded-full border text-[var(--hp-text)] transition-all hover:scale-105 disabled:opacity-30"
             >
               <ChevronDown className="h-5 w-5" />
             </button>
@@ -3349,7 +3388,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           <button
             type="button"
             onClick={() => setCommentsCollapsedDesktop(false)}
-            className="hidden xl:flex absolute right-4 top-4 z-30 min-h-[40px] items-center gap-2 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--hp-text)] shadow-lg transition-colors hover:bg-[var(--hp-surface-2)]"
+            className="hp-glass-chip hidden xl:flex absolute right-4 top-4 z-30 min-h-[40px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold text-[var(--hp-text)] transition-all hover:scale-[1.02]"
           >
             <ChevronLeft className="h-4 w-4" />
             <MessageCircle className="h-4 w-4" />
@@ -3358,10 +3397,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
         )}
         </div>
 
-        {/* DESKTOP FULL-HEIGHT FLUSH-RIGHT COMMENTS DOCK */}
+        {/* DESKTOP FULL-HEIGHT FLUSH-RIGHT COMMENTS DOCK — Deep Smoked Glass */}
         {currentVideo && !feedRestricted && !commentsCollapsedDesktop && (
-          <aside className="hidden xl:flex h-full w-[380px] 2xl:w-[410px] shrink-0 flex-col border-l border-[var(--hp-border)] bg-[var(--hp-surface)]">
-            <div className="flex items-start justify-between gap-2 border-b border-[var(--hp-border)] px-4 py-3 text-xs text-[var(--hp-muted)]">
+          <aside className="hp-glass-chrome hidden xl:flex h-full w-[380px] 2xl:w-[410px] shrink-0 flex-col border-l border-[var(--hp-glass-border)]">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--hp-glass-border)] px-4 py-3 text-xs text-[var(--hp-muted)]">
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-[var(--hp-text)] truncate">{currentVideo.title}</div>
                 <div className="mt-0.5 truncate">

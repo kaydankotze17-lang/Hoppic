@@ -86,6 +86,13 @@ interface DiscoverViewProps {
 }
 
 const PAGE_LIMIT = 36;
+const UNSAFE_SPOTLIGHT_RE = /\b(rape\w*|rapist|nigg\w*|ni\*\*a|faggot\w*|kike\w*|chink\w*|retard\w*|kill\s+yourself|kys|suicide|porn\w*|nsfw|hentai|slut\w*|whore\w*|cunt\w*)\b/i;
+
+function isSafeSpotlightCandidate(video?: VideoRecord | null): boolean {
+  if (!video) return false;
+  const text = `${video.title || ''} ${video.caption || ''} ${(video.hashtags || []).join(' ')}`;
+  return !UNSAFE_SPOTLIGHT_RE.test(text);
+}
 
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   initialQuery = '',
@@ -228,7 +235,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8 space-y-6">
       {/* Upgraded Editorial Header + Live Search Form + Edit Discover Switcher */}
-      <div className="relative overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6">
+      <div className="hp-glass-card relative overflow-hidden rounded-2xl p-5 sm:p-6">
         <div className="relative flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
@@ -513,10 +520,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {!loading && data && !isRestricted && (
         <>
           {/* Cinematic Spotlight Hero for #1 Trending Clip */}
-          {sectionTab === 'all' && !showingSearchResults && !editModeActive && (data.trendingNowVideos || data.trendingVideos || [])[0] && (() => {
-            const spot = (data.trendingNowVideos || data.trendingVideos || [])[0];
+          {sectionTab === 'all' && !showingSearchResults && !editModeActive && (() => {
+            const rawList = data.trendingNowVideos || data.trendingVideos || [];
+            const safeList = rawList.filter(isSafeSpotlightCandidate);
+            const spot = safeList[0] || rawList[0];
+            if (!spot) return null;
             return (
-              <div className="relative overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-[#060f1d] shadow-2xl">
+              <div className="relative overflow-hidden rounded-2xl border border-white/16 bg-[#0C0D0F] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_64px_rgba(0,0,0,0.56)]">
                 {spot.posterUrl && (
                   <img
                     src={spot.posterUrl}
@@ -610,7 +620,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 </p>
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-                  {(data.trendingNowVideos || []).slice(0, 6).map((video) => (
+                  {(() => {
+                    const rawList = data.trendingNowVideos || [];
+                    const safeList = rawList.filter(isSafeSpotlightCandidate);
+                    return (safeList.length > 0 ? safeList : rawList).slice(0, 6);
+                  })().map((video) => (
                     <button
                       key={`tn-${video.id}`}
                       type="button"

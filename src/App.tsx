@@ -56,6 +56,7 @@ import {
   type LiveToastItem,
 } from './components/LivePopupsOverlay';
 import { filterActiveLiveAnnouncement } from './shared/liveAnnouncement';
+import { mergePinnedVideoIntoFeed, prependOrMoveVideo } from './shared/feedJump';
 import { PlatformUpdatesModal } from './components/PlatformUpdatesModal';
 import { RegionalNoticeCard } from './components/RegionalNoticeCard';
 import type { ReportPrefillTarget } from './components/ReportCentreView';
@@ -264,6 +265,13 @@ export default function App() {
       return null;
     }
   });
+  const [feedJumpSeq, setFeedJumpSeq] = useState(0);
+  const [openingVideoId, setOpeningVideoId] = useState<string | null>(null);
+  const openVideoSeqRef = useRef(0);
+  const pinnedFeedVideoRef = useRef<VideoRecord | null>(null);
+  const pinnedFeedVideoIdRef = useRef<string | null>(null);
+  const videosRef = useRef<VideoRecord[]>([]);
+  const myVideosRef = useRef<VideoRecord[]>([]);
   const [inboxThreadId, setInboxThreadId] = useState<string | null>(() => {
     try {
       return new URLSearchParams(window.location.search).get('thread');
@@ -529,6 +537,8 @@ export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [myVideos, setMyVideos] = useState<VideoRecord[]>([]);
+  videosRef.current = videos;
+  myVideosRef.current = myVideos;
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null);
   const [replyToVideoForUpload, setReplyToVideoForUpload] = useState<VideoRecord | null>(null);
   const [momentsOpen, setMomentsOpen] = useState(false);
@@ -695,7 +705,8 @@ export default function App() {
     }
     if (offset === 0 && !q && tab === 'for_you' && (!topic || topic === 'All')) {
       try {
-        const deepVideo = new URLSearchParams(window.location.search).get('video');
+        const deepVideo =
+          pinnedFeedVideoIdRef.current || new URLSearchParams(window.location.search).get('video');
         if (deepVideo) params.set('videoId', deepVideo);
       } catch {
         // ignore URL parse error
@@ -736,9 +747,15 @@ export default function App() {
         setFeedHasMore(false);
       } else {
         setFeedRestricted(null);
-        setVideos(Array.isArray(res.videos) ? res.videos : []);
+        const incoming = Array.isArray(res.videos) ? res.videos : [];
+        const merged = mergePinnedVideoIntoFeed(
+          incoming,
+          pinnedFeedVideoRef.current,
+          pinnedFeedVideoIdRef.current,
+        );
+        setVideos(merged);
         setSponsoredPlacement(res.sponsoredPlacement ?? null);
-        setFeedTotalCount(typeof res.totalCount === 'number' ? res.totalCount : res.videos.length);
+        setFeedTotalCount(typeof res.totalCount === 'number' ? res.totalCount : merged.length);
         setFeedHasMore(Boolean(res.hasMore));
       }
       setBootError(null);
@@ -1227,10 +1244,88 @@ export default function App() {
   }
 
   function openVideoInFeed(videoId: string) {
+    const trimmedId = (videoId || '').trim();
+    if (!trimmedId) return;
+    const seq = ++openVideoSeqRef.current;
     setSoundLibraryOpen(false);
-    setSelectedFeedVideoId(videoId);
+    setFeedRestricted(null);
+    pinnedFeedVideoIdRef.current = trimmedId;
+    setSelectedFeedVideoId(trimmedId);
     setActiveTab('home');
+
+    const loadedMatch = videosRef.current.find((v) => v.id === trimmedId);
+    if (loadedMatch) {
+      pinnedFeedVideoRef.current = loadedMatch;
+      setOpeningVideoId(null);
+      setVideos((prev) => prependOrMoveVideo(prev, loadedMatch));
+      setFeedJumpSeq((n) => n + 1);
+      return;
+    }
+
+    const mineMatch = myVideosRef.current.find((v) => v.id === trimmedId);
+    if (mineMatch) {
+      pinnedFeedVideoRef.current = mineMatch;
+      setOpeningVideoId(null);
+      setVideos((prev) => prependOrMoveVideo(prev, mineMatch));
+      setFeedJumpSeq((n) => n + 1);
+      return;
+    }
+
+    pinnedFeedVideoRef.current = null;
+    setOpeningVideoId(trimmedId);
+    apiRequest<{ video: VideoRecord }>(`/api/videos/${encodeURIComponent(trimmedId)}`)
+      .then((res) => {
+        if (openVideoSeqRef.current !== seq || !res?.video) return;
+        pinnedFeedVideoRef.current = res.video;
+        pinnedFeedVideoIdRef.current = res.video.id;
+        setVideos((prev) => prependOrMoveVideo(prev, res.video));
+        setSelectedFeedVideoId(res.video.id);
+        setFeedJumpSeq((n) => n + 1);
+        setOpeningVideoId(null);
+      })
+      .catch((err) => {
+        if (openVideoSeqRef.current !== seq) return;
+        setOpeningVideoId(null);
+        pinnedFeedVideoRef.current = null;
+        pinnedFeedVideoIdRef.current = null;
+        setSelectedFeedVideoId(null);
+        setLiveToasts((prev) => [
+          ...prev.slice(-3),
+          {
+            id: `toast_vid_err_${Date.now()}`,
+            kind: 'info',
+            title: 'Video unavailable',
+            body: err instanceof Error ? err.message : 'This video may have been removed or restricted.',
+            createdAt: Date.now(),
+          },
+        ]);
+      });
   }
+
+  // Fallback for ?video=<id> deep links that aren't in the initial feed page
+  useEffect(() => {
+    if (bootLoading || !selectedFeedVideoId) return;
+    if (openingVideoId === selectedFeedVideoId) return;
+    if (videos.some((v) => v.id === selectedFeedVideoId)) return;
+    const seq = ++openVideoSeqRef.current;
+    pinnedFeedVideoIdRef.current = selectedFeedVideoId;
+    setOpeningVideoId(selectedFeedVideoId);
+    apiRequest<{ video: VideoRecord }>(`/api/videos/${encodeURIComponent(selectedFeedVideoId)}`)
+      .then((res) => {
+        if (openVideoSeqRef.current !== seq || !res?.video) return;
+        pinnedFeedVideoRef.current = res.video;
+        setVideos((prev) => prependOrMoveVideo(prev, res.video));
+        setFeedJumpSeq((n) => n + 1);
+        setOpeningVideoId(null);
+      })
+      .catch(() => {
+        if (openVideoSeqRef.current !== seq) return;
+        setOpeningVideoId(null);
+        pinnedFeedVideoRef.current = null;
+        pinnedFeedVideoIdRef.current = null;
+        setSelectedFeedVideoId(null);
+      });
+  }, [bootLoading, selectedFeedVideoId, openingVideoId, videos]);
 
   function openSoundLibrary(soundTitle: string) {
     setSoundLibraryTargetTitle(soundTitle);
@@ -1335,8 +1430,8 @@ export default function App() {
 
   return (
     <div className="hp-app-shell fixed inset-0 flex w-full flex-col lg:flex-row overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
-      {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
-      <aside className="hidden lg:flex w-[228px] shrink-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-4">
+      {/* DESKTOP LEFT SIDEBAR NAVIGATION — Deep Smoked Glass */}
+      <aside className="hp-glass-chrome hidden lg:flex w-[228px] shrink-0 flex-col border-r border-[var(--hp-glass-border)] px-3 py-4">
         <button
           type="button"
           onClick={() => {
@@ -1362,10 +1457,10 @@ export default function App() {
                   if (item.id === 'profile') setViewingProfileId(null);
                   setActiveTab(item.id);
                 }}
-                className={`group flex h-10 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[14px] transition-colors whitespace-nowrap ${
+                className={`group flex h-10 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[14px] transition-all whitespace-nowrap ${
                   active
-                    ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                    : 'text-[var(--hp-muted)] font-medium hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                    ? 'hp-glass-active-nav text-[var(--hp-text)] font-semibold'
+                    : 'border border-transparent text-[var(--hp-muted)] font-medium hover:bg-white/[0.06] hover:text-[var(--hp-text)]'
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-3">
@@ -1373,7 +1468,7 @@ export default function App() {
                   <span className="truncate">{item.label}</span>
                 </span>
                 {item.badge && (
-                  <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-white leading-none">
+                  <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-white leading-none shadow-sm">
                     {item.badge}
                   </span>
                 )}
@@ -1388,7 +1483,7 @@ export default function App() {
                 setSoundLibraryOpen(false);
                 setCreateOverlayOpen(true);
               }}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--hp-accent)] px-4 text-[13px] font-semibold text-[var(--hp-accent-text)] transition-opacity hover:opacity-90 active:scale-[0.98]"
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--hp-accent)] px-4 text-[13px] font-semibold text-[var(--hp-accent-text)] shadow-[0_6px_20px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.65)] transition-all hover:opacity-92 active:scale-[0.98]"
             >
               <PlusSquare className="h-4 w-4 shrink-0" />
               <span>Create</span>
@@ -1407,10 +1502,10 @@ export default function App() {
                     setSoundLibraryOpen(false);
                     setActiveTab(item.id);
                   }}
-                  className={`group flex h-9 w-full items-center gap-3 rounded-xl px-2.5 text-[13px] transition-colors whitespace-nowrap ${
+                  className={`group flex h-9 w-full items-center gap-3 rounded-xl px-2.5 text-[13px] transition-all whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                      : 'text-[var(--hp-muted)] font-medium hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                      ? 'hp-glass-active-nav text-[var(--hp-text)] font-semibold'
+                      : 'border border-transparent text-[var(--hp-muted)] font-medium hover:bg-white/[0.06] hover:text-[var(--hp-text)]'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -1450,10 +1545,10 @@ export default function App() {
                         setSoundLibraryOpen(false);
                         setActiveTab(item.id);
                       }}
-                      className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-all whitespace-nowrap ${
                         active
-                          ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/50 hover:text-[var(--hp-text)]'
+                          ? 'hp-glass-active-nav text-[var(--hp-text)] font-semibold'
+                          : 'border border-transparent text-[var(--hp-muted)] hover:bg-white/[0.05] hover:text-[var(--hp-text)]'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -1545,7 +1640,7 @@ export default function App() {
                 setViewingProfileId(null);
                 setActiveTab('profile');
               }}
-              className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
+              className="hp-glass-btn flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-left text-xs transition"
             >
               <div className="min-w-0">
                 <div className="truncate font-semibold text-[var(--hp-text)]">@{currentUser.username}</div>
@@ -1557,7 +1652,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 text-[13px] font-semibold text-[var(--hp-text)] transition hover:bg-[var(--hp-accent)] hover:text-[var(--hp-accent-text)]"
+              className="hp-glass-btn min-h-[40px] w-full rounded-xl border px-4 text-[13px] font-semibold text-[var(--hp-text)] transition hover:bg-[var(--hp-accent)] hover:text-[var(--hp-accent-text)]"
             >
               Sign In
             </button>
@@ -1744,21 +1839,39 @@ export default function App() {
                 <VideoFeedView
                   videos={videos}
                   initialVideoId={selectedFeedVideoId}
-                  onClearInitialVideoId={() => setSelectedFeedVideoId(null)}
+                  jumpSeq={feedJumpSeq}
+                  openingVideo={openingVideoId !== null}
+                  onClearInitialVideoId={() => {
+                    setSelectedFeedVideoId(null);
+                  }}
                   totalVideosCount={feedTotalCount}
                   hasMore={feedHasMore}
                   loadingMore={loadingMoreFeed}
                   onLoadMore={() => void loadMoreFeed()}
                   activeTab={feedTab}
-                  onTabChange={setFeedTab}
+                  onTabChange={(nextTab) => {
+                    pinnedFeedVideoRef.current = null;
+                    pinnedFeedVideoIdRef.current = null;
+                    setFeedTab(nextTab);
+                  }}
                   feedTopic={feedTopic}
-                  onTopicChange={setFeedTopic}
+                  onTopicChange={(nextTopic) => {
+                    pinnedFeedVideoRef.current = null;
+                    pinnedFeedVideoIdRef.current = null;
+                    setFeedTopic(nextTopic);
+                  }}
                   searchQuery={searchQuery}
-                  onSearchChange={setSearchQuery}
+                  onSearchChange={(q) => {
+                    pinnedFeedVideoRef.current = null;
+                    pinnedFeedVideoIdRef.current = null;
+                    setSearchQuery(q);
+                  }}
                   feedRestricted={feedRestricted}
                   sponsoredPlacement={sponsoredPlacement}
                   onFindSupport={() => setActiveTab('support')}
                   onResetFeedSearch={() => {
+                    pinnedFeedVideoRef.current = null;
+                    pinnedFeedVideoIdRef.current = null;
                     setSearchQuery('');
                     setFeedTopic('All');
                     setFeedRestricted(null);
@@ -2252,15 +2365,15 @@ export default function App() {
         )}
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (solid opaque 5-tab bar — clean Graphite & White) */}
+      {/* MOBILE BOTTOM NAVIGATION BAR — Deep Smoked Liquid Glass */}
       <nav
         aria-label="Mobile primary navigation"
         className={`hp-mobile-nav shrink-0 z-40 ${
           activeTab === 'inbox' && mobileInConversation ? 'hidden' : 'grid'
         } grid-cols-5 items-center lg:hidden ${
           !soundLibraryOpen && activeTab === 'home' && videos.length > 0
-            ? 'border-t border-white/10 bg-[#0C0D0F] text-white'
-            : 'border-t border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)]'
+            ? 'border-t border-white/14 bg-[#0C0D0F]/72 text-white backdrop-blur-2xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+            : 'hp-glass-chrome border-t border-[var(--hp-glass-border)] text-[var(--hp-text)]'
         }`}
       >
         {mobileNavItems.map((item) => {
@@ -2457,11 +2570,11 @@ export default function App() {
         <div
           role="region"
           aria-label="Enable notifications"
-          className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[90] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-white/12 bg-[#0c1426]/95 px-4 py-3 text-white shadow-2xl backdrop-blur-xl lg:bottom-5 lg:left-auto lg:right-5"
+          className="hp-glass-modal fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-3 right-3 z-[90] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-[var(--hp-text)] lg:bottom-5 lg:left-auto lg:right-5"
         >
           <div className="min-w-0">
             <div className="text-xs font-bold">Turn on notifications</div>
-            <p className="truncate text-[11px] text-slate-300">
+            <p className="truncate text-[11px] text-[var(--hp-muted)]">
               Get alerts for calls, DMs, and mentions.
             </p>
           </div>
@@ -2476,7 +2589,7 @@ export default function App() {
                   // ignore storage error
                 }
               }}
-              className="rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/10"
+              className="rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-[var(--hp-muted)] hover:bg-white/10 hover:text-[var(--hp-text)]"
             >
               Later
             </button>
@@ -2487,7 +2600,7 @@ export default function App() {
                 setNotifPermState(perm);
                 if (perm !== 'default') setNotifBannerDismissed(true);
               }}
-              className="rounded-lg bg-[#1677FF] px-3 py-1.5 text-[11px] font-bold text-white hover:brightness-110"
+              className="rounded-lg bg-[var(--hp-accent)] px-3 py-1.5 text-[11px] font-bold text-[var(--hp-accent-text)] hover:opacity-90"
             >
               Allow
             </button>
@@ -2501,9 +2614,9 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="2026 Wrapped prompt"
-          className="fixed inset-0 z-[125] flex items-center justify-center bg-[#040c18]/80 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-[125] flex items-center justify-center bg-black/62 p-4 backdrop-blur-lg"
         >
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-6 text-center text-[var(--hp-text)] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+          <div className="hp-glass-modal hp-modal-in w-full max-w-md overflow-hidden rounded-3xl border p-6 text-center text-[var(--hp-text)]">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-lg">
               <Gift className="h-7 w-7" />
             </div>
@@ -2597,8 +2710,7 @@ export default function App() {
 
       {previewAppThemeId && (
         <div
-          className="hp-toast-in fixed bottom-20 left-1/2 z-[130] flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--hp-border-strong)] px-4 py-2 text-xs font-bold shadow-2xl backdrop-blur-md lg:bottom-6"
-          style={{ backgroundColor: 'var(--hp-surface)', color: 'var(--hp-text)' }}
+          className="hp-glass-chip hp-toast-in fixed bottom-20 left-1/2 z-[130] flex -translate-x-1/2 items-center gap-3 rounded-full border px-4 py-2 text-xs font-bold text-[var(--hp-text)] lg:bottom-6"
         >
           <span>Previewing theme live</span>
           <button

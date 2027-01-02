@@ -206,8 +206,8 @@ export function applyThemeToDocument(
   const font = HOPPIC_FONTS[fontId] || HOPPIC_FONTS.dm_sans;
   const textSize = HOPPIC_TEXT_SIZES[normalizeTextSizeId(textSizeId)];
   const root = document.documentElement;
-  const mode = appearance?.transparencyMode || 'balanced';
-  const blurPx = Math.min(18, Math.max(6, Number(appearance?.glassIntensity || 14)));
+  const mode = appearance?.transparencyMode || 'glass';
+  const blurPx = Math.min(32, Math.max(6, Number(appearance?.glassIntensity || 22)));
   const isLight = buyable ? buyable.isLight : theme.id === 'white';
 
   const panelBg = buyable
@@ -220,19 +220,75 @@ export function applyThemeToDocument(
     ? theme.surface
     : mode === 'glass'
     ? isLight
-      ? 'rgba(255, 255, 255, 0.78)'
+      ? 'rgba(255, 255, 255, 0.56)'
       : theme.id === 'sapphire'
-      ? 'rgba(13, 34, 62, 0.66)'
+      ? 'rgba(13, 34, 62, 0.48)'
       : theme.id === 'forest'
-      ? 'rgba(28, 41, 35, 0.68)'
-      : 'rgba(32, 33, 36, 0.70)'
+      ? 'rgba(24, 38, 32, 0.52)'
+      : 'rgba(26, 28, 34, 0.52)'
     : isLight
-    ? 'rgba(248, 249, 250, 0.90)'
+    ? 'rgba(248, 249, 250, 0.78)'
     : theme.id === 'sapphire'
-    ? 'rgba(13, 34, 62, 0.84)'
+    ? 'rgba(13, 34, 62, 0.70)'
     : theme.id === 'forest'
-    ? 'rgba(28, 41, 35, 0.86)'
-    : 'rgba(48, 49, 52, 0.88)';
+    ? 'rgba(24, 38, 32, 0.72)'
+    : 'rgba(28, 30, 35, 0.74)';
+
+  const glassChromeBg = mode === 'solid'
+    ? (buyable ? buyable.surface : theme.surface)
+    : mode === 'glass'
+    ? isLight
+      ? 'rgba(250, 251, 253, 0.62)'
+      : theme.id === 'sapphire'
+      ? 'rgba(9, 24, 46, 0.56)'
+      : theme.id === 'forest'
+      ? 'rgba(19, 30, 25, 0.58)'
+      : 'rgba(19, 21, 25, 0.54)'
+    : isLight
+    ? 'rgba(248, 249, 250, 0.84)'
+    : theme.id === 'sapphire'
+    ? 'rgba(9, 24, 46, 0.76)'
+    : theme.id === 'forest'
+    ? 'rgba(19, 30, 25, 0.78)'
+    : 'rgba(22, 23, 27, 0.78)';
+
+  const glassElevatedBg = mode === 'solid'
+    ? (buyable ? buyable.surface2 : theme.surface2)
+    : mode === 'glass'
+    ? isLight
+      ? 'rgba(255, 255, 255, 0.66)'
+      : theme.id === 'sapphire'
+      ? 'rgba(22, 54, 96, 0.50)'
+      : theme.id === 'forest'
+      ? 'rgba(36, 56, 47, 0.52)'
+      : 'rgba(42, 46, 54, 0.48)'
+    : isLight
+    ? 'rgba(255, 255, 255, 0.86)'
+    : 'rgba(42, 46, 54, 0.76)';
+
+  const glassStrongBg = mode === 'solid'
+    ? (buyable ? buyable.surface : theme.surface)
+    : mode === 'glass'
+    ? isLight
+      ? 'rgba(255, 255, 255, 0.76)'
+      : theme.id === 'sapphire'
+      ? 'rgba(10, 26, 50, 0.72)'
+      : theme.id === 'forest'
+      ? 'rgba(20, 32, 27, 0.74)'
+      : 'rgba(18, 20, 25, 0.72)'
+    : isLight
+    ? 'rgba(255, 255, 255, 0.90)'
+    : 'rgba(20, 22, 26, 0.88)';
+
+  const ambientBg = buyable
+    ? 'none'
+    : theme.id === 'white'
+    ? 'radial-gradient(62% 52% at 14% 8%, rgba(24, 25, 27, 0.06) 0%, transparent 66%), radial-gradient(50% 45% at 88% 12%, rgba(95, 102, 114, 0.08) 0%, transparent 64%), radial-gradient(55% 48% at 50% 94%, rgba(24, 25, 27, 0.045) 0%, transparent 70%)'
+    : theme.id === 'forest'
+    ? 'radial-gradient(60% 50% at 14% 8%, rgba(129, 201, 149, 0.14) 0%, transparent 66%), radial-gradient(48% 44% at 86% 18%, rgba(163, 184, 172, 0.10) 0%, transparent 62%), radial-gradient(58% 48% at 50% 96%, rgba(129, 201, 149, 0.08) 0%, transparent 70%)'
+    : theme.id === 'sapphire'
+    ? 'radial-gradient(60% 50% at 14% 8%, rgba(22, 119, 255, 0.24) 0%, transparent 65%), radial-gradient(48% 44% at 88% 14%, rgba(0, 207, 255, 0.18) 0%, transparent 64%), radial-gradient(58% 48% at 50% 96%, rgba(22, 119, 255, 0.12) 0%, transparent 72%)'
+    : 'radial-gradient(62% 52% at 14% 6%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 42%, transparent 72%), radial-gradient(50% 44% at 88% 12%, rgba(212, 215, 221, 0.075) 0%, transparent 66%), radial-gradient(56% 48% at 52% 96%, rgba(168, 174, 186, 0.065) 0%, transparent 70%)';
 
   const brandColor = buyable
     ? buyable.brand
@@ -256,7 +312,7 @@ export function applyThemeToDocument(
     : theme.id === 'white'
     ? '#ECEEF0'
     : theme.id === 'charcoal'
-    ? '#16171A'
+    ? '#0C0D0F'
     : theme.id === 'forest'
     ? '#0D1411'
     : '#040A14';
@@ -317,12 +373,34 @@ export function applyThemeToDocument(
   root.style.setProperty('--hp-font-body', font.bodyFamily);
   root.style.setProperty('--hp-font-display', font.displayFamily);
   root.style.setProperty('--hp-panel-bg', panelBg);
+  root.style.setProperty('--hp-glass-bg', glassChromeBg);
+  root.style.setProperty('--hp-glass-bg-elevated', glassElevatedBg);
+  root.style.setProperty('--hp-glass-bg-strong', glassStrongBg);
+  root.style.setProperty(
+    '--hp-glass-border',
+    isLight ? 'rgba(24, 25, 27, 0.11)' : 'rgba(255, 255, 255, 0.13)',
+  );
+  root.style.setProperty(
+    '--hp-glass-border-strong',
+    isLight ? 'rgba(24, 25, 27, 0.20)' : 'rgba(255, 255, 255, 0.24)',
+  );
+  root.style.setProperty(
+    '--hp-glass-specular',
+    isLight
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(0, 0, 0, 0.04)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(255, 255, 255, 0.04)',
+  );
+  root.style.setProperty(
+    '--hp-glass-saturate',
+    mode === 'glass' ? '160%' : '135%',
+  );
   root.style.setProperty(
     '--hp-panel-blur',
     mode === 'solid' || reducedMotion
       ? '0px'
-      : `${mode === 'glass' ? blurPx : Math.round(blurPx * 0.72)}px`,
+      : `${mode === 'glass' ? blurPx : Math.round(blurPx * 0.65)}px`,
   );
+  root.style.setProperty('--hp-ambient-bg', ambientBg);
   root.style.setProperty(
     '--hp-custom-bg',
     buyable

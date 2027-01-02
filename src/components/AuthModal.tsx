@@ -413,12 +413,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/62 p-4 backdrop-blur-lg"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-2xl">
+      <div className="hp-glass-modal hp-modal-in w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border p-6 text-[var(--hp-text)]">
         <div className="flex items-center justify-between gap-4 border-b border-[var(--hp-border)] pb-4">
           <div>
             <h2 id="auth-modal-title" className="text-lg font-semibold">

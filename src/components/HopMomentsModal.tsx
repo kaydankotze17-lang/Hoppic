@@ -133,12 +133,12 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/62 p-4 backdrop-blur-lg"
       role="dialog"
       aria-modal="true"
       aria-label="HopMoments viewer"
     >
-      <div className="hp-panel-surface w-full max-w-md rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-5 text-[var(--hp-text)] shadow-2xl">
+      <div className="hp-glass-modal hp-modal-in w-full max-w-md rounded-2xl border p-5 text-[var(--hp-text)]">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--hp-border)] pb-3">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-[var(--hp-text)]" />

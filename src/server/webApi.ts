@@ -9808,6 +9808,40 @@ register('GET', '/api/videos/limits', (ctx) => {
   });
 });
 
+register('GET', '/api/videos/:id', (ctx) => {
+  const id = (ctx.params.id || '').trim();
+  if (!id) return jsonResponse({ error: 'Video ID is required.' }, 400);
+  const db = ctx.db;
+  const viewer = ctx.currentUser;
+  const video = db.videos.find((v) => v.id === id);
+  if (!video) return jsonResponse({ error: 'Video not found.' }, 404);
+
+  const creator = db.users.find((u) => u.id === video.creatorId);
+  const isOwner = Boolean(viewer && viewer.id === video.creatorId);
+  const isStaff = Boolean(viewer && hasStaffConsoleAccess(viewer.role, viewer.teams));
+  const isPrivileged = isOwner || isStaff;
+
+  if (!isPrivileged) {
+    if (isUserHiddenPublicly(creator)) {
+      return jsonResponse({ error: 'Video is not available.' }, 404);
+    }
+    if (video.availabilityStatus === 'deleted' || video.safetyClass === 'restricted') {
+      return jsonResponse({ error: 'Video is not available.' }, 404);
+    }
+    if (video.isArchived || video.visibility === 'draft') {
+      return jsonResponse({ error: 'Video is not available.' }, 404);
+    }
+    if (viewer?.blockedUserIds.includes(video.creatorId) || creator?.blockedUserIds.includes(viewer?.id || '')) {
+      return jsonResponse({ error: 'Video unavailable due to account block settings.' }, 403);
+    }
+    if (video.visibility === 'creator_beta' && (!viewer || viewer.creatorStatus !== 'approved')) {
+      return jsonResponse({ error: 'This video is restricted to approved creators.' }, 403);
+    }
+  }
+
+  return jsonResponse({ video: enrichVideo(db, video, viewer) });
+});
+
 // ============================================================================
 // HOPPIC LIVE (PRIVATE BETA)
 // ============================================================================

@@ -259,7 +259,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--hp-surface)] p-1">
+            <div className="hp-glass-card grid grid-cols-3 gap-2 rounded-xl border p-1">
               {(['solid', 'balanced', 'glass'] as TransparencyMode[]).map((mode) => (
                 <button
                   key={mode}
@@ -284,7 +284,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
               <input
                 type="range"
                 min={6}
-                max={28}
+                max={32}
                 value={draft.glassIntensity}
                 onChange={(e) =>
                   previewUpdate(themeId, { ...draft, glassIntensity: Number(e.target.value) })

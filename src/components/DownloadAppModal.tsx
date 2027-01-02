@@ -74,19 +74,19 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[170] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[170] flex items-end justify-center bg-black/65 p-0 backdrop-blur-lg sm:items-center sm:p-4"
     >
-      <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#0b1120] text-white shadow-2xl sm:rounded-3xl">
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
+      <div className="hp-glass-modal hp-modal-in flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border text-[var(--hp-text)] sm:rounded-3xl">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--hp-glass-border)] p-5">
           <div>
             <h2 className="text-lg font-extrabold tracking-tight">Download the HopPic App</h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-300">{reason}</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--hp-muted)]">{reason}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close download modal"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white"
+            className="hp-glass-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -95,16 +95,16 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* Auto-detected device highlight */}
           {recommended && (
-            <div className="rounded-2xl border border-sky-400/45 bg-gradient-to-br from-[#0f2144] to-[#0b1120] p-4 space-y-3">
+            <div className="hp-glass-card rounded-2xl border border-[var(--hp-glass-border-strong)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--hp-text)]">
                   <CheckCircle2 className="h-4 w-4" />
                   <span>Detected for your device</span>
                 </div>
-                <span className="font-mono text-[11px] text-slate-300">v{recommended.version}</span>
+                <span className="font-mono text-[11px] text-[var(--hp-muted)]">v{recommended.version}</span>
               </div>
               <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300">
+                <span className="hp-glass-chip flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-[var(--hp-text)]">
                   {PLATFORM_LABELS[detected].icon === 'mobile' ? (
                     <Smartphone className="h-5 w-5" />
                   ) : (
@@ -112,8 +112,8 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
                   )}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-white">{recommended.name}</div>
-                  <div className="text-xs text-slate-300">
+                  <div className="text-sm font-bold text-[var(--hp-text)]">{recommended.name}</div>
+                  <div className="text-xs text-[var(--hp-muted)]">
                     {recommended.packageLabel}
                     {recommended.sizeBytes ? ` · ${formatFileSizeLabel(recommended.sizeBytes)}` : ''}
                   </div>
@@ -132,7 +132,7 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
                   {recommended.downloadUrl.startsWith('https://') && <ExternalLink className="h-3.5 w-3.5" />}
                 </a>
               ) : (
-                <p className="text-xs text-amber-200">
+                <p className="text-xs text-[var(--hp-warn-text)]">
                   Build not uploaded yet for {PLATFORM_LABELS[detected].name}. Pick another device below or check back soon.
                 </p>
               )}
@@ -141,10 +141,10 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
 
           {/* Wrong device? Scrollable full list */}
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-400">
+            <div className="text-xs font-semibold text-[var(--hp-muted)]">
               Wrong device? Choose another platform
             </div>
-            <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#0d1528]">
+            <div className="hp-glass-card divide-y divide-[var(--hp-glass-border)] rounded-2xl border">
               {others.map((app) => {
                 const plat = app.platform as HopPicDevicePlatform;
                 const meta = PLATFORM_LABELS[plat] || { name: app.name, ext: app.packageLabel, icon: 'desktop' };
@@ -152,12 +152,12 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
                 return (
                   <div key={app.platform} className="flex items-center justify-between gap-3 p-3.5">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-slate-300">
+                      <span className="hp-glass-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-[var(--hp-muted)]">
                         {meta.icon === 'mobile' ? <Smartphone className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-white">{app.name}</div>
-                        <div className="truncate text-[11px] text-slate-400">
+                        <div className="truncate text-xs font-bold text-[var(--hp-text)]">{app.name}</div>
+                        <div className="truncate text-[11px] text-[var(--hp-muted)]">
                           {app.packageLabel} · v{app.version}
                         </div>
                       </div>
@@ -168,19 +168,19 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
                         download={!isExternal ? app.fileName || undefined : undefined}
                         target={isExternal ? '_blank' : undefined}
                         rel={isExternal ? 'noopener noreferrer' : undefined}
-                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20"
+                        className="hp-glass-btn inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border px-3 text-xs font-semibold text-[var(--hp-text)]"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>Get</span>
                       </a>
                     ) : (
-                      <span className="shrink-0 text-[11px] text-slate-500">Soon</span>
+                      <span className="shrink-0 text-[11px] text-[var(--hp-muted)]">Soon</span>
                     )}
                   </div>
                 );
               })}
               {orderedEntries.length === 0 && (
-                <div className="p-4 text-center text-xs text-slate-400">
+                <div className="p-4 text-center text-xs text-[var(--hp-muted)]">
                   Loading available app packages...
                 </div>
               )}
