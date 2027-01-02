@@ -246,6 +246,7 @@ import {
   isAllowedRequestOrigin,
   isHttpsRuntime,
   OAUTH_STATE_COOKIE_NAME,
+  peekOAuthStateClient,
   renderOAuthCallbackHtml,
 } from './oauthHelpers';
 import {
@@ -730,6 +731,17 @@ function htmlResponse(html: string, status = 200, setCookies: string[] = []): Re
   return new Response(html, { status, headers });
 }
 
+function redirectResponse(location: string, status = 302, setCookies: string[] = []): Response {
+  const headers = new Headers({
+    Location: location,
+    'Cache-Control': 'no-store',
+  });
+  for (const cookie of setCookies) {
+    headers.append('Set-Cookie', cookie);
+  }
+  return new Response(null, { status, headers });
+}
+
 const PERSISTENT_SESSION_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 365 days until explicit logout
 
 function buildSessionSetCookie(sessionId: string, ctx: ReqCtx): string {
@@ -1060,11 +1072,12 @@ register('GET', '/auth/callback', async (ctx) => {
   const state = ctx.url.searchParams.get('state') || undefined;
   const cookies = parseCookieHeader(ctx.request.headers.get('cookie'));
   const stateNonce = cookies[OAUTH_STATE_COOKIE_NAME];
+  const hintedClient = peekOAuthStateClient(stateNonce, ctx.adapter.env);
 
   const clearStateCookie = serializeCookie(OAUTH_STATE_COOKIE_NAME, '', {
     httpOnly: true,
     secure: ctx.isHttps,
-    sameSite: ctx.isHttps ? 'none' : 'lax',
+    sameSite: hintedClient === 'android' ? 'lax' : (ctx.isHttps ? 'none' : 'lax'),
     path: '/auth/callback',
     maxAgeSeconds: 0,
   });
@@ -1072,7 +1085,9 @@ register('GET', '/auth/callback', async (ctx) => {
 
   if (errorParam || !code) {
     return htmlResponse(
-      renderOAuthCallbackHtml(false, errorParam || 'Authorization code missing.'),
+      renderOAuthCallbackHtml(false, errorParam || 'Authorization code missing.', undefined, {
+        isAndroidApp: hintedClient === 'android',
+      }),
       400,
       ctx.setCookies,
     );
@@ -1081,17 +1096,26 @@ register('GET', '/auth/callback', async (ctx) => {
   const stateCheck = consumeOAuthState(state, stateNonce, ctx.adapter.env);
   if (!stateCheck.ok) {
     return htmlResponse(
-      renderOAuthCallbackHtml(false, 'Invalid or expired OAuth state. Please try again.'),
+      renderOAuthCallbackHtml(false, 'Invalid or expired OAuth state. Please try again.', undefined, {
+        isAndroidApp: hintedClient === 'android' || ctx.url.searchParams.get('client') === 'android',
+      }),
       400,
       ctx.setCookies,
     );
   }
 
+  const isAndroidApp = stateCheck.client === 'android';
+
   const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env);
   const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env);
   if (!clientId || !clientSecret) {
     return htmlResponse(
-      renderOAuthCallbackHtml(false, 'Google OAuth credentials are not configured on the server.'),
+      renderOAuthCallbackHtml(
+        false,
+        'Google OAuth credentials are not configured on the server.',
+        undefined,
+        { isAndroidApp },
+      ),
       500,
       ctx.setCookies,
     );
@@ -1215,7 +1239,11 @@ register('GET', '/auth/callback', async (ctx) => {
     }
 
     if (user.accountState === 'suspended') {
-      return htmlResponse(renderOAuthCallbackHtml(false, 'This account is suspended.'), 403, ctx.setCookies);
+      return htmlResponse(
+        renderOAuthCallbackHtml(false, 'This account is suspended.', undefined, { isAndroidApp }),
+        403,
+        ctx.setCookies,
+      );
     }
 
     maybeBootstrapFounder(db, user, ctx.adapter.env);
@@ -1225,18 +1253,27 @@ register('GET', '/auth/callback', async (ctx) => {
     db.sessions.push({
       id: sid,
       userId: user.id,
-      userAgent: `${ctx.userAgent.slice(0, 80)} (Google Sign-In)`,
+      userAgent: `${ctx.userAgent.slice(0, 80)} (Google Sign-In${isAndroidApp ? ' Android' : ''})`,
       createdAt: now,
       lastSeenAt: now,
     });
     await ctx.adapter.saveDb(db);
     ctx.setCookies.push(buildSessionSetCookie(sid, ctx));
     const sessionToken = signSessionId(sid, ctx.adapter.env);
-    return htmlResponse(renderOAuthCallbackHtml(true, undefined, sessionToken), 200, ctx.setCookies);
+    return htmlResponse(
+      renderOAuthCallbackHtml(true, undefined, sessionToken, { isAndroidApp }),
+      200,
+      ctx.setCookies,
+    );
   } catch (err) {
     console.error('Google OAuth callback error:', err);
     return htmlResponse(
-      renderOAuthCallbackHtml(false, err instanceof Error ? err.message : 'Google Sign-In failed.'),
+      renderOAuthCallbackHtml(
+        false,
+        err instanceof Error ? err.message : 'Google Sign-In failed.',
+        undefined,
+        { isAndroidApp },
+      ),
       500,
       ctx.setCookies,
     );
@@ -1808,9 +1845,76 @@ register('POST', '/api/scraper/run', async (ctx) => {
 });
 
 // ============================================================================
-// GOOGLE OAUTH URL & AUTHENTICATION
+// GOOGLE OAUTH URL, CHROME CUSTOM TAB START & AUTHENTICATION
 // ============================================================================
+function buildGoogleOAuthAuthorizeUrl(
+  clientId: string,
+  redirectUri: string,
+  state: string,
+  codeChallenge: string,
+): string {
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    prompt: 'select_account',
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+}
+
+register('GET', '/auth/google/start', (ctx) => {
+  const clientMode = ctx.url.searchParams.get('client') === 'android' ? 'android' : 'web';
+  const isAndroidApp = clientMode === 'android';
+  const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env);
+  const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env);
+  const missingKeys = [
+    ...(!clientId ? ['GOOGLE_CLIENT_ID'] : []),
+    ...(!clientSecret ? ['GOOGLE_CLIENT_SECRET'] : []),
+  ];
+
+  if (missingKeys.length > 0) {
+    return htmlResponse(
+      renderOAuthCallbackHtml(
+        false,
+        `Google Sign-In is not active on this ${
+          ctx.adapter.runtime === 'worker' ? 'Cloudflare Worker' : 'server'
+        } yet (${missingKeys.join(' & ')} missing).`,
+        undefined,
+        { isAndroidApp },
+      ),
+      400,
+    );
+  }
+
+  const redirectUri = getRedirectUri('/auth/callback', ctx.requestOrigin, ctx.adapter.env);
+  const { state, cookieToken, codeChallenge } = createSignedOAuthStateCookie(
+    ctx.adapter.env,
+    clientMode,
+  );
+  // SameSite=Lax is guaranteed to be sent on top-level GET redirects back from Google in Chrome Custom Tabs.
+  ctx.setCookies.push(
+    serializeCookie(OAUTH_STATE_COOKIE_NAME, cookieToken, {
+      httpOnly: true,
+      secure: ctx.isHttps,
+      sameSite: 'lax',
+      path: '/auth/callback',
+      maxAgeSeconds: 10 * 60,
+    }),
+  );
+
+  return redirectResponse(
+    buildGoogleOAuthAuthorizeUrl(clientId, redirectUri, state, codeChallenge),
+    302,
+    ctx.setCookies,
+  );
+});
+
 register('GET', '/api/auth/google/url', (ctx) => {
+  const clientMode = ctx.url.searchParams.get('client') === 'android' ? 'android' : 'web';
   const clientId = getEnvVar('GOOGLE_CLIENT_ID', ctx.adapter.env);
   const clientSecret = getEnvVar('GOOGLE_CLIENT_SECRET', ctx.adapter.env);
   const missingKeys = [
@@ -1834,7 +1938,22 @@ register('GET', '/api/auth/google/url', (ctx) => {
     );
   }
 
-  const { state, cookieToken, codeChallenge } = createSignedOAuthStateCookie(ctx.adapter.env);
+  if (clientMode === 'android') {
+    const startOrigin = new URL(redirectUri).origin;
+    return jsonResponse(
+      {
+        url: `${startOrigin}/auth/google/start?client=android`,
+        startUrl: `${startOrigin}/auth/google/start?client=android`,
+        redirectUri,
+      },
+      200,
+    );
+  }
+
+  const { state, cookieToken, codeChallenge } = createSignedOAuthStateCookie(
+    ctx.adapter.env,
+    'web',
+  );
   ctx.setCookies.push(
     serializeCookie(OAUTH_STATE_COOKIE_NAME, cookieToken, {
       httpOnly: true,
@@ -1845,20 +1964,9 @@ register('GET', '/api/auth/google/url', (ctx) => {
     }),
   );
 
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    scope: 'openid email profile',
-    state,
-    code_challenge: codeChallenge,
-    code_challenge_method: 'S256',
-    prompt: 'select_account',
-  });
-
   return jsonResponse(
     {
-      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      url: buildGoogleOAuthAuthorizeUrl(clientId, redirectUri, state, codeChallenge),
       redirectUri,
     },
     200,

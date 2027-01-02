@@ -18,8 +18,8 @@ android {
         applicationId = "com.hoppic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3.1"
+        versionCode = 8
+        versionName = "1.3.2"
 
         // Override at build time with: ./gradlew assembleDebug -PhoppicUrl=https://your-domain.com
         buildConfigField("String", "HOPPIC_BASE_URL", "\"$hoppicBaseUrl\"")

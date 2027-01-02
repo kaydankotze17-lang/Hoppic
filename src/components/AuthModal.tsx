@@ -127,6 +127,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     window.addEventListener('message', handleMessage);
 
+    const handleNativeAuth = async (event: Event) => {
+      const custom = event as CustomEvent<{ sessionToken?: string | null; error?: string | null }>;
+      const sessionToken = custom.detail?.sessionToken || undefined;
+      const authError = custom.detail?.error || undefined;
+      if (sessionToken) {
+        await completeGoogleSignIn(sessionToken);
+      } else if (authError) {
+        stopPolling();
+        popupRef.current = null;
+        setGoogleLoading(false);
+        setError(authError);
+      }
+    };
+    window.addEventListener('hoppic-native-auth', handleNativeAuth as EventListener);
+
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel('hoppic_oauth_channel');
@@ -144,6 +159,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     return () => {
       window.removeEventListener('message', handleMessage);
+      window.removeEventListener('hoppic-native-auth', handleNativeAuth as EventListener);
       if (channel) channel.close();
       stopPolling();
     };
@@ -156,10 +172,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setNotice(null);
     setFallbackOAuthUrl(null);
     setGoogleLoading(true);
+    const nativeBridge = (
+      window as unknown as { HopPicAndroid?: { openAuthTab?: (url: string) => void } }
+    ).HopPicAndroid;
+    const isNativeAndroid =
+      /HopPicAndroid/i.test(navigator.userAgent || '') || Boolean(nativeBridge);
+
     try {
-      const response = await fetch('/api/auth/google/url', { credentials: 'include' });
+      const endpoint = isNativeAndroid ? '/api/auth/google/url?client=android' : '/api/auth/google/url';
+      const response = await fetch(endpoint, { credentials: 'include' });
       const data = (await response.json()) as {
         url?: string;
+        startUrl?: string;
         error?: string;
         redirectUri?: string;
         missingKeys?: string[];
@@ -167,6 +191,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (!response.ok || !data.url) {
         setGoogleLoading(false);
         setError(data.error || 'Google Sign-In is unavailable right now.');
+        return;
+      }
+
+      if (isNativeAndroid) {
+        const startUrl = data.startUrl || `${window.location.origin}/auth/google/start?client=android`;
+        setFallbackOAuthUrl(startUrl);
+        setNotice('Complete Google Sign-In in the browser tab to return straight to the app.');
+        setGoogleLoading(false);
+        if (nativeBridge && typeof nativeBridge.openAuthTab === 'function') {
+          nativeBridge.openAuthTab(startUrl);
+        } else {
+          window.location.href = startUrl;
+        }
         return;
       }
 

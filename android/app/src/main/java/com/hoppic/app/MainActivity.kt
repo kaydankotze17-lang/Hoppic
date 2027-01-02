@@ -73,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingCallAction: Pair<String, String>? = null
+    private var pendingNativeAuth: Pair<String?, String?>? = null
+    private var isWebPageReady = false
     private var lastManifestCheckMs: Long = 0L
     private var didAutoCacheReset = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -241,6 +243,7 @@ class MainActivity : AppCompatActivity() {
         ensureNotificationChannels()
         registerInternalReceivers()
         captureCallIntentExtras(intent)
+        handleIncomingAuthDeepLink(intent)
 
         val initialUrl = intent?.dataString?.takeIf { it.startsWith("http") } ?: BuildConfig.HOPPIC_BASE_URL
         loadInitialUrl(initialUrl)
@@ -296,6 +299,73 @@ class MainActivity : AppCompatActivity() {
                 "window.dispatchEvent(new CustomEvent('hoppic-call-action',{detail:{action:$safeAction,roomId:$safeRoom}}));",
                 null
             )
+        }
+    }
+
+    private fun handleIncomingAuthDeepLink(intent: Intent?): Boolean {
+        val uri = intent?.data ?: return false
+        val handled = handleDeepLinkUri(uri)
+        if (handled) {
+            // Clear consumed auth deep link so rotation/recreation never replays the token.
+            intent.data = null
+        }
+        return handled
+    }
+
+    private fun handleDeepLinkUri(uri: Uri): Boolean {
+        if (!uri.scheme.equals("hoppic", ignoreCase = true) ||
+            !uri.host.equals("open", ignoreCase = true)
+        ) {
+            return false
+        }
+        val rawToken = uri.getQueryParameter("auth_token")?.trim()
+        val validToken = rawToken?.takeIf {
+            Regex("^[A-Za-z0-9._-]{10,512}$").matches(it)
+        }
+        val rawError = uri.getQueryParameter("auth_error")?.trim()?.take(200)
+        if (validToken != null || !rawError.isNullOrEmpty()) {
+            if (isWebPageReady) {
+                dispatchNativeAuthToWeb(validToken, rawError)
+            } else {
+                pendingNativeAuth = validToken to rawError
+            }
+        }
+        return true
+    }
+
+    private fun dispatchNativeAuthToWeb(sessionToken: String?, authError: String?) {
+        val safeToken = if (sessionToken != null) JSONObject.quote(sessionToken) else "null"
+        val safeError = if (!authError.isNullOrEmpty()) JSONObject.quote(authError) else "null"
+        webView.post {
+            val js = buildString {
+                append("(function(){")
+                if (sessionToken != null) {
+                    append("try{localStorage.setItem('hoppic_session_token',")
+                    append(safeToken)
+                    append(");}catch(e){}")
+                }
+                append("window.dispatchEvent(new CustomEvent('hoppic-native-auth',{detail:{sessionToken:")
+                append(safeToken)
+                append(",error:")
+                append(safeError)
+                append("}}));")
+                append("})();")
+            }
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun launchAuthCustomTab(uri: Uri) {
+        try {
+            CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .build()
+                .launchUrl(this@MainActivity, uri)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -434,6 +504,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun openAuthTab(url: String) {
+            val uri = try {
+                Uri.parse(url.trim())
+            } catch (_: Exception) {
+                return
+            }
+            val scheme = uri.scheme?.lowercase() ?: ""
+            if (scheme != "https" && scheme != "http") return
+            val host = uri.host?.lowercase() ?: return
+            val baseHost = Uri.parse(BuildConfig.HOPPIC_BASE_URL).host?.lowercase() ?: ""
+            val allowed = (baseHost.isNotEmpty() && host == baseHost) ||
+                host.endsWith("accounts.google.com")
+            if (!allowed) return
+            runOnUiThread {
+                launchAuthCustomTab(uri)
+            }
+        }
+
         private fun canPostNotifications(): Boolean {
             return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(
@@ -481,12 +570,26 @@ class MainActivity : AppCompatActivity() {
                     val uri = request.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: ""
                     if (scheme == "blob" || scheme == "data" || scheme == "about") return false
+                    if (scheme == "hoppic" && uri.host.equals("open", ignoreCase = true)) {
+                        return handleDeepLinkUri(uri)
+                    }
                     val host = uri.host?.lowercase() ?: ""
-                    if (host.endsWith("accounts.google.com") || host.endsWith("googleusercontent.com")) {
-                        CustomTabsIntent.Builder()
-                            .setShowTitle(true)
-                            .build()
-                            .launchUrl(this@MainActivity, uri)
+                    val baseHost = Uri.parse(BuildConfig.HOPPIC_BASE_URL).host?.lowercase() ?: ""
+                    val isHoppicAuthStart =
+                        baseHost.isNotEmpty() &&
+                            host == baseHost &&
+                            (uri.path?.startsWith("/auth/google/start") == true)
+                    if (
+                        isHoppicAuthStart ||
+                        host.endsWith("accounts.google.com") ||
+                        host.endsWith("googleusercontent.com")
+                    ) {
+                        val targetUri = if (isHoppicAuthStart && uri.getQueryParameter("client").isNullOrBlank()) {
+                            uri.buildUpon().appendQueryParameter("client", "android").build()
+                        } else {
+                            uri
+                        }
+                        launchAuthCustomTab(targetUri)
                         return true
                     }
                     val allowedEmbedHosts = listOf(
@@ -516,6 +619,7 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
+                    isWebPageReady = false
                     offlineView.visibility = View.GONE
                     scheduleBlankScreenWatchdog(url ?: BuildConfig.HOPPIC_BASE_URL)
                 }
@@ -528,11 +632,16 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (url != null && !url.startsWith("about:blank")) {
+                        isWebPageReady = true
                         kickCompositorRepaint(view)
                         verifyPageRendered(view, url)
                         pendingCallAction?.let { (action, roomId) ->
                             pendingCallAction = null
                             dispatchCallActionToWeb(action, roomId)
+                        }
+                        pendingNativeAuth?.let { (token, err) ->
+                            pendingNativeAuth = null
+                            dispatchNativeAuthToWeb(token, err)
                         }
                     }
                 }
@@ -916,6 +1025,9 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         captureCallIntentExtras(intent)
+        if (handleIncomingAuthDeepLink(intent)) {
+            return
+        }
         val url = intent.dataString
         if (!url.isNullOrBlank() && url.startsWith("http")) {
             loadInitialUrl(url)

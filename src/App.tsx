@@ -610,6 +610,26 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const handleNativeAuth = async (event: Event) => {
+      const custom = event as CustomEvent<{ sessionToken?: string | null; error?: string | null }>;
+      const sessionToken = custom.detail?.sessionToken;
+      if (typeof sessionToken === 'string' && /^[A-Za-z0-9._-]{10,512}$/.test(sessionToken)) {
+        setStoredSessionToken(sessionToken);
+        const user = await refreshAuth();
+        if (user) {
+          setAuthModalOpen(false);
+        }
+      } else if (custom.detail?.error) {
+        setAuthModalOpen(true);
+      }
+    };
+    window.addEventListener('hoppic-native-auth', handleNativeAuth as EventListener);
+    return () => {
+      window.removeEventListener('hoppic-native-auth', handleNativeAuth as EventListener);
+    };
+  }, [refreshAuth]);
+
   const refreshStatuses = useCallback(async () => {
     try {
       const res = await apiRequest<{ statuses: UserStatusStory[] }>('/api/statuses');

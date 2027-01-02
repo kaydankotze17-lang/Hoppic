@@ -158,12 +158,17 @@ export function createOAuthState(): { state: string; nonce: string; codeChalleng
   return { state, nonce, codeChallenge };
 }
 
+export type OAuthClientMode = 'web' | 'android';
+
 /**
  * Stateless cross-isolate signed OAuth state bundle for Cloudflare Workers:
- * binds the `state` parameter, PKCE `codeVerifier`, and expiration inside an
+ * binds the `state` parameter, PKCE `codeVerifier`, client mode, and expiration inside an
  * HMAC-SHA256 signed HttpOnly cookie (`OAUTH_STATE_COOKIE_NAME`).
  */
-export function createSignedOAuthStateCookie(env?: RuntimeEnv): {
+export function createSignedOAuthStateCookie(
+  env?: RuntimeEnv,
+  clientMode: OAuthClientMode = 'web',
+): {
   state: string;
   cookieToken: string;
   codeChallenge: string;
@@ -174,6 +179,7 @@ export function createSignedOAuthStateCookie(env?: RuntimeEnv): {
   const payload = {
     stateHash: sha256Hex(state),
     codeVerifier,
+    client: clientMode === 'android' ? 'android' : 'web',
     exp: Date.now() + STATE_TTL_MS,
   };
   const payloadB64 = base64UrlEncode(Buffer.from(JSON.stringify(payload), 'utf8'));
@@ -189,11 +195,38 @@ export function createSignedOAuthStateCookie(env?: RuntimeEnv): {
   };
 }
 
+/**
+ * Non-destructive HMAC-verified read of the `client` hint stored inside the signed v2 cookie.
+ * Used only on OAuth error/cancel paths so Android Chrome Custom Tab returns to the app.
+ */
+export function peekOAuthStateClient(
+  cookieNonce: string | undefined,
+  env?: RuntimeEnv,
+): OAuthClientMode {
+  if (!cookieNonce || !cookieNonce.startsWith('v2.')) return 'web';
+  const parts = cookieNonce.split('.');
+  if (parts.length !== 3) return 'web';
+  const [, payloadB64, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret(env))
+    .update(payloadB64)
+    .digest('hex');
+  const a = Buffer.from(providedSig, 'hex');
+  const b = Buffer.from(expectedSig, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return 'web';
+  try {
+    const decoded = JSON.parse(base64UrlDecode(payloadB64)) as { client?: string };
+    return decoded.client === 'android' ? 'android' : 'web';
+  } catch {
+    return 'web';
+  }
+}
+
 export function consumeOAuthState(
   incomingState: string | undefined,
   cookieNonce: string | undefined,
   env?: RuntimeEnv,
-): { ok: true; codeVerifier: string } | { ok: false } {
+): { ok: true; codeVerifier: string; client: OAuthClientMode } | { ok: false } {
   if (!incomingState || !cookieNonce) return { ok: false };
 
   // Support stateless v2 signed cookie tokens across Cloudflare Worker isolates
@@ -214,6 +247,7 @@ export function consumeOAuthState(
       const decoded = JSON.parse(base64UrlDecode(payloadB64)) as {
         stateHash?: string;
         codeVerifier?: string;
+        client?: string;
         exp?: number;
       };
       if (
@@ -232,7 +266,11 @@ export function consumeOAuthState(
       ) {
         return { ok: false };
       }
-      return { ok: true, codeVerifier: decoded.codeVerifier };
+      return {
+        ok: true,
+        codeVerifier: decoded.codeVerifier,
+        client: decoded.client === 'android' ? 'android' : 'web',
+      };
     } catch {
       return { ok: false };
     }
@@ -250,22 +288,78 @@ export function consumeOAuthState(
     expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
 
   if (!match) return { ok: false };
-  return { ok: true, codeVerifier: entry.codeVerifier };
+  return { ok: true, codeVerifier: entry.codeVerifier, client: 'web' };
+}
+
+export interface RenderOAuthCallbackOptions {
+  isAndroidApp?: boolean;
+}
+
+function buildSafeAndroidDeepLink(
+  success: boolean,
+  errorMessage?: string,
+  sessionToken?: string,
+): string | null {
+  if (success) {
+    if (!sessionToken || !/^[A-Za-z0-9._-]+$/.test(sessionToken)) return null;
+    return `hoppic://open?auth_token=${encodeURIComponent(sessionToken)}`;
+  }
+  const msg = (errorMessage || 'Google sign-in failed. Please try again.').slice(0, 200);
+  return `hoppic://open?auth_error=${encodeURIComponent(msg)}`;
 }
 
 export function renderOAuthCallbackHtml(
   success: boolean,
   errorMessage?: string,
   sessionToken?: string,
+  options?: RenderOAuthCallbackOptions,
 ): string {
-  const payload = success
-    ? { type: 'OAUTH_AUTH_SUCCESS', ...(sessionToken ? { sessionToken } : {}) }
-    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Google sign-in failed' };
-  const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const isAndroidApp = Boolean(options?.isAndroidApp);
   const safeErrorDisplay = (errorMessage || 'Google sign-in failed. You can close this window and try again.')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+
+  if (isAndroidApp) {
+    const deepLink = buildSafeAndroidDeepLink(success, errorMessage, sessionToken) || 'hoppic://open';
+    const safeHref = deepLink.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const safeLinkJson = JSON.stringify(deepLink).replace(/</g, '\\u003c');
+    const statusText = success
+      ? 'Signed in with Google. Returning to the HopPic app...'
+      : safeErrorDisplay;
+    const subText = success
+      ? 'If the app does not reopen automatically, tap the button below.'
+      : 'Tap below to return to HopPic and try again.';
+
+    return `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Returning to HopPic</title>
+  </head>
+  <body style="font-family:system-ui,-apple-system,sans-serif;background:#121315;color:#F5F6F7;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+    <div style="max-width:340px;width:100%;background:#18191C;border:1px solid #2A2D33;border-radius:16px;padding:28px 22px;">
+      <p style="font-size:16px;font-weight:600;margin:0 0 8px;">${statusText}</p>
+      <p style="font-size:13px;color:#9EA3AE;margin:0 0 20px;line-height:1.45;">${subText}</p>
+      <a href="${safeHref}" style="display:inline-block;background:#F5F6F7;color:#121315;font-size:14px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:10px;">Open HopPic App</a>
+    </div>
+    <script>
+      (function () {
+        var target = ${safeLinkJson};
+        setTimeout(function () {
+          try { window.location.href = target; } catch (e) {}
+        }, ${success ? 80 : 350});
+      })();
+    </script>
+  </body>
+</html>`;
+  }
+
+  const payload = success
+    ? { type: 'OAUTH_AUTH_SUCCESS', ...(sessionToken ? { sessionToken } : {}) }
+    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Google sign-in failed' };
+  const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
   const statusText = success
     ? 'Google sign-in successful. Returning you to HopPic...'
     : safeErrorDisplay;
@@ -273,10 +367,10 @@ export function renderOAuthCallbackHtml(
   return `<!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>HopPic Google Sign-In</title></head>
-  <body style="font-family:system-ui,-apple-system,sans-serif;background:#0f1115;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+  <body style="font-family:system-ui,-apple-system,sans-serif;background:#121315;color:#F5F6F7;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
     <div>
       <p style="font-size:15px;margin:0 0 14px;">${statusText}</p>
-      <a href="/" style="color:#ffffff;font-size:13px;text-decoration:underline;">Return to HopPic</a>
+      <a href="/" style="color:#F5F6F7;font-size:13px;text-decoration:underline;">Return to HopPic</a>
     </div>
     <script>
       (function () {

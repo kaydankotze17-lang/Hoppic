@@ -180,12 +180,14 @@ export default {
     const url = new URL(request.url);
     const pathname = url.pathname;
 
-    // 1. Route API and Google OAuth 2.0 callback requests through unified Web API handler
+    // 1. Route API and Google OAuth 2.0 start/callback requests through unified Web API handler
     if (
       pathname === '/api' ||
       pathname.startsWith('/api/') ||
       pathname === '/auth/callback' ||
-      pathname === '/auth/callback/'
+      pathname === '/auth/callback/' ||
+      pathname === '/auth/google/start' ||
+      pathname === '/auth/google/start/'
     ) {
       return runWithRuntimeEnv(env, async () => {
         const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method.toUpperCase());

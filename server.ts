@@ -69,8 +69,11 @@ async function startServer(): Promise<void> {
     res.send(buildSitemapXml(base, db));
   });
 
-  // Google OAuth 2.0 callback routes (with and without trailing slash)
-  app.get(['/auth/callback', '/auth/callback/'], handleGoogleOAuthCallback);
+  // Google OAuth 2.0 start & callback routes (with and without trailing slash)
+  app.get(
+    ['/auth/google/start', '/auth/google/start/', '/auth/callback', '/auth/callback/'],
+    handleGoogleOAuthCallback,
+  );
 
   // Mount HopPic API routes
   app.use('/api', createApiRouter());
