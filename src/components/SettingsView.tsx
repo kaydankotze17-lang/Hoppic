@@ -573,7 +573,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const res = await apiRequest<{ user: PrivateAccountDetails }>('/api/profile', {
       method: 'PATCH',
       body: JSON.stringify({
-        profileTheme: 'sapphire',
+        profileTheme: 'charcoal',
         profileFont: 'system',
         profileTextSize: 'default',
         bannerText: '',
@@ -581,11 +581,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
     onUserUpdated(res.user);
     onTextSizeChange('default');
-    setEditTheme('sapphire');
+    setEditTheme('charcoal');
     setEditFont('system');
     setEditTextSize('default');
     setEditBannerText('');
-    setSavedMsg('Restored default Electric Sapphire appearance.');
+    setSavedMsg('Restored default Grey & White appearance.');
   }
 
   async function handleTogglePref(

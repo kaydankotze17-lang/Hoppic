@@ -44,10 +44,10 @@ const PLUS_GRADIENTS = [
 ];
 
 const THEME_SWATCHES: Array<{ id: ThemeId; label: string; bg: string; accent: string }> = [
+  { id: 'charcoal', label: 'Grey & White', bg: '#1F2023', accent: '#F5F6F7' },
+  { id: 'white', label: 'White', bg: '#F4F5F6', accent: '#18191B' },
+  { id: 'forest', label: 'Forest', bg: '#131C18', accent: '#81C995' },
   { id: 'sapphire', label: 'Sapphire', bg: '#071426', accent: '#1677FF' },
-  { id: 'charcoal', label: 'Charcoal', bg: '#111214', accent: '#38BDF8' },
-  { id: 'forest', label: 'Forest', bg: '#0B1612', accent: '#34D399' },
-  { id: 'white', label: 'Light', bg: '#F8FAFC', accent: '#1677FF' },
 ];
 
 export interface AppearanceStudioViewProps {
@@ -66,7 +66,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
   onRequireAuth,
 }) => {
   const initialAppearance = currentUser?.appearance || createDefaultAppearanceSettings();
-  const [themeId, setThemeId] = useState<ThemeId>(currentUser?.profileTheme || activeTheme || 'sapphire');
+  const [themeId, setThemeId] = useState<ThemeId>(currentUser?.profileTheme || activeTheme || 'charcoal');
   const [draft, setDraft] = useState<AppearanceSettings>(initialAppearance);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -115,8 +115,8 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
   };
 
   const handleReset = () => {
-    previewUpdate('sapphire', createDefaultAppearanceSettings());
-    setStatusMsg('Preview reset to Sapphire defaults.');
+    previewUpdate('charcoal', createDefaultAppearanceSettings());
+    setStatusMsg('Preview reset to Grey & White defaults.');
   };
 
   const handlePreviewRingtone = (id: string) => {

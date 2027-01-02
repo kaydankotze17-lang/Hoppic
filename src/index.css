@@ -2,36 +2,36 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --hp-bg: #06101f;
-  --hp-bg-deep: #040a14;
-  --hp-surface: #0b1b32;
-  --hp-surface-2: #112a4e;
-  --hp-surface-elevated: #0e223d;
-  --hp-border: rgba(117, 175, 255, 0.16);
-  --hp-border-strong: rgba(0, 207, 255, 0.30);
-  --hp-accent: #1677FF;
-  --hp-accent-text: #FFFFFF;
-  --hp-cyan: #00CFFF;
-  --hp-violet: #7C5CFF;
-  --hp-ice: #C8EBFF;
-  --hp-brand: #1677FF;
-  --hp-brand-strong: #00CFFF;
-  --hp-brand-soft: rgba(22, 119, 255, 0.16);
-  --hp-text: #EEF6FF;
-  --hp-muted: #84B4EC;
+  --hp-bg: #1F2023;
+  --hp-bg-deep: #16171A;
+  --hp-surface: #2A2C30;
+  --hp-surface-2: #35383D;
+  --hp-surface-elevated: #303237;
+  --hp-border: rgba(255, 255, 255, 0.11);
+  --hp-border-strong: rgba(255, 255, 255, 0.22);
+  --hp-accent: #F5F6F7;
+  --hp-accent-text: #18191B;
+  --hp-cyan: #A8ADB5;
+  --hp-violet: #9CA3AF;
+  --hp-ice: #F5F6F7;
+  --hp-brand: #E5E7EB;
+  --hp-brand-strong: #FFFFFF;
+  --hp-brand-soft: rgba(255, 255, 255, 0.10);
+  --hp-text: #F5F6F7;
+  --hp-muted: #A8ADB5;
   --hp-text-muted: var(--hp-muted);
   --hp-accent-2: var(--hp-brand-strong);
-  --hp-danger-text: #FF8A9B;
-  --hp-danger-bg: rgba(255, 92, 119, 0.14);
-  --hp-danger-border: rgba(255, 138, 155, 0.34);
-  --hp-warn-text: #FCD34D;
+  --hp-danger-text: #F28B82;
+  --hp-danger-bg: rgba(242, 139, 130, 0.14);
+  --hp-danger-border: rgba(242, 139, 130, 0.35);
+  --hp-warn-text: #FDD663;
   --hp-font-body: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --hp-font-display: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --hp-panel-bg: rgba(11, 27, 50, 0.80);
+  --hp-panel-bg: rgba(42, 44, 48, 0.88);
   --hp-panel-blur: 14px;
-  --hp-shadow-sm: 0 4px 16px rgba(2, 8, 20, 0.32);
-  --hp-shadow-md: 0 12px 32px rgba(2, 8, 20, 0.45);
-  --hp-custom-bg: radial-gradient(circle at 10% 0%, rgba(22, 119, 255, 0.14), transparent 44%), radial-gradient(circle at 88% 8%, rgba(124, 92, 255, 0.08), transparent 38%), radial-gradient(circle at 60% 100%, rgba(0, 207, 255, 0.06), transparent 42%);
+  --hp-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --hp-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --hp-custom-bg: none;
 }
 
 html,

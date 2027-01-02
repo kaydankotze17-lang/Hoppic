@@ -26,9 +26,45 @@ export interface HopPicThemeConfig {
 }
 
 export const HOPPIC_THEMES: Record<ThemeId, HopPicThemeConfig> = {
+  charcoal: {
+    id: 'charcoal',
+    name: 'Grey & White (Default)',
+    description: 'Clean neutral grey surfaces with crisp white text and accents.',
+    bg: '#1F2023',
+    surface: '#2A2C30',
+    surface2: '#35383D',
+    border: 'rgba(255, 255, 255, 0.11)',
+    borderStrong: 'rgba(255, 255, 255, 0.22)',
+    accent: '#F5F6F7',
+    accentText: '#18191B',
+    text: '#F5F6F7',
+    muted: '#A8ADB5',
+    dangerText: '#F28B82',
+    dangerBg: 'rgba(242, 139, 130, 0.14)',
+    dangerBorder: 'rgba(242, 139, 130, 0.35)',
+    warnText: '#FDD663',
+  },
+  white: {
+    id: 'white',
+    name: 'White',
+    description: 'Clean bright white & soft grey light mode.',
+    bg: '#FFFFFF',
+    surface: '#F4F5F6',
+    surface2: '#E7E9EC',
+    border: 'rgba(24, 25, 27, 0.11)',
+    borderStrong: 'rgba(24, 25, 27, 0.22)',
+    accent: '#18191B',
+    accentText: '#FFFFFF',
+    text: '#18191B',
+    muted: '#5F6672',
+    dangerText: '#C5221F',
+    dangerBg: 'rgba(197, 34, 31, 0.08)',
+    dangerBorder: 'rgba(197, 34, 31, 0.30)',
+    warnText: '#B06000',
+  },
   sapphire: {
     id: 'sapphire',
-    name: 'Electric Sapphire (Default)',
+    name: 'Electric Sapphire',
     description: 'Deep midnight glassmorphism with electric blue & cyan accents.',
     bg: '#071426',
     surface: '#0D223E',
@@ -43,42 +79,6 @@ export const HOPPIC_THEMES: Record<ThemeId, HopPicThemeConfig> = {
     dangerBg: 'rgba(255, 92, 119, 0.15)',
     dangerBorder: 'rgba(255, 138, 155, 0.38)',
     warnText: '#FCD34D',
-  },
-  charcoal: {
-    id: 'charcoal',
-    name: 'Charcoal',
-    description: 'Clean Android-style dark charcoal surface.',
-    bg: '#202124',
-    surface: '#303134',
-    surface2: '#3C4043',
-    border: 'rgba(232, 234, 237, 0.12)',
-    borderStrong: 'rgba(232, 234, 237, 0.24)',
-    accent: '#E8EAED',
-    accentText: '#202124',
-    text: '#E8EAED',
-    muted: '#BDC1C6',
-    dangerText: '#F28B82',
-    dangerBg: 'rgba(242, 139, 130, 0.14)',
-    dangerBorder: 'rgba(242, 139, 130, 0.35)',
-    warnText: '#FDD663',
-  },
-  white: {
-    id: 'white',
-    name: 'White',
-    description: 'Clean bright light mode.',
-    bg: '#FFFFFF',
-    surface: '#F8F9FA',
-    surface2: '#E8EAED',
-    border: 'rgba(32, 33, 36, 0.12)',
-    borderStrong: 'rgba(32, 33, 36, 0.24)',
-    accent: '#1677FF',
-    accentText: '#FFFFFF',
-    text: '#111827',
-    muted: '#4B5563',
-    dangerText: '#C5221F',
-    dangerBg: 'rgba(197, 34, 31, 0.08)',
-    dangerBorder: 'rgba(197, 34, 31, 0.30)',
-    warnText: '#B06000',
   },
   forest: {
     id: 'forest',
@@ -156,7 +156,7 @@ export function normalizeThemeId(value: unknown): ThemeId {
   if (value === 'sapphire' || value === 'white' || value === 'forest' || value === 'charcoal') {
     return value;
   }
-  return 'sapphire';
+  return 'charcoal';
 }
 
 export function normalizeTextSizeId(value: unknown): TextSizeId {
@@ -238,6 +238,12 @@ export function applyThemeToDocument(
     ? buyable.brand
     : appearance?.accentHex && /^#[0-9a-fA-F]{6}$/.test(appearance.accentHex)
     ? appearance.accentHex
+    : theme.id === 'charcoal'
+    ? '#E5E7EB'
+    : theme.id === 'white'
+    ? '#18191B'
+    : theme.id === 'forest'
+    ? '#81C995'
     : '#1677FF';
 
   const resolvedBg = buyable ? buyable.bg : theme.bg;
@@ -248,7 +254,7 @@ export function applyThemeToDocument(
       ? `color-mix(in srgb, ${buyable.bg} 94%, #000000)`
       : `color-mix(in srgb, ${buyable.bg} 78%, #000000)`
     : theme.id === 'white'
-    ? '#F1F3F5'
+    ? '#ECEEF0'
     : theme.id === 'charcoal'
     ? '#16171A'
     : theme.id === 'forest'
@@ -268,21 +274,35 @@ export function applyThemeToDocument(
   root.style.setProperty('--hp-brand', brandColor);
   root.style.setProperty(
     '--hp-brand-strong',
-    buyable ? buyable.brandStrong : theme.id === 'sapphire' ? '#00CFFF' : brandColor,
+    buyable
+      ? buyable.brandStrong
+      : theme.id === 'sapphire'
+      ? '#00CFFF'
+      : theme.id === 'charcoal'
+      ? '#FFFFFF'
+      : brandColor,
   );
   root.style.setProperty(
     '--hp-brand-soft',
     buyable
       ? buyable.brandSoft
       : theme.id === 'white'
-      ? 'rgba(22, 119, 255, 0.12)'
-      : theme.id === 'sapphire'
-      ? 'rgba(22, 119, 255, 0.18)'
-      : 'rgba(22, 119, 255, 0.16)',
+      ? 'rgba(24, 25, 27, 0.08)'
+      : theme.id === 'charcoal'
+      ? 'rgba(255, 255, 255, 0.10)'
+      : theme.id === 'forest'
+      ? 'rgba(129, 201, 149, 0.16)'
+      : 'rgba(22, 119, 255, 0.18)',
   );
   root.style.setProperty(
     '--hp-cyan',
-    buyable ? buyable.cyan : theme.id === 'sapphire' ? '#00CFFF' : '#38BDF8',
+    buyable
+      ? buyable.cyan
+      : theme.id === 'sapphire'
+      ? '#00CFFF'
+      : theme.id === 'forest'
+      ? '#81C995'
+      : theme.muted,
   );
   root.style.setProperty(
     '--hp-ice',

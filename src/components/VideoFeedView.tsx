@@ -386,6 +386,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   const pendingSeekRestoreRef = useRef<Record<string, number | null>>({});
   const isUserHoldingRef = useRef(false);
   const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelAccumRef = useRef(0);
+  const wheelCooldownUntilRef = useRef(0);
+  const wheelResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeIndexRef = useRef(0);
   const watchStartRef = useRef<{ videoId: string; startedAt: number } | null>(null);
 
@@ -482,10 +485,10 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     }, delayMs);
   }
 
-  function handleFeedGestureStart(ev?: React.TouchEvent | React.PointerEvent) {
+  function handleFeedTouchStart(ev: React.TouchEvent) {
     isUserHoldingRef.current = true;
     clearScrollSettleTimer();
-    if (ev && 'touches' in ev && ev.touches.length === 1) {
+    if (ev.touches.length === 1) {
       swipeStartRef.current = {
         x: ev.touches[0].clientX,
         y: ev.touches[0].clientY,
@@ -532,6 +535,40 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
     scheduleSettleCommit(90);
   }
 
+  // Smooth wheel-assist so normal mouse wheels (100-120px/notch) reliably step between videos
+  // instead of getting snapped back to slide 0 by CSS snap-mandatory.
+  function handleFeedWheel(ev: React.WheelEvent<HTMLDivElement>) {
+    if (videos.length <= 1) return;
+    if (ev.ctrlKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
+    const target = ev.target as HTMLElement | null;
+    if (target?.closest('[data-inner-scroll], [role="dialog"], textarea, input')) return;
+    const now = Date.now();
+    if (now < wheelCooldownUntilRef.current) return;
+
+    const unitScale = ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? window.innerHeight : 1;
+    const dy = ev.deltaY * unitScale;
+    wheelAccumRef.current += dy;
+
+    if (wheelResetTimerRef.current) {
+      clearTimeout(wheelResetTimerRef.current);
+    }
+    wheelResetTimerRef.current = setTimeout(() => {
+      wheelAccumRef.current = 0;
+      wheelResetTimerRef.current = null;
+    }, 180);
+
+    if (Math.abs(wheelAccumRef.current) >= 48) {
+      const direction = wheelAccumRef.current > 0 ? 1 : -1;
+      wheelAccumRef.current = 0;
+      const nextIdx = Math.max(0, Math.min(videos.length - 1, activeIndexRef.current + direction));
+      if (nextIdx !== activeIndexRef.current) {
+        wheelCooldownUntilRef.current = now + 380;
+        isUserHoldingRef.current = false;
+        scrollToIndex(nextIdx);
+      }
+    }
+  }
+
   // Listen to native scrollend + window release events so the new video ONLY commits & plays once user lets go
   useEffect(() => {
     const scroller = feedScrollerRef.current;
@@ -547,19 +584,31 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
       handleFeedGestureEnd();
     };
 
+    const onWindowBlur = () => {
+      isUserHoldingRef.current = false;
+      swipeStartRef.current = null;
+      setSwipeLeftDx(0);
+    };
+
     scroller.addEventListener('scrollend', onScrollEnd);
     window.addEventListener('pointerup', onWindowRelease, { passive: true });
     window.addEventListener('pointercancel', onWindowRelease, { passive: true });
     window.addEventListener('touchend', onWindowRelease, { passive: true });
     window.addEventListener('touchcancel', onWindowRelease, { passive: true });
+    window.addEventListener('blur', onWindowBlur);
 
     return () => {
       clearScrollSettleTimer();
+      if (wheelResetTimerRef.current) {
+        clearTimeout(wheelResetTimerRef.current);
+        wheelResetTimerRef.current = null;
+      }
       scroller.removeEventListener('scrollend', onScrollEnd);
       window.removeEventListener('pointerup', onWindowRelease);
       window.removeEventListener('pointercancel', onWindowRelease);
       window.removeEventListener('touchend', onWindowRelease);
       window.removeEventListener('touchcancel', onWindowRelease);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [videos.length]);
 
@@ -2303,24 +2352,22 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
             <div
               ref={feedScrollerRef}
               data-active-index={clampedIndex}
-              onPointerDown={handleFeedGestureStart}
-              onPointerUp={handleFeedGestureEnd}
-              onPointerCancel={handleFeedGestureEnd}
-              onTouchStart={handleFeedGestureStart}
+              onTouchStart={handleFeedTouchStart}
               onTouchMove={handleFeedTouchMove}
               onTouchEnd={handleFeedGestureEnd}
               onTouchCancel={handleFeedGestureEnd}
+              onWheel={handleFeedWheel}
               style={
                 swipeLeftDx < 0
                   ? { transform: `translate3d(${swipeLeftDx}px, 0, 0)`, transition: 'none' }
-                  : { transform: 'translate3d(0, 0, 0)', transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }
+                  : undefined
               }
               onScroll={() => {
                 if (!isUserHoldingRef.current) {
                   scheduleSettleCommit(120);
                 }
               }}
-              className="h-full w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar"
+              className="hp-scroll-contain h-full w-full overflow-y-scroll snap-y snap-mandatory touch-pan-y no-scrollbar"
             >
               {videos.map((video, idx) => {
                 const isInWindow = Math.abs(idx - clampedIndex) <= 2;
@@ -2361,19 +2408,19 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     {/* Live Swipe-Left Creator Profile Peek Indicator */}
                     {idx === clampedIndex && swipeLeftDx < -12 && (
                       <div
-                        className="pointer-events-none fixed right-2 top-1/2 z-[60] flex -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border border-[#00CFFF]/45 bg-[#06101f]/90 px-3 py-3 text-white shadow-2xl"
+                        className="pointer-events-none fixed right-2 top-1/2 z-[60] flex -translate-y-1/2 flex-col items-center gap-1 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)]/95 px-3 py-3 text-[var(--hp-text)] shadow-2xl"
                         style={{
                           opacity: Math.min(1, Math.abs(swipeLeftDx) / 80),
                           transform: `translate3d(${Math.max(0, 24 + swipeLeftDx * 0.25)}px, -50%, 0)`,
                         }}
                       >
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1677FF] text-xs font-black">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--hp-accent)] text-xs font-black text-[var(--hp-accent-text)]">
                           {(video.creatorDisplayName || video.creatorUsername || 'C').slice(0, 1).toUpperCase()}
                         </div>
                         <span className="max-w-[82px] truncate text-[10px] font-bold">
                           @{video.creatorUsername}
                         </span>
-                        <span className="text-[9px] font-semibold text-[#00CFFF]">
+                        <span className="text-[9px] font-semibold text-[var(--hp-muted)]">
                           {swipeLeftDx <= -78 ? 'Release' : 'Profile'}
                         </span>
                       </div>

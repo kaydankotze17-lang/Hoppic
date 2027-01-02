@@ -18,6 +18,8 @@ import {
   Image as ImageIcon,
   Loader2,
   Lock,
+  MessageSquare,
+  Mic,
   MoreVertical,
   Phone,
   Play,
@@ -90,16 +92,21 @@ function renderAvatar(
   label: string,
   isSystem = false,
   online = false,
+  size: 'md' | 'lg' = 'md',
 ) {
+  const dims = size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
+  const dotDims = size === 'lg' ? 'h-3 w-3' : 'h-2.5 w-2.5';
   return (
-    <div className="relative h-10 w-10 shrink-0">
-      <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#111827] text-xs font-bold text-slate-100 ring-1 ring-[#3b82f6]/45">
+    <div className={`relative ${dims} shrink-0`}>
+      <div
+        className={`flex ${dims} items-center justify-center overflow-hidden rounded-full bg-[var(--hp-surface-2)] text-xs font-bold text-[var(--hp-text)] ring-1 ring-[var(--hp-border-strong)]`}
+      >
         {isSystem ? (
-          <ShieldCheck className="h-5 w-5 text-[#60a5fa]" />
+          <ShieldCheck className="h-5 w-5 text-[var(--hp-text)]" />
         ) : avatarUrl ? (
           <img src={avatarUrl} alt={label} className="h-full w-full object-cover" />
         ) : (
-          <span className="text-[#f43f5e]">
+          <span className="tracking-tight text-[var(--hp-text)]">
             {label.replace(/^@/, '').slice(0, 2).toUpperCase() || 'HP'}
           </span>
         )}
@@ -107,7 +114,7 @@ function renderAvatar(
       {online && !isSystem && (
         <span
           aria-label="Online"
-          className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#0b101d] bg-emerald-500"
+          className={`absolute right-0 bottom-0 ${dotDims} rounded-full border-2 border-[var(--hp-bg)] bg-emerald-500`}
         />
       )}
     </div>
@@ -448,17 +455,21 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
   if (!currentUser) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-12 pb-24 text-center">
-        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8">
-          <Lock className="mx-auto h-10 w-10 text-[var(--hp-muted)]" />
-          <h1 className="mt-4 text-xl font-bold">HopPic Messages</h1>
-          <p className="mt-2 text-sm text-[var(--hp-muted)]">
-            Sign in to chat in real time, share edits, send Klipy &amp; GIPHY GIFs, and view official notices.
+      <div className="flex min-h-full w-full items-center justify-center bg-[var(--hp-bg)] px-4 py-16 pb-24">
+        <div className="w-full max-w-md border-y border-[var(--hp-border)] py-10 text-center sm:rounded-2xl sm:border sm:bg-[var(--hp-surface)] sm:px-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--hp-surface-2)] text-[var(--hp-text)]">
+            <MessageSquare className="h-5 w-5" />
+          </div>
+          <h1 className="mt-4 text-xl font-bold tracking-tight text-[var(--hp-text)]">
+            Inbox &amp; Direct Messages
+          </h1>
+          <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-[var(--hp-muted)]">
+            Sign in to chat in real time, send voice notes, share clips, and start calls.
           </p>
           <button
             type="button"
             onClick={onRequireAuth}
-            className="mt-6 min-h-[44px] rounded-lg bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)]"
+            className="mt-6 inline-flex min-h-[42px] items-center justify-center rounded-lg bg-[var(--hp-accent)] px-6 text-sm font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
           >
             Sign In
           </button>
@@ -742,6 +753,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
   }
 
   const totalUnread = threads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
+  const requestsCount = threads.filter((t) => t.isMessageRequest).length;
+  const onlineThreads = threads.filter((t) => t.otherIsOnline && !t.isTrustSafetySystem);
 
   return (
     <div
@@ -749,56 +762,55 @@ export const InboxView: React.FC<InboxViewProps> = ({
         mobileThreadOpen ? 'hp-app-shell' : 'hp-below-nav'
       }`}
     >
-      {/* Main Full-Screen Messaging Shell */}
+      {/* Full-Height Split Messaging Workspace */}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden bg-[var(--hp-bg)] lg:grid-cols-12">
-        {/* LEFT PANE: CONVERSATION LIST (Hidden on mobile when thread screen is active) */}
+        {/* LEFT PANE: CONVERSATION LIST */}
         <section
-          className={`flex min-h-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-bg)] lg:col-span-4 ${
+          className={`flex min-h-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-bg)] lg:col-span-4 xl:col-span-4 ${
             mobileThreadOpen ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
+          {/* Clean Header */}
+          <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-4 pb-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-extrabold tracking-tight text-[var(--hp-text)]">Inbox</h1>
+              <div className="flex items-baseline gap-2.5">
+                <h1 className="text-xl font-bold tracking-tight text-[var(--hp-text)]">Inbox</h1>
                 {totalUnread > 0 && (
-                  <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#1677FF] px-1.5 font-mono-nums text-[10px] font-bold text-white">
-                    {totalUnread}
+                  <span className="font-mono-nums text-xs font-semibold text-[var(--hp-muted)]">
+                    {totalUnread} unread
                   </span>
                 )}
               </div>
-              <p className="truncate text-[11px] text-[var(--hp-muted)]">
-                Direct chats, voice notes &amp; shared clips
-              </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {totalUnread > 0 && (
                 <button
                   type="button"
                   onClick={() => void handleMarkAllRead()}
-                  title="Mark all notifications & DMs read"
-                  className="flex h-9 items-center gap-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-[11px] font-semibold text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                  title="Mark all read"
+                  aria-label="Mark all notifications and messages read"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface)] hover:text-[var(--hp-text)]"
                 >
-                  <CheckCheck className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Read all</span>
+                  <CheckCheck className="h-4 w-4" />
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setShowNewThread((v) => !v)}
-                aria-label="New message"
-                className="flex h-9 items-center gap-1 rounded-lg bg-[var(--hp-accent)] px-3 text-xs font-semibold text-[var(--hp-accent-text)]"
+                onClick={onOpenSafetyCentre}
+                title="Safety Centre"
+                aria-label="Open Safety Centre"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface)] hover:text-[var(--hp-text)]"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New</span>
+                <ShieldCheck className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={onOpenSafetyCentre}
-                title="Open Safety Centre"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                onClick={() => setShowNewThread((v) => !v)}
+                aria-label="New message"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--hp-accent)] px-3 text-xs font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
               >
-                <ShieldCheck className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
+                <span>New</span>
               </button>
             </div>
           </div>
@@ -806,45 +818,58 @@ export const InboxView: React.FC<InboxViewProps> = ({
           {showNewThread && (
             <form
               onSubmit={handleStartConversation}
-              className="flex items-center gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] p-3"
+              className="flex shrink-0 items-center gap-2 border-y border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-2.5"
             >
               <input
                 type="text"
+                autoFocus
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
-                placeholder="Start chat with @username"
-                className="min-h-[38px] flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 text-xs"
+                placeholder="Enter @username"
+                className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:border-[var(--hp-border-strong)] focus:outline-none"
               />
               <button
                 type="submit"
-                className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-3 text-xs font-semibold text-white"
+                className="min-h-[36px] rounded-lg bg-[var(--hp-accent)] px-3.5 text-xs font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
               >
                 Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewThread(false);
+                  setNewUsername('');
+                }}
+                aria-label="Cancel new chat"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+              >
+                <X className="h-4 w-4" />
               </button>
             </form>
           )}
 
-          <div className="border-b border-[var(--hp-border)]">
-            <div className="px-4 pt-2.5 pb-2">
-              <div className="flex items-center gap-2 rounded-full bg-[var(--hp-surface)] px-3.5">
-                <Search className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
+          {/* Search & Segmented Underline Tabs */}
+          <div className="shrink-0 border-b border-[var(--hp-border)]">
+            <div className="px-4 pb-2.5">
+              <div className="flex items-center gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 transition focus-within:border-[var(--hp-border-strong)]">
+                <Search className="h-3.5 w-3.5 shrink-0 text-[var(--hp-muted)]" />
                 <input
                   type="search"
                   aria-label="Search inbox conversations"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search people or messages..."
-                  className="min-h-[38px] w-full bg-transparent text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none"
+                  placeholder="Search conversations..."
+                  className="min-h-[36px] w-full bg-transparent text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-3">
+            <div className="flex items-center px-2">
               {(
                 [
-                  { id: 'all', label: 'Primary' },
-                  { id: 'online', label: 'Online' },
-                  { id: 'requests', label: 'Requests' },
+                  { id: 'all', label: 'Primary', count: 0 },
+                  { id: 'online', label: 'Online', count: onlineThreads.length },
+                  { id: 'requests', label: 'Requests', count: requestsCount },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
@@ -853,18 +878,20 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setTab(item.id)}
-                    className={`relative min-h-[40px] text-xs font-semibold transition-colors ${
+                    className={`relative flex min-h-[38px] flex-1 items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
                       active
                         ? 'text-[var(--hp-text)]'
                         : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                     }`}
                   >
-                    {item.label}
+                    <span>{item.label}</span>
+                    {item.count > 0 && (
+                      <span className="font-mono-nums text-[10px] text-[var(--hp-muted)]">
+                        {item.count}
+                      </span>
+                    )}
                     {active && (
-                      <span
-                        className="absolute bottom-0 left-1/2 h-[2px] w-12 -translate-x-1/2 rounded-full"
-                        style={{ backgroundColor: 'var(--hp-accent)' }}
-                      />
+                      <span className="absolute right-4 bottom-0 left-4 h-[2px] rounded-full bg-[var(--hp-accent)]" />
                     )}
                   </button>
                 );
@@ -872,13 +899,14 @@ export const InboxView: React.FC<InboxViewProps> = ({
             </div>
           </div>
 
-          {/* Active Now horizontal avatar strip */}
-          {threads.some((t) => t.otherIsOnline && !t.isTrustSafetySystem) && !search.trim() && (
-            <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--hp-border)] px-4 py-2.5">
-              {threads
-                .filter((t) => t.otherIsOnline && !t.isTrustSafetySystem)
-                .slice(0, 12)
-                .map((t) => (
+          {/* Horizontal Scrollable Active Now Strip */}
+          {onlineThreads.length > 0 && !search.trim() && (
+            <div className="shrink-0 border-b border-[var(--hp-border)] px-4 py-3">
+              <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
+                Active now
+              </div>
+              <div className="no-scrollbar flex items-center gap-3 overflow-x-auto pb-0.5">
+                {onlineThreads.slice(0, 14).map((t) => (
                   <button
                     key={`online_${t.id}`}
                     type="button"
@@ -887,107 +915,145 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       setMobileThreadOpen(true);
                       void loadInbox(t.id);
                     }}
-                    className="flex w-14 shrink-0 flex-col items-center gap-1 text-center"
+                    className="flex w-12 shrink-0 flex-col items-center gap-1 text-center transition hover:opacity-85"
                   >
                     {renderAvatar(t.otherAvatarUrl, t.otherDisplayName || t.title, false, true)}
-                    <span className="w-full truncate text-[10px] font-medium text-[var(--hp-text)]">
+                    <span className="w-full truncate text-[10px] font-medium text-[var(--hp-muted)]">
                       {(t.otherDisplayName || t.title).replace(/^@/, '').split(' ')[0]}
                     </span>
                   </button>
                 ))}
+              </div>
             </div>
           )}
 
-          <div className="min-h-0 flex-1 divide-y divide-[var(--hp-border)]/70 overflow-y-auto">
+          {/* Thread List */}
+          <div className="hp-scroll-contain min-h-0 flex-1 overflow-y-auto">
             {visibleThreads.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[var(--hp-muted)]">
-                {tab === 'online'
-                  ? 'No contacts currently active.'
-                  : 'No conversations yet. Tap New to message a creator.'}
+              <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-6 py-10 text-center">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--hp-surface)] text-[var(--hp-muted)]">
+                  <MessageSquare className="h-4 w-4" />
+                </div>
+                <p className="mt-3 text-sm font-semibold text-[var(--hp-text)]">
+                  {search.trim()
+                    ? 'No matching chats'
+                    : tab === 'online'
+                    ? 'No one online right now'
+                    : tab === 'requests'
+                    ? 'No message requests'
+                    : 'No conversations yet'}
+                </p>
+                <p className="mt-1 max-w-[220px] text-xs text-[var(--hp-muted)]">
+                  {search.trim()
+                    ? 'Try a different username or keyword.'
+                    : tab === 'all'
+                    ? 'Start a conversation with any creator using @username.'
+                    : 'Check back later when friends come online.'}
+                </p>
+                {tab === 'all' && !search.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewThread(true)}
+                    className="mt-4 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 text-xs font-semibold text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Start a chat</span>
+                  </button>
+                )}
               </div>
             ) : (
-              visibleThreads.map((t) => {
-                const selected = activeThread?.id === t.id;
-                const isTyping =
-                  Boolean(typingByThread[t.id]?.until > Date.now()) ||
-                  (t.typingUserIds?.length || 0) > 0;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedThreadId(t.id);
-                      setMobileThreadOpen(true);
-                      setReplyingTo(null);
-                      setThreadMenuOpen(false);
-                      setMsgSearchOpen(false);
-                      setMsgSearchQuery('');
-                      void loadInbox(t.id);
-                    }}
-                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
-                      selected
-                        ? 'bg-[var(--hp-surface-2)]'
-                        : 'hover:bg-[var(--hp-surface-2)]/50'
-                    }`}
-                  >
-                    {renderAvatar(
-                      t.otherAvatarUrl,
-                      t.otherDisplayName || t.title,
-                      t.isTrustSafetySystem,
-                      Boolean(t.otherIsOnline),
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-semibold text-[var(--hp-text)]">
-                          {t.title}
-                        </span>
-                        <span className="shrink-0 text-[10px] text-[var(--hp-muted)]">
-                          {formatCommentDateTime(t.updatedAt)}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex items-center justify-between gap-2">
-                        <p
-                          className={`truncate text-xs ${
-                            isTyping
-                              ? 'font-medium text-[var(--hp-brand)]'
-                              : (t.unreadCount || 0) > 0
-                              ? 'font-semibold text-[var(--hp-text)]'
-                              : 'text-[var(--hp-muted)]'
-                          }`}
-                        >
-                          {isTyping ? 'Typing...' : t.lastMessagePreview}
-                        </p>
-                        {(t.unreadCount || 0) > 0 && (
-                          <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--hp-brand)] px-1.5 font-mono-nums text-[10px] font-bold text-white">
-                            {t.unreadCount}
+              <div className="divide-y divide-[var(--hp-border)]/60">
+                {visibleThreads.map((t) => {
+                  const selected = activeThread?.id === t.id;
+                  const unread = (t.unreadCount || 0) > 0;
+                  const isTyping =
+                    Boolean(typingByThread[t.id]?.until > Date.now()) ||
+                    (t.typingUserIds?.length || 0) > 0;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedThreadId(t.id);
+                        setMobileThreadOpen(true);
+                        setReplyingTo(null);
+                        setThreadMenuOpen(false);
+                        setMsgSearchOpen(false);
+                        setMsgSearchQuery('');
+                        void loadInbox(t.id);
+                      }}
+                      className={`relative flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                        selected
+                          ? 'bg-[var(--hp-surface)]'
+                          : 'hover:bg-[var(--hp-surface)]/55'
+                      }`}
+                    >
+                      {selected && (
+                        <span className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r-full bg-[var(--hp-accent)]" />
+                      )}
+                      {renderAvatar(
+                        t.otherAvatarUrl,
+                        t.otherDisplayName || t.title,
+                        t.isTrustSafetySystem,
+                        Boolean(t.otherIsOnline),
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`truncate text-sm ${
+                              unread ? 'font-bold text-[var(--hp-text)]' : 'font-semibold text-[var(--hp-text)]'
+                            }`}
+                          >
+                            {t.otherDisplayName || t.title}
                           </span>
-                        )}
+                          <span className="shrink-0 font-mono-nums text-[10px] text-[var(--hp-muted)]">
+                            {formatCommentDateTime(t.updatedAt)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <p
+                            className={`truncate text-xs ${
+                              isTyping
+                                ? 'font-medium text-[var(--hp-text)]'
+                                : unread
+                                ? 'font-medium text-[var(--hp-text)]'
+                                : 'text-[var(--hp-muted)]'
+                            }`}
+                          >
+                            {isTyping ? 'Typing...' : t.lastMessagePreview}
+                          </p>
+                          {unread && (
+                            <span className="flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[var(--hp-accent)] px-1 font-mono-nums text-[10px] font-bold text-[var(--hp-accent-text)]">
+                              {t.unreadCount}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                );
-              })
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         </section>
 
-        {/* RIGHT PANE: FULL-SCREEN CONVERSATION VIEW (swipe right from left edge to go back on mobile) */}
+        {/* RIGHT PANE: CONVERSATION WORKSPACE */}
         <section
           {...threadBackSwipe.handlers}
-          className={`relative flex min-h-0 flex-col bg-[#070b14] lg:col-span-8 ${
+          className={`relative flex min-h-0 flex-col bg-[var(--hp-bg-deep)] lg:col-span-8 xl:col-span-8 ${
             mobileThreadOpen ? 'hp-drawer-right-in flex' : 'hidden lg:flex'
           }`}
         >
           {activeThread ? (
             <>
-              {/* Conversation Header (Reference match: clean borderless back chevron, ring avatar + dot, icon-only Call/Video/Menu) */}
-              <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0b101d]/95 px-2.5 py-2.5 backdrop-blur-md sm:px-4">
-                <div className="flex min-w-0 items-center gap-2">
+              {/* Clean Conversation Header */}
+              <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 py-2.5 sm:px-5">
+                <div className="flex min-w-0 items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setMobileThreadOpen(false)}
                     aria-label="Back to messages list"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10 lg:hidden"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--hp-text)] transition hover:bg-[var(--hp-surface)] lg:hidden"
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
@@ -997,31 +1063,31 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     activeThread.isTrustSafetySystem,
                     Boolean(activeThread.otherIsOnline),
                   )}
-                  <div className="min-w-0 pl-0.5">
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       {activeThread.otherUserId && onOpenCreatorProfile ? (
                         <button
                           type="button"
                           onClick={() => onOpenCreatorProfile(activeThread.otherUserId!)}
-                          className="truncate text-[15px] font-bold text-white hover:underline"
+                          className="truncate text-sm font-bold text-[var(--hp-text)] hover:underline"
                         >
                           {activeThread.otherDisplayName || activeThread.title}
                         </button>
                       ) : (
-                        <span className="truncate text-[15px] font-bold text-white">
+                        <span className="truncate text-sm font-bold text-[var(--hp-text)]">
                           {activeThread.title}
                         </span>
                       )}
                       {isActiveThreadMuted && (
-                        <BellOff className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Muted" />
+                        <BellOff className="h-3.5 w-3.5 shrink-0 text-[var(--hp-muted)]" aria-label="Muted" />
                       )}
                       {activeThread.isTrustSafetySystem && (
-                        <span className="rounded bg-[var(--hp-brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[#60a5fa]">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--hp-muted)]">
                           Official
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-[11px] text-slate-400">
+                    <div className="truncate text-[11px] text-[var(--hp-muted)]">
                       {showTypingBanner
                         ? 'Typing...'
                         : activeThread.isTrustSafetySystem
@@ -1052,7 +1118,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                           }
                           title="Voice call"
                           aria-label="Start voice call"
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-text)] transition hover:bg-[var(--hp-surface)]"
                         >
                           <Phone className="h-[18px] w-[18px]" />
                         </button>
@@ -1069,7 +1135,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                           }
                           title="Video call"
                           aria-label="Start video call"
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-slate-200 transition hover:bg-white/10"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-text)] transition hover:bg-[var(--hp-surface)]"
                         >
                           <Video className="h-[19px] w-[19px]" />
                         </button>
@@ -1080,8 +1146,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       onClick={() => setThreadMenuOpen((v) => !v)}
                       aria-label="Chat options"
                       aria-expanded={threadMenuOpen}
-                      className={`flex h-9 w-9 items-center justify-center rounded-full text-slate-200 transition ${
-                        threadMenuOpen ? 'bg-white/12' : 'hover:bg-white/10'
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-text)] transition ${
+                        threadMenuOpen ? 'bg-[var(--hp-surface-2)]' : 'hover:bg-[var(--hp-surface)]'
                       }`}
                     >
                       <MoreVertical className="h-[18px] w-[18px]" />
@@ -1097,20 +1163,20 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         />
                         <div
                           role="menu"
-                          className="absolute top-11 right-0 z-20 w-56 overflow-hidden rounded-2xl border border-white/10 bg-[#111827]/95 py-1.5 text-sm shadow-2xl backdrop-blur-xl"
+                          className="absolute top-11 right-0 z-20 w-56 overflow-hidden rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] py-1.5 text-sm shadow-2xl"
                         >
                           <button
                             type="button"
                             role="menuitem"
                             onClick={() => toggleMuteThread(activeThread.id)}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-slate-100 transition hover:bg-white/[0.06]"
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
                           >
                             {isActiveThreadMuted ? (
-                              <Bell className="h-4 w-4 text-slate-400" />
+                              <Bell className="h-4 w-4 text-[var(--hp-muted)]" />
                             ) : (
-                              <BellOff className="h-4 w-4 text-slate-400" />
+                              <BellOff className="h-4 w-4 text-[var(--hp-muted)]" />
                             )}
-                            <span>{isActiveThreadMuted ? 'Unmute Notifications' : 'Mute Notifications'}</span>
+                            <span>{isActiveThreadMuted ? 'Unmute notifications' : 'Mute notifications'}</span>
                           </button>
                           <button
                             type="button"
@@ -1119,20 +1185,20 @@ export const InboxView: React.FC<InboxViewProps> = ({
                               setMsgSearchOpen(true);
                               setThreadMenuOpen(false);
                             }}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-slate-100 transition hover:bg-white/[0.06]"
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
                           >
-                            <Search className="h-4 w-4 text-slate-400" />
-                            <span>Search Messages</span>
+                            <Search className="h-4 w-4 text-[var(--hp-muted)]" />
+                            <span>Search messages</span>
                           </button>
-                          <div className="my-1 border-t border-white/10" />
+                          <div className="my-1 border-t border-[var(--hp-border)]" />
                           <button
                             type="button"
                             role="menuitem"
                             onClick={() => void handleClearThread(activeThread.id)}
-                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-rose-400 transition hover:bg-rose-500/10"
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] font-medium text-[var(--hp-danger-text)] transition hover:bg-[var(--hp-danger-bg)]"
                           >
                             <Trash2 className="h-4 w-4" />
-                            <span>Delete Chat</span>
+                            <span>Delete chat</span>
                           </button>
                         </div>
                       </>
@@ -1143,15 +1209,15 @@ export const InboxView: React.FC<InboxViewProps> = ({
 
               {/* Optional inline message search bar */}
               {msgSearchOpen && (
-                <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] bg-[#0b101d] px-3.5 py-2">
-                  <Search className="h-4 w-4 shrink-0 text-slate-400" />
+                <div className="flex shrink-0 items-center gap-2 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-2">
+                  <Search className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
                   <input
                     type="search"
                     autoFocus
                     value={msgSearchQuery}
                     onChange={(e) => setMsgSearchQuery(e.target.value)}
                     placeholder="Search in this conversation..."
-                    className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1160,7 +1226,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       setMsgSearchQuery('');
                       setMsgSearchOpen(false);
                     }}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1168,7 +1234,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
               )}
 
               {copiedNotice && (
-                <div className="pointer-events-none absolute top-16 left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/10 bg-[#111827] px-3.5 py-1 text-xs font-medium text-slate-100 shadow-lg">
+                <div className="pointer-events-none absolute top-16 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--hp-text)] shadow-lg">
                   Message copied
                 </div>
               )}
@@ -1181,7 +1247,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                   const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
                   isNearBottomRef.current = dist < 140;
                 }}
-                className="hp-scroll-contain min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-3.5 py-4 sm:px-5"
+                className="hp-scroll-contain min-h-0 flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden px-3.5 py-4 sm:px-6"
               >
                 {hasMoreHistory && (
                   <div className="flex justify-center pb-2">
@@ -1189,7 +1255,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       type="button"
                       disabled={loadingOlder}
                       onClick={() => void handleLoadOlderMessages()}
-                      className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                      className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hp-muted)] transition hover:text-[var(--hp-text)]"
                     >
                       {loadingOlder ? 'Loading older...' : 'Load older messages'}
                     </button>
@@ -1197,12 +1263,21 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 )}
 
                 {activeMessages.length === 0 ? (
-                  <div className="flex h-full min-h-[200px] flex-col items-center justify-center text-center text-xs text-slate-400">
-                    <Sparkles className="mb-2 h-6 w-6 text-[#60a5fa]" />
-                    <p>
+                  <div className="flex h-full min-h-[240px] flex-col items-center justify-center text-center">
+                    {renderAvatar(
+                      activeThread.otherAvatarUrl,
+                      activeThread.otherDisplayName || activeThread.title,
+                      activeThread.isTrustSafetySystem,
+                      Boolean(activeThread.otherIsOnline),
+                      'lg',
+                    )}
+                    <h2 className="mt-3 text-sm font-bold text-[var(--hp-text)]">
+                      {activeThread.otherDisplayName || activeThread.title}
+                    </h2>
+                    <p className="mt-1 max-w-xs text-xs text-[var(--hp-muted)]">
                       {msgSearchQuery.trim()
-                        ? 'No matching messages found.'
-                        : 'Say hi or send a GIF to start the conversation.'}
+                        ? 'No matching messages found in this conversation.'
+                        : 'Say hello, drop a GIF, or send a voice note to get started.'}
                     </p>
                   </div>
                 ) : (
@@ -1241,10 +1316,12 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     return (
                       <React.Fragment key={m.id}>
                         {showDateDivider && (
-                          <div className="flex justify-center py-3">
-                            <span className="rounded-full border border-white/10 bg-[#101828]/80 px-3.5 py-1 text-[11px] font-medium text-slate-400">
+                          <div className="flex items-center gap-3 py-3">
+                            <span className="h-px flex-1 bg-[var(--hp-border)]" />
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
                               {formatChatDateSeparator(m.createdAt)}
                             </span>
+                            <span className="h-px flex-1 bg-[var(--hp-border)]" />
                           </div>
                         )}
                         <SwipeableRow
@@ -1253,7 +1330,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         >
                           <div
                             className={`flex flex-col ${mine ? 'items-end' : 'items-start'} ${
-                              groupedWithPrev ? 'pt-0.5' : 'pt-2.5'
+                              groupedWithPrev ? 'pt-0.5' : 'pt-2'
                             }`}
                           >
                             <div
@@ -1277,44 +1354,37 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                 }
                                 setContextMenuMsgId(m.id);
                               }}
-                              style={
-                                !isPureMedia && !m.isSystemTrustSafety && mine
-                                  ? {
-                                      background: 'linear-gradient(135deg, #2563eb 0%, #6366f1 100%)',
-                                      WebkitTouchCallout: 'none',
-                                    }
-                                  : { WebkitTouchCallout: 'none' }
-                              }
-                              className={`relative max-w-[80%] select-none text-[14px] transition active:scale-[0.985] sm:max-w-[68%] ${
+                              style={{ WebkitTouchCallout: 'none' }}
+                              className={`relative max-w-[82%] select-none text-[14px] leading-relaxed transition active:scale-[0.99] sm:max-w-[68%] ${
                                 m.isSystemTrustSafety ? '' : 'cursor-pointer'
                               } ${
                                 isPureMedia
                                   ? 'bg-transparent p-0'
                                   : m.isSystemTrustSafety
-                                  ? 'rounded-[22px] border border-white/12 bg-[#141c2c] px-4 py-2.5 text-slate-100'
+                                  ? 'rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-4 py-2.5 text-[var(--hp-text)]'
                                   : mine
-                                  ? `rounded-[22px] ${groupedWithPrev ? 'rounded-tr-md' : ''} ${
+                                  ? `rounded-2xl ${groupedWithPrev ? 'rounded-tr-md' : ''} ${
                                       groupedWithNext ? 'rounded-br-md' : ''
-                                    } px-4 py-2.5 text-white shadow-sm`
-                                  : `rounded-[22px] ${groupedWithPrev ? 'rounded-tl-md' : ''} ${
+                                    } bg-[var(--hp-accent)] px-4 py-2.5 text-[var(--hp-accent-text)] shadow-sm`
+                                  : `rounded-2xl ${groupedWithPrev ? 'rounded-tl-md' : ''} ${
                                       groupedWithNext ? 'rounded-bl-md' : ''
-                                    } border border-white/[0.06] bg-[#141c2c] px-4 py-2.5 text-slate-100`
+                                    } border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-2.5 text-[var(--hp-text)]`
                               }`}
                             >
                               {/* Reply quote snippet */}
                               {m.replyPreview && (
-                                <div className="mb-1.5 rounded-xl border-l-2 border-white/35 bg-black/20 px-2.5 py-1.5 text-[11px] opacity-90">
+                                <div className="mb-1.5 rounded-lg border-l-2 border-current/40 bg-black/15 px-2.5 py-1.5 text-[11px] opacity-85">
                                   <div className="font-semibold">{m.replyPreview.senderName}</div>
                                   <div className="truncate">{m.replyPreview.body}</div>
                                 </div>
                               )}
 
-                              {/* Media Payloads: GIF, Image, Video framed in crisp blue outline per reference */}
+                              {/* Media Payloads */}
                               {m.messageType === 'gif' && m.mediaUrl && (
                                 <div
                                   className={`${
                                     m.body?.trim() ? 'mb-1.5' : ''
-                                  } relative overflow-hidden rounded-2xl border-2 border-[#3b82f6] bg-[#0c1322] shadow-md`}
+                                  } relative overflow-hidden rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)]`}
                                 >
                                   <img
                                     src={m.mediaUrl}
@@ -1332,7 +1402,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                 <div
                                   className={`${
                                     m.body?.trim() ? 'mb-1.5' : ''
-                                  } overflow-hidden rounded-2xl border-2 border-[#3b82f6] bg-[#0c1322] shadow-md`}
+                                  } overflow-hidden rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)]`}
                                 >
                                   <img
                                     src={m.mediaUrl}
@@ -1344,7 +1414,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                               )}
 
                               {m.messageType === 'video' && m.mediaUrl && (
-                                <div className="mb-1.5 overflow-hidden rounded-2xl border-2 border-[#3b82f6] bg-black">
+                                <div className="mb-1.5 overflow-hidden rounded-xl border border-[var(--hp-border-strong)] bg-black">
                                   <video
                                     src={m.mediaUrl}
                                     controls
@@ -1387,9 +1457,9 @@ export const InboxView: React.FC<InboxViewProps> = ({
                               )}
                             </div>
 
-                            {/* Reaction pill overlapping bottom edge of bubble */}
+                            {/* Reaction badges */}
                             {reactionEntries.length > 0 && (
-                              <div className={`relative z-10 -mt-2 flex flex-wrap gap-1 ${mine ? 'mr-2' : 'ml-2'}`}>
+                              <div className={`relative z-10 -mt-1.5 flex flex-wrap gap-1 ${mine ? 'mr-2' : 'ml-2'}`}>
                                 {reactionEntries.map(([emoji, uids]) => {
                                   const reacted = uids.includes(currentUser.id);
                                   return (
@@ -1397,10 +1467,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
                                       key={emoji}
                                       type="button"
                                       onClick={() => void handleToggleReaction(m.id, emoji)}
-                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] shadow-md transition ${
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] shadow-sm transition ${
                                         reacted
-                                          ? 'border-[#3b82f6]/60 bg-[#172554] text-white'
-                                          : 'border-white/10 bg-[#141c2c] text-slate-200'
+                                          ? 'border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
+                                          : 'border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)]'
                                       }`}
                                     >
                                       <span>{emoji}</span>
@@ -1411,12 +1481,12 @@ export const InboxView: React.FC<InboxViewProps> = ({
                               </div>
                             )}
 
-                            {/* Clean minimal timestamp + Seen status beneath last message in a group */}
+                            {/* Timestamp + delivery status */}
                             {(!groupedWithNext || isLastOwn) && (
-                              <div className={`mt-1 flex items-center gap-1.5 px-1 text-[10px] text-slate-400 ${mine ? 'justify-end' : 'justify-start'}`}>
-                                <span>{formatCommentDateTime(m.createdAt)}</span>
+                              <div className={`mt-1 flex items-center gap-1.5 px-1 text-[10px] text-[var(--hp-muted)] ${mine ? 'justify-end' : 'justify-start'}`}>
+                                <span className="font-mono-nums">{formatCommentDateTime(m.createdAt)}</span>
                                 {isLastOwn && (
-                                  <span className="inline-flex items-center gap-0.5 font-medium text-[#60a5fa]">
+                                  <span className="inline-flex items-center gap-0.5 font-medium text-[var(--hp-text)]">
                                     <span>·</span>
                                     <span>{readByOther ? 'Seen' : 'Sent'}</span>
                                     {readByOther ? (
@@ -1454,22 +1524,22 @@ export const InboxView: React.FC<InboxViewProps> = ({
               )}
 
               {activeThread.isTrustSafetySystem ? (
-                <div className="border-t border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 text-xs text-[var(--hp-muted)]">
+                <div className="border-t border-[var(--hp-border)] bg-[var(--hp-bg)] px-5 py-3 text-xs text-[var(--hp-muted)]">
                   Official Trust &amp; Safety notices are read-only. Use Safety Centre for appeals.
                 </div>
               ) : activeThread.title === 'Deleted account' ? (
-                <div className="border-t border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 text-xs text-[var(--hp-muted)]">
+                <div className="border-t border-[var(--hp-border)] bg-[var(--hp-bg)] px-5 py-3 text-xs text-[var(--hp-muted)]">
                   This account was deleted. Replies are disabled.
                 </div>
               ) : (
-                <div className="shrink-0 border-t border-white/[0.06] bg-[#0b101d] px-3 py-2.5 sm:px-4">
+                <div className="shrink-0 border-t border-[var(--hp-border)] bg-[var(--hp-bg)] px-3.5 py-3 sm:px-5">
                   {replyingTo && (
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border-l-2 border-[#3b82f6] bg-[#141c2c] px-3 py-1.5 text-xs">
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border-l-2 border-[var(--hp-accent)] bg-[var(--hp-surface)] px-3 py-1.5 text-xs">
                       <div className="min-w-0">
-                        <span className="font-semibold text-[#60a5fa]">
+                        <span className="font-semibold text-[var(--hp-text)]">
                           Replying to {replyingTo.senderName}
                         </span>
-                        <p className="truncate text-slate-400">
+                        <p className="truncate text-[var(--hp-muted)]">
                           {replyingTo.body || replyingTo.messageType}
                         </p>
                       </div>
@@ -1477,14 +1547,14 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         type="button"
                         onClick={() => setReplyingTo(null)}
                         aria-label="Cancel reply"
-                        className="text-slate-400 hover:text-white"
+                        className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   )}
 
-                  {/* Reference pill composer with voice recorder + Markdown multi-line input */}
+                  {/* Clean Composer Dock */}
                   <div className="flex items-end gap-2">
                     <input
                       ref={mediaInputRef}
@@ -1493,14 +1563,14 @@ export const InboxView: React.FC<InboxViewProps> = ({
                       onChange={(e) => void handleSelectMediaFile(e)}
                       className="sr-only"
                     />
-                    <div className="flex min-h-[44px] min-w-0 flex-1 items-end gap-1.5 rounded-3xl border border-white/10 bg-[#111827] px-2 py-1.5">
+                    <div className="flex min-h-[44px] min-w-0 flex-1 items-end gap-1.5 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2 py-1.5 transition focus-within:border-[var(--hp-border-strong)]">
                       <button
                         type="button"
                         disabled={uploadingMedia || sending}
                         onClick={() => mediaInputRef.current?.click()}
                         title="Share image or video"
                         aria-label="Attach photo or video"
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)] disabled:opacity-50"
                       >
                         {uploadingMedia ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1523,8 +1593,8 @@ export const InboxView: React.FC<InboxViewProps> = ({
                             void sendPayload({ messageType: 'text', body: draft });
                           }
                         }}
-                        placeholder="Message... (supports **bold**, `code`, # headings)"
-                        className="max-h-28 min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-1 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                        placeholder="Write a message..."
+                        className="max-h-28 min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-1 text-sm text-[var(--hp-text)] placeholder:text-[var(--hp-muted)] focus:outline-none"
                       />
 
                       <button
@@ -1533,7 +1603,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         onClick={() => setGifModalOpen(true)}
                         title="Send GIF"
                         aria-label="Open GIF picker"
-                        className="flex h-7 shrink-0 items-center rounded-md border border-white/15 bg-white/[0.04] px-2 text-[10px] font-bold tracking-wider text-slate-200 transition hover:bg-white/10"
+                        className="flex h-7 shrink-0 items-center rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface-2)] px-2 text-[10px] font-bold tracking-wider text-[var(--hp-text)] transition hover:opacity-85"
                       >
                         GIF
                       </button>
@@ -1545,7 +1615,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                         disabled={sending}
                         onClick={() => void sendPayload({ messageType: 'text', body: draft })}
                         aria-label="Send message"
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white shadow-md shadow-blue-900/40 transition hover:bg-[#3b82f6]"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-sm transition hover:opacity-90"
                       >
                         <Send className="h-[18px] w-[18px]" />
                       </button>
@@ -1566,26 +1636,59 @@ export const InboxView: React.FC<InboxViewProps> = ({
               )}
             </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-slate-400">
-              <p>Select a conversation or tap New to start messaging.</p>
+            <div className="flex flex-1 flex-col items-center justify-center px-8 py-12 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)]">
+                <MessageSquare className="h-6 w-6" />
+              </div>
+              <h2 className="mt-4 text-lg font-bold tracking-tight text-[var(--hp-text)]">
+                Your messages
+              </h2>
+              <p className="mt-1.5 max-w-sm text-sm text-[var(--hp-muted)]">
+                Select a conversation from the left, or start a new chat with any creator.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowNewThread(true)}
+                className="mt-5 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[var(--hp-accent)] px-5 text-sm font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
+              >
+                <Plus className="h-4 w-4" />
+                <span>New message</span>
+              </button>
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-[var(--hp-border)] pt-5 text-xs text-[var(--hp-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Mic className="h-3.5 w-3.5" />
+                  Voice notes
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Film className="h-3.5 w-3.5" />
+                  Shared clips
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="h-3.5 w-3.5" />
+                  Voice &amp; video calls
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5" />
+                  Markdown &amp; code
+                </span>
+              </div>
             </div>
           )}
         </section>
       </div>
 
-      {/* Blurred Floating Message Context Menu (Matches Reference Screenshot 10:47) */}
+      {/* Floating Message Actions Overlay */}
       {contextMenuMsg && (
         <div
-          className="fixed inset-0 z-[120] flex flex-col items-center justify-center gap-3 bg-black/65 p-6 backdrop-blur-md"
+          className="fixed inset-0 z-[120] flex flex-col items-center justify-center gap-3 bg-black/55 p-6 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label="Message actions"
           onClick={() => setContextMenuMsgId(null)}
         >
-          {/* Floating Emoji Reaction Pill Bar */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 rounded-full border border-white/10 bg-[#111827]/95 px-3 py-2 shadow-2xl"
+            className="flex items-center gap-1 rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] px-3 py-2 shadow-2xl"
           >
             {REACTION_EMOJIS.map((emoji) => (
               <button
@@ -1593,17 +1696,16 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 type="button"
                 aria-label={`React with ${emoji}`}
                 onClick={() => void handleToggleReaction(contextMenuMsg.id, emoji)}
-                className="flex h-10 w-10 items-center justify-center rounded-full text-2xl transition hover:scale-110 hover:bg-white/10 active:scale-95"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-2xl transition hover:scale-110 hover:bg-[var(--hp-surface-2)] active:scale-95"
               >
                 {emoji}
               </button>
             ))}
           </div>
 
-          {/* Floating Action Card */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-64 overflow-hidden rounded-2xl border border-white/10 bg-[#111827]/95 text-sm shadow-2xl"
+            className="w-64 overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-elevated)] text-sm shadow-2xl"
           >
             <button
               type="button"
@@ -1611,10 +1713,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 setReplyingTo(contextMenuMsg);
                 setContextMenuMsgId(null);
               }}
-              className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-white transition hover:bg-white/[0.06]"
+              className="flex w-full items-center justify-between px-4 py-3 text-left font-medium text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
             >
               <span>Reply</span>
-              <Reply className="h-4 w-4 text-slate-400" />
+              <Reply className="h-4 w-4 text-[var(--hp-muted)]" />
             </button>
 
             <button
@@ -1625,13 +1727,13 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 setCopiedNotice(true);
                 window.setTimeout(() => setCopiedNotice(false), 1800);
               }}
-              className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-white transition hover:bg-white/[0.06]"
+              className="flex w-full items-center justify-between px-4 py-3 text-left font-medium text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
             >
               <span>Copy</span>
-              <Copy className="h-4 w-4 text-slate-400" />
+              <Copy className="h-4 w-4 text-[var(--hp-muted)]" />
             </button>
 
-            <div className="border-t border-white/10" />
+            <div className="border-t border-[var(--hp-border)]" />
 
             <button
               type="button"
@@ -1640,7 +1742,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                 setContextMenuMsgId(null);
                 void handleDeleteMessage(id, 'self');
               }}
-              className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-rose-400 transition hover:bg-rose-500/10"
+              className="flex w-full items-center justify-between px-4 py-3 text-left font-medium text-[var(--hp-danger-text)] transition hover:bg-[var(--hp-danger-bg)]"
             >
               <span>Delete</span>
               <Trash2 className="h-4 w-4" />
@@ -1654,7 +1756,7 @@ export const InboxView: React.FC<InboxViewProps> = ({
                   setContextMenuMsgId(null);
                   void handleDeleteMessage(id, 'unsend');
                 }}
-                className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-rose-400 transition hover:bg-rose-500/10"
+                className="flex w-full items-center justify-between px-4 py-3 text-left font-medium text-[var(--hp-danger-text)] transition hover:bg-[var(--hp-danger-bg)]"
               >
                 <span>Unsend</span>
                 <Undo2 className="h-4 w-4" />
@@ -1673,10 +1775,10 @@ export const InboxView: React.FC<InboxViewProps> = ({
                     targetLabel: `Message excerpt: "${(msgToReport.body || '').slice(0, 60)}"`,
                   });
                 }}
-                className="flex w-full items-center justify-between px-4 py-3.5 text-left font-medium text-slate-200 transition hover:bg-white/[0.06]"
+                className="flex w-full items-center justify-between px-4 py-3 text-left font-medium text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
               >
                 <span>Report</span>
-                <Flag className="h-4 w-4 text-slate-400" />
+                <Flag className="h-4 w-4 text-[var(--hp-muted)]" />
               </button>
             )}
           </div>

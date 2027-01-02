@@ -424,9 +424,17 @@ export default function App() {
 
   const [guestTheme, setGuestTheme] = useState<ThemeId>(() => {
     try {
-      return normalizeThemeId(window.localStorage.getItem(THEME_PREF_KEY));
+      const stored = window.localStorage.getItem(THEME_PREF_KEY);
+      if (window.localStorage.getItem('hoppic_theme_default_v2') !== '1') {
+        window.localStorage.setItem('hoppic_theme_default_v2', '1');
+        if (!stored || stored === 'sapphire') {
+          window.localStorage.setItem(THEME_PREF_KEY, 'charcoal');
+          return 'charcoal';
+        }
+      }
+      return normalizeThemeId(stored);
     } catch {
-      return 'sapphire';
+      return 'charcoal';
     }
   });
 
@@ -1170,7 +1178,7 @@ export default function App() {
   }
 
   function toggleThemeQuick() {
-    const order: ThemeId[] = ['sapphire', 'charcoal', 'white', 'forest'];
+    const order: ThemeId[] = ['charcoal', 'white', 'forest', 'sapphire'];
     const idx = order.indexOf(activeTheme);
     const nextTheme = order[(idx + 1) % order.length];
     void setThemeChoice(nextTheme);
@@ -1444,13 +1452,13 @@ export default function App() {
               )}
               <span>
                 Theme:{' '}
-                {activeTheme === 'sapphire'
-                  ? 'Sapphire'
-                  : activeTheme === 'charcoal'
-                  ? 'Charcoal'
+                {activeTheme === 'charcoal'
+                  ? 'Grey & White'
                   : activeTheme === 'white'
                   ? 'White'
-                  : 'Forest'}
+                  : activeTheme === 'forest'
+                  ? 'Forest'
+                  : 'Sapphire'}
               </span>
             </span>
             <span className="text-[var(--hp-muted)]">Next</span>
@@ -1471,14 +1479,14 @@ export default function App() {
             className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <BellRing className="h-3.5 w-3.5 shrink-0 text-[#00CFFF]" />
+              <BellRing className="h-3.5 w-3.5 shrink-0 text-[var(--hp-muted)]" />
               <span className="truncate whitespace-nowrap">Updates &amp; Policies</span>
             </span>
             {updatesState &&
               (currentUser
                 ? updatesState.hasUnacknowledged
                 : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) && (
-                <span className="rounded bg-[#00CFFF] px-1.5 py-0.5 text-[9px] font-bold text-[#071426]">
+                <span className="rounded bg-[var(--hp-accent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--hp-accent-text)]">
                   NEW
                 </span>
               )}
