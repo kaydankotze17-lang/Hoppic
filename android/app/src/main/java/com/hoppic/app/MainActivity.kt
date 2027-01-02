@@ -605,7 +605,6 @@ class MainActivity : AppCompatActivity() {
                     if (allowedEmbedHosts.any { host == it || host.endsWith(".$it") }) {
                         return false
                     }
-                    val baseHost = Uri.parse(BuildConfig.HOPPIC_BASE_URL).host?.lowercase() ?: ""
                     if (baseHost.isNotEmpty() && host.isNotEmpty() && host != baseHost) {
                         return try {
                             startActivity(Intent(Intent.ACTION_VIEW, uri))
