@@ -11,11 +11,13 @@ import {
   Clock,
   FileText,
   Printer,
+  RotateCcw,
   Search,
   Shield,
   ShieldCheck,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { clearHopPicCachesAndReload } from './ErrorBoundary';
 import {
   CURRENT_POLICY_VERSION,
   LEGAL_POLICY_DOCUMENTS,
@@ -121,11 +123,11 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
             </button>
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-[#75AFFF]">
-              <Shield className="h-3 w-3" />
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-[var(--hp-muted)]">
+              <Shield className="h-3 w-3 text-[var(--hp-text)]" />
               <span>HopPic Legal &amp; Trust</span>
             </div>
-            <div className="truncate text-sm font-bold text-white">
+            <div className="truncate text-sm font-bold text-[var(--hp-text)]">
               {currentDoc.title} · v{CURRENT_POLICY_VERSION}
             </div>
           </div>
@@ -157,8 +159,8 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
       {/* Full-screen 2-column reading workspace */}
       <div className="mx-auto grid w-full max-w-[1440px] grid-cols-1 lg:grid-cols-[270px_1fr]">
         {/* Left Navigation Column (All 15 legal docs) */}
-        <aside className="border-b border-white/10 bg-[#050f1d]/70 px-4 py-4 lg:sticky lg:top-[61px] lg:h-[calc(100dvh-61px)] lg:overflow-y-auto lg:border-b-0 lg:border-r no-print">
-          <div className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/45">
+        <aside className="border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-4 lg:sticky lg:top-[61px] lg:h-[calc(100dvh-61px)] lg:overflow-y-auto lg:border-b-0 lg:border-r no-print">
+          <div className="mb-2 text-[10px] font-bold uppercase tracking-widest text-[var(--hp-muted)]">
             Documents ({LEGAL_POLICY_DOCUMENTS.length})
           </div>
           <nav
@@ -178,8 +180,8 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
                   aria-current={active ? 'page' : undefined}
                   className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition whitespace-nowrap lg:w-full ${
                     active
-                      ? 'bg-[#1677FF] text-white font-semibold'
-                      : 'text-white/65 hover:bg-white/6 hover:text-white'
+                      ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] font-semibold'
+                      : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]'
                   }`}
                 >
                   {doc.id === 'security' ? (
@@ -219,21 +221,21 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
         <article className="px-5 py-8 pb-28 sm:px-10 lg:px-16 lg:py-12">
           <div className="max-w-3xl space-y-8">
             {needsPolicyAck && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1677FF]/40 bg-[#1677FF]/12 p-4 text-xs no-print">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4 text-xs no-print">
                 <div className="space-y-0.5">
-                  <div className="flex items-center gap-1.5 font-semibold text-white">
-                    <ShieldCheck className="h-4 w-4 text-[#75AFFF]" />
+                  <div className="flex items-center gap-1.5 font-semibold text-[var(--hp-text)]">
+                    <ShieldCheck className="h-4 w-4 text-[var(--hp-text)]" />
                     <span>Updated Policies Ready for Review (v{CURRENT_POLICY_VERSION})</span>
                   </div>
-                  <p className="text-white/65">
-                    Includes updated rules for Billing &amp; PayPal, HopCoins, Bot APIs, LIVE Streaming, and Giveaways.
+                  <p className="text-[var(--hp-muted)]">
+                    Includes updated disclosures for Privacy, Camera Filters, Instant Updates, Live Safety, Billing, and Bot APIs.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={acknowledging}
                   onClick={() => void handleAgreeCurrentPolicies()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-[#071426] hover:bg-white/90 disabled:opacity-50"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-90 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{acknowledging ? 'Saving...' : 'Agree to Policies'}</span>
@@ -304,7 +306,7 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
                           <li key={pt} className="flex items-start gap-3">
                             <span
                               aria-hidden="true"
-                              className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#1677FF]"
+                              className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-white/75"
                             />
                             <span>{pt}</span>
                           </li>
@@ -316,28 +318,34 @@ export const LegalPoliciesView: React.FC<LegalPoliciesViewProps> = ({
               )}
             </div>
 
-            {(onNavigateStanding || onNavigateSupport) && (
-              <footer className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-8 no-print">
-                {onNavigateStanding && (
-                  <button
-                    type="button"
-                    onClick={onNavigateStanding}
-                    className="min-h-[42px] rounded-xl border border-white/12 bg-white/5 px-5 text-xs font-semibold text-white transition hover:bg-white/10"
-                  >
-                    Account Standing
-                  </button>
-                )}
-                {onNavigateSupport && (
-                  <button
-                    type="button"
-                    onClick={onNavigateSupport}
-                    className="min-h-[42px] rounded-xl bg-[#1677FF] px-5 text-xs font-semibold text-white transition hover:opacity-90"
-                  >
-                    Visit Support Centre
-                  </button>
-                )}
-              </footer>
-            )}
+            <footer className="flex flex-wrap items-center gap-3 border-t border-[var(--hp-border)] pt-8 no-print">
+              <button
+                type="button"
+                onClick={() => void clearHopPicCachesAndReload()}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 text-xs font-semibold text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Check Updates &amp; Reset Cache</span>
+              </button>
+              {onNavigateStanding && (
+                <button
+                  type="button"
+                  onClick={onNavigateStanding}
+                  className="min-h-[42px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-5 text-xs font-semibold text-[var(--hp-text)] transition hover:bg-[var(--hp-surface-2)]"
+                >
+                  Account Standing
+                </button>
+              )}
+              {onNavigateSupport && (
+                <button
+                  type="button"
+                  onClick={onNavigateSupport}
+                  className="min-h-[42px] rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
+                >
+                  Visit Support Centre
+                </button>
+              )}
+            </footer>
           </div>
         </article>
       </div>

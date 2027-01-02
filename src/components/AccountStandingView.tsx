@@ -104,7 +104,7 @@ export const AccountStandingView: React.FC<AccountStandingViewProps> = ({
           <button
             type="button"
             onClick={onRequireAuth}
-            className="mt-5 min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2.5 text-sm font-medium text-white hover:opacity-90"
+            className="mt-5 min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2.5 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90"
           >
             Sign in to View Standing
           </button>
@@ -236,7 +236,7 @@ export const AccountStandingView: React.FC<AccountStandingViewProps> = ({
                               <button
                                 type="submit"
                                 disabled={submitting}
-                                className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+                                className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90 disabled:opacity-60"
                               >
                                 {submitting ? 'Submitting...' : 'Submit Appeal'}
                               </button>

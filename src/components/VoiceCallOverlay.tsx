@@ -874,7 +874,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           <button
             type="button"
             onClick={handleSaveCustomBg}
-            className="rounded-lg bg-[var(--hp-accent)] px-2.5 text-[11px] font-bold text-white"
+            className="rounded-lg bg-[var(--hp-accent)] px-2.5 text-[11px] font-bold text-[var(--hp-accent-text)]"
           >
             Save
           </button>

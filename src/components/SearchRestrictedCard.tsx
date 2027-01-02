@@ -87,7 +87,7 @@ export const SearchRestrictedCard: React.FC<SearchRestrictedCardProps> = ({
         <button
           type="button"
           onClick={onFindSupport}
-          className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 whitespace-nowrap"
+          className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90 whitespace-nowrap"
         >
           Find Support
         </button>
@@ -125,7 +125,7 @@ export const SearchRestrictedCard: React.FC<SearchRestrictedCardProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90 disabled:opacity-60"
           >
             {submitting ? 'Sending...' : 'Send Review Request'}
           </button>

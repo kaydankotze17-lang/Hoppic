@@ -135,7 +135,7 @@ export const SupportCentreView: React.FC<SupportCentreViewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenReportModal}
-                  className="min-h-[44px] w-full rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+                  className="min-h-[44px] w-full rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90"
                 >
                   {cat.actionLabel}
                 </button>

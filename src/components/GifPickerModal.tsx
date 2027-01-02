@@ -109,7 +109,7 @@ export const GifPickerModal: React.FC<GifPickerModalProps> = ({
                 onClick={() => setProvider(p.id)}
                 className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
                   provider === p.id
-                    ? 'bg-[var(--hp-accent)] text-white'
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                     : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >

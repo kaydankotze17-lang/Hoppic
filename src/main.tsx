@@ -3,7 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary, clearHopPicCachesAndReload } from './components/ErrorBoundary.tsx';
+import { checkForNewBuildAndReload, stripVersionQueryParam } from './lib/appVersion.ts';
 import './index.css';
+
+declare const __HOPPIC_BUILD_ID__: string;
+const CURRENT_BUILD_ID = typeof __HOPPIC_BUILD_ID__ === 'string' ? __HOPPIC_BUILD_ID__ : 'dev';
+
+stripVersionQueryParam();
 
 const RECOVERY_GUARD_KEY = 'hoppic_chunk_recovery_at';
 
@@ -65,24 +71,51 @@ if ((import.meta.env.DEV || isAndroidWebView) && 'serviceWorker' in navigator) {
       });
     })
     .catch(() => {});
-} else if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  let refreshing = false;
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
+} else if (import.meta.env.PROD) {
+  const runFreshnessCheck = () => {
+    void checkForNewBuildAndReload(CURRENT_BUILD_ID);
+  };
 
-  const updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      void updateSW(true);
-    },
-    onRegisterError(err) {
-      console.warn('[HopPic PWA] Service worker registration skipped:', err);
-    },
+  // Check immediately on boot, whenever the user returns to the tab, and every 60s
+  runFreshnessCheck();
+  window.addEventListener('focus', runFreshnessCheck);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      runFreshnessCheck();
+    }
   });
+  window.setInterval(runFreshnessCheck, 60_000);
+
+  if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
+    const updateSW = registerSW({
+      immediate: true,
+      onRegisteredSW(_swUrl, reg) {
+        if (!reg) return;
+        const pingUpdate = () => {
+          void reg.update().catch(() => {});
+        };
+        window.addEventListener('focus', pingUpdate);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') pingUpdate();
+        });
+        window.setInterval(pingUpdate, 60_000);
+      },
+      onNeedRefresh() {
+        void updateSW(true);
+      },
+      onRegisterError(err) {
+        console.warn('[HopPic PWA] Service worker registration skipped:', err);
+      },
+    });
+  }
 }
 
 const rootEl = document.getElementById('root');

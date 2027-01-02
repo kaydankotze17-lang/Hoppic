@@ -167,7 +167,7 @@ export const ReportCentreView: React.FC<ReportCentreViewProps> = ({
           <button
             type="button"
             onClick={onRequireAuth}
-            className="mt-5 min-h-[42px] rounded-xl bg-[#1677FF] px-5 text-xs font-bold text-white"
+            className="mt-5 min-h-[42px] rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-90"
           >
             Sign In
           </button>
@@ -249,7 +249,7 @@ export const ReportCentreView: React.FC<ReportCentreViewProps> = ({
                       onClick={() => setCategory(cat.id)}
                       className={`rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
                         active
-                          ? 'border-[#00CFFF] bg-[#1677FF]/20 text-white'
+                          ? 'border-[var(--hp-accent)] bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
                           : 'border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                       }`}
                     >
@@ -291,7 +291,7 @@ export const ReportCentreView: React.FC<ReportCentreViewProps> = ({
           {/* My Submitted Reports */}
           <section className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6 space-y-4">
             <h2 className="flex items-center gap-2 text-base font-bold text-[var(--hp-text)]">
-              <ShieldCheck className="h-4 w-4 text-[#00CFFF]" />
+              <ShieldCheck className="h-4 w-4 text-[var(--hp-text)]" />
               <span>My Submitted Reports ({reports.length})</span>
             </h2>
 
@@ -312,8 +312,8 @@ export const ReportCentreView: React.FC<ReportCentreViewProps> = ({
                     className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5 text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-nums font-semibold text-[#75AFFF]">{r.id}</span>
-                      <span className="inline-flex items-center gap-1 rounded bg-[#1677FF]/20 px-2 py-0.5 text-[10px] font-bold uppercase text-[#00CFFF]">
+                      <span className="font-mono-nums font-semibold text-[var(--hp-text)]">{r.id}</span>
+                      <span className="inline-flex items-center gap-1 rounded bg-[var(--hp-surface-2)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--hp-muted)]">
                         <Clock className="h-2.5 w-2.5" />
                         {r.status}
                       </span>

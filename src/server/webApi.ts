@@ -1258,6 +1258,7 @@ register('GET', '/api/health', async (ctx) => {
     status: 'ok',
     runtime: ctx.adapter.runtime,
     environment: getEnvVar('HOPPIC_ENVIRONMENT', env) || 'development',
+    policyVersion: CURRENT_POLICY_VERSION,
     founderBootstrapped: ctx.db.founderBootstrapped,
     googleOAuthEnabled: Boolean(googleClientId && googleClientSecret),
     missingGoogleKeys,

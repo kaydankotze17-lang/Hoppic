@@ -53,19 +53,19 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     }
 
     return (
-      <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#202124] p-6 text-[#E8EAED]">
-        <div className="w-full max-w-md rounded-2xl border border-[#3C4043] bg-[#303134] p-6 shadow-2xl">
+      <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#121315] p-6 text-[#F5F6F7]">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#18191C] p-6 shadow-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#F5F6F7]">
               <ShieldAlert className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-base font-bold text-[#E8EAED]">HopPic needs a quick reload</h1>
-              <p className="text-xs text-[#BDC1C6]">Your world. One swipe away.</p>
+              <h1 className="text-base font-bold text-[#F5F6F7]">HopPic needs a quick reload</h1>
+              <p className="text-xs text-[#9EA3AE]">Your world. One swipe away.</p>
             </div>
           </div>
 
-          <p className="mt-4 rounded-lg border border-[#3C4043] bg-[#202124] p-3 text-xs leading-relaxed text-[#BDC1C6] break-words">
+          <p className="mt-4 rounded-lg border border-white/10 bg-[#121315] p-3 text-xs leading-relaxed text-[#9EA3AE] break-words">
             {this.state.errorMessage}
           </p>
 
@@ -73,7 +73,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#E8EAED] px-4 text-sm font-semibold text-[#202124] hover:bg-white"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#F5F6F7] px-4 text-sm font-semibold text-[#121315] hover:bg-white"
             >
               <RefreshCw className="h-4 w-4" />
               <span>Reload App</span>
@@ -81,7 +81,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <button
               type="button"
               onClick={() => void clearHopPicCachesAndReload()}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#5F6368] bg-[#202124] px-4 text-sm font-medium text-[#E8EAED] hover:bg-[#3C4043]"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#121315] px-4 text-sm font-medium text-[#F5F6F7] hover:bg-[#23262B]"
             >
               <RotateCcw className="h-4 w-4" />
               <span>Reset App Cache</span>

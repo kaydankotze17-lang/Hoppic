@@ -114,8 +114,19 @@ async function startServer(): Promise<void> {
         index: false,
         setHeaders: (res, filePath) => {
           const base = path.basename(filePath);
-          if (base === 'index.html' || base === 'sw.js' || base === 'manifest.webmanifest') {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'version.json' ||
+            base === 'manifest.webmanifest' ||
+            base === 'manifest.json' ||
+            /^workbox-[^/]+\.js$/i.test(base)
+          ) {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          } else if (normalized.includes('/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           }
         },
       }),

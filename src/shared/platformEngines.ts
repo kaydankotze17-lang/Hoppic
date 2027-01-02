@@ -31,8 +31,8 @@ import type {
   VideoStorageClass,
 } from './types';
 
-export const POLICY_LAST_UPDATED = '2026-12-28';
-export const CURRENT_POLICY_VERSION = '2026.12.28';
+export const POLICY_LAST_UPDATED = '2027-01-02';
+export const CURRENT_POLICY_VERSION = '2027.01.02';
 export const CURRENT_PLATFORM_UPDATE_VERSION = '2026.12.28-1';
 
 export interface PolicyDocumentSection {
@@ -100,7 +100,7 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
   {
     id: 'privacy',
     title: 'Privacy Policy',
-    subtitle: 'Complete transparency on what HopPic collects, how discovery & Yearly Wrapped metrics work, and your privacy rights.',
+    subtitle: 'Complete transparency on what HopPic collects, how camera filters, calls, instant updates, and discovery work, and your privacy rights.',
     lastUpdated: POLICY_LAST_UPDATED,
     version: CURRENT_POLICY_VERSION,
     sections: [
@@ -109,7 +109,7 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
         summary: 'Only the data needed to run your profile, verify identity safely, and block unauthorized access.',
         points: [
           'Account identity: email address, username, display name, hashed password or verified Google OAuth subject identifier, policy consent version/timestamp, and optional TOTP two-factor security secrets.',
-          'Customization & settings: theme selection, font, accessibility/reduced-motion toggle, data-saver preference, notification toggles, and blocked/muted user lists.',
+          'Customization & settings: theme selection, font, accessibility/reduced-motion toggle, data-saver preference, notification toggles, hidden/Not Interested feedback, and blocked/muted user lists.',
           'Direct messages & HopTogether drafts: delivered exclusively to thread participants and collaborators; never sold or used for external ad-broker profiling.',
         ],
       },
@@ -119,11 +119,39 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
         points: [
           'Interactions you initiate—video views, watch duration, likes, saves, reposts, live reactions, Creator Kudos, comments, quest claims, and challenge entries—update your feed personalization and annual HopPic Yearly Wrapped summary.',
           'Creators only receive aggregate view, like, Kudos, and completion counts; creators never see individual viewer names, emails, or personal identities for passive video watches.',
-          'You may reset your recommendation weights at any time inside Feed Options ("Reset recommendations") or export a complete JSON copy of your account data from Settings.',
+          'You may undo "Not Interested" choices, restore hidden videos, reset recommendation weights inside Feed Options, or export a complete JSON copy of your account data from Settings.',
         ],
       },
       {
-        heading: '3. Coarse Regional Compliance & IP Privacy',
+        heading: '3. Camera, Microphone, Screen Sharing & Face Filters',
+        summary: 'Live camera previews and funny face filters run locally inside your browser—never uploaded silently.',
+        points: [
+          'When you open the Camera Recorder or start a video/voice call, browser camera and microphone streams are requested strictly after your explicit permission prompt.',
+          'Face filters and visual effects are rendered locally on your device canvas. Nothing from your camera is uploaded to HopPic servers unless you explicitly publish a clip or share media.',
+          'Screen sharing during calls is streamed peer-to-peer or via authorized call sessions strictly to active call participants and stops immediately when you end the share or close the call.',
+          'Call notification preferences and custom per-contact call screens stay scoped to your account and never expose private audio or video recordings.',
+        ],
+      },
+      {
+        heading: '4. Browser Storage, Cookies & Instant App Updates',
+        summary: 'How HopPic keeps sessions secure and delivers new website updates without stale caches.',
+        points: [
+          'Essential cookies and bearer session tokens keep you signed in securely across page reloads; HopPic does not place third-party advertising or cross-site tracking cookies.',
+          'Lightweight localStorage entries remember UI preferences (such as theme choice, sidebar state, dismissed notices, and feed filters) on your device.',
+          'To ensure you see updates immediately after a deploy without manual hard-reloading, HopPic checks a tiny build-version file (/version.json) with no-store headers and clears outdated cached assets automatically. HTML pages are fetched network-first while versioned JS/CSS assets are cached for fast repeat loads.',
+          'You can manually flush all cached app files at any time using the "Reset App Cache" button in the Legal & Privacy Centre or Error Recovery screen.',
+        ],
+      },
+      {
+        heading: '5. Third-Party Embeds & External Source Videos',
+        summary: 'How external clips preserve creator attribution and interact with upstream CDNs.',
+        points: [
+          'External clips displayed with clear source attribution (such as Coub or authorised creator embeds) stream directly from their respective media hosts or CDNs, which receive standard technical HTTP request details (like IP address and user-agent) needed to deliver the video file.',
+          'HopPic never claims ownership of third-party external clips and always retains upstream creator credit.',
+        ],
+      },
+      {
+        heading: '6. Coarse Regional Compliance & IP Privacy',
         summary: 'Location-gated safety rules operate in memory without persistent raw IP surveillance.',
         points: [
           'HopPic inspects coarse country headers or edge lookup signals strictly in memory to honour local content or feature restrictions.',
@@ -132,20 +160,21 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
         ],
       },
       {
-        heading: '4. Your Regional Privacy Rights (GDPR / UK GDPR / CCPA & Global)',
+        heading: '7. Your Regional Privacy Rights (GDPR / UK GDPR / CCPA & Global)',
         summary: 'Full access, portability, rectification, objection, and deletion rights regardless of where you live.',
         points: [
           'Right of Access & Portability: Download a machine-readable JSON archive of your profile, uploads, saved clips, messages, and Yearly Wrapped metrics anytime in Profile Settings.',
           'Right to Rectification & Objection: Update profile details, mute/block accounts, toggle notification channels, or clear recommendation signals immediately.',
           'Right to Erasure: Schedule permanent account deletion inside Settings; accounts enter a reversible grace window before irreversible media and record purge.',
           'Zero Third-Party Ad Brokers: HopPic does not sell personal data or run cross-site behavioural ad trackers.',
+          'Privacy Contact: For privacy requests, data inquiries, or deletion assistance, contact HopPic Trust & Privacy via Support Centre or email kaydankotze17@gmail.com.',
         ],
       },
       {
-        heading: '5. Sensitive Verification & Minor Privacy Safeguards',
+        heading: '8. Sensitive Verification & Minor Privacy Safeguards',
         summary: 'Human-only age review and strict minimization for 16–17 staff applicants.',
         points: [
-          'Age verification selfies and ID documents are reviewed solely by authorized human Trust & Safety reviewers (never third-party AI training) and purged after decision confirmation.',
+          'Age verification selfies and ID documents are reviewed solely by authorized human Trust & Safety reviewers (never third-party AI training) and purged immediately after decision confirmation.',
           'Staff applications explicitly forbid passwords, phone numbers, home addresses, and exact birthdates; applicants aged 16–17 require guardian awareness confirmation.',
         ],
       },

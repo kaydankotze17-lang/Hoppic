@@ -1368,7 +1368,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           <div className="space-y-2">
                             <video ref={selfieVideoRef} muted playsInline autoPlay className="h-32 w-full rounded bg-black object-cover" />
                             <div className="flex gap-2">
-                              <button type="button" onClick={captureSelfieSnapshot} className="flex-1 min-h-[34px] rounded bg-[var(--hp-accent)] text-xs font-semibold text-white">
+                              <button type="button" onClick={captureSelfieSnapshot} className="flex-1 min-h-[34px] rounded bg-[var(--hp-accent)] text-xs font-semibold text-[var(--hp-accent-text)]">
                                 Capture
                               </button>
                               <button type="button" onClick={stopSelfieCam} className="min-h-[34px] rounded border border-[var(--hp-border)] px-3 text-xs">
@@ -1431,7 +1431,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="submit"
                       disabled={ageSubmitting}
-                      className="min-h-[38px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-white disabled:opacity-60"
+                      className="min-h-[38px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
                     >
                       {ageSubmitting ? 'Submitting...' : 'Submit for Human 18+ Review'}
                     </button>
@@ -1715,7 +1715,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleSetup2fa()}
-                      className="min-h-[38px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-white"
+                      className="min-h-[38px] rounded-xl bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
                     >
                       Enable 2FA
                     </button>
@@ -1736,7 +1736,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         placeholder="6-digit code"
                         className="flex-1 min-h-[40px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 font-mono-nums text-sm"
                       />
-                      <button type="submit" className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-white">
+                      <button type="submit" className="min-h-[40px] rounded-lg bg-[var(--hp-accent)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]">
                         Verify
                       </button>
                     </div>
@@ -1935,7 +1935,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       onClick={onOpenAdminConsole}
-                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-95"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-95"
                     >
                       <Shield className="h-4 w-4" />
                       <span>Launch Staff Dashboard</span>
@@ -1944,7 +1944,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       onClick={onOpenStaffApply}
-                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-95"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-95"
                     >
                       <GraduationCap className="h-4 w-4" />
                       <span>Apply for Staff (16+ Welcome)</span>
@@ -1997,7 +1997,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenStaffApply}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-95"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-95"
                 >
                   <Sparkles className="h-4 w-4" />
                   <span>Open Staff Applications Page (16+ Welcome)</span>
@@ -2055,7 +2055,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="submit"
                     disabled={teamSubmitting}
-                    className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-semibold text-white disabled:opacity-60"
+                    className="min-h-[40px] rounded-xl bg-[var(--hp-accent)] px-5 text-xs font-semibold text-[var(--hp-accent-text)] disabled:opacity-60"
                   >
                     {teamSubmitting ? 'Submitting...' : `Submit for ${activeTeamMeta.name}`}
                   </button>

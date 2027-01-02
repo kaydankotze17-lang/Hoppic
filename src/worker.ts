@@ -96,6 +96,7 @@ function isNoStoreStaticPath(pathname: string, contentType: string): boolean {
     pathname === '/index.html' ||
     pathname === '/sw.js' ||
     pathname === '/registerSW.js' ||
+    pathname === '/version.json' ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/manifest.json'
   ) {

@@ -502,7 +502,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           ringClassName={avatarRingClass}
                         />
                         {profileStatuses.length > 0 && (
-                          <span className="absolute top-1 left-2 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          <span className="absolute top-1 left-2 rounded-full bg-[var(--hp-brand)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--hp-accent-text)]">
                             {profileStatuses.length}
                           </span>
                         )}
@@ -519,7 +519,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }}
                       aria-label="Post 24h status"
                       title="Post 24h status"
-                      className="absolute right-1 bottom-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-brand)] text-white shadow hover:opacity-90"
+                      className="absolute right-1 bottom-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--hp-surface)] bg-[var(--hp-brand)] text-[var(--hp-accent-text)] shadow hover:opacity-90"
                     >
                       <Plus className="h-4 w-4" />
                     </button>

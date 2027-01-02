@@ -1765,7 +1765,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
                             onClick={() => setPollMode(opt.id)}
                             className={`min-h-[32px] rounded-md px-2.5 text-xs font-semibold ${
                               pollMode === opt.id
-                                ? 'bg-[var(--hp-accent)] text-white'
+                                ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                                 : 'border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-muted)]'
                             }`}
                           >

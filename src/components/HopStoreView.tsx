@@ -358,23 +358,23 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
   return (
     <div className="mx-auto max-w-6xl px-3 pt-4 pb-24 sm:px-6 lg:py-8 space-y-5">
       {/* Top Hero: Balance + 100-video -> 700 coins bar */}
-      <div className="overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-gradient-to-br from-[#0B1F3A] via-[#0F2A52] to-[#081529] p-5 sm:p-6">
+      <div className="overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <ShoppingBag className="h-5 w-5 text-[#00CFFF]" />
-              <h1 className="font-display text-2xl font-bold tracking-tight text-white">HopStore</h1>
-              <span className="rounded-md border border-[#00CFFF]/40 bg-[#00CFFF]/15 px-2 py-0.5 text-[11px] font-bold text-[#B8E7FF]">
+              <ShoppingBag className="h-5 w-5 text-[var(--hp-text)]" />
+              <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--hp-text)]">HopStore</h1>
+              <span className="rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--hp-text)]">
                 {formatHopCoins(data?.catalogSize || 1020)} Items
               </span>
             </div>
-            <p className="text-xs text-[#B8E7FF]/85">
+            <p className="text-xs text-[var(--hp-muted)]">
               Collect animated avatar decorations, banners, effects, nameplate titles, and comment flairs.
             </p>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-4 py-2.5">
+            <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-2.5">
               <Coins className="h-5 w-5 text-amber-300" />
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/80">
@@ -388,29 +388,29 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
             <button
               type="button"
               onClick={onOpenFeed}
-              className="hidden sm:inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#00CFFF]/45 bg-[#00CFFF]/15 px-4 text-xs font-semibold text-white hover:bg-[#00CFFF]/25"
+              className="hidden sm:inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 text-xs font-semibold text-[var(--hp-text)] hover:opacity-90"
             >
-              <Tv className="h-4 w-4 text-[#00CFFF]" />
+              <Tv className="h-4 w-4 text-[var(--hp-text)]" />
               <span>Earn by Watching</span>
             </button>
           </div>
         </div>
 
         {/* 100 unique videos -> 700 HopCoins progress bar */}
-        <div className="mt-5 rounded-xl border border-white/10 bg-black/25 p-3.5">
+        <div className="mt-5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="flex items-center gap-1.5 font-semibold text-white">
-              <Sparkles className="h-3.5 w-3.5 text-[#00CFFF]" />
+            <span className="flex items-center gap-1.5 font-semibold text-[var(--hp-text)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--hp-text)]" />
               Watch {VIDEOS_PER_COIN_REWARD} unique videos to earn{' '}
               <strong className="text-amber-300">+{COINS_PER_WATCH_REWARD} HopCoins</strong>
             </span>
-            <span className="font-mono-nums text-[#B8E7FF]">
+            <span className="font-mono-nums text-[var(--hp-muted)]">
               {watchProgress} / {VIDEOS_PER_COIN_REWARD} · {formatHopCoins(totalWatched)} watched
             </span>
           </div>
           <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#1677FF] via-[#00CFFF] to-amber-300 transition-all duration-300"
+              className="h-full rounded-full bg-[var(--hp-accent)] transition-all duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -569,7 +569,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                         previewItem.category,
                       )
                     }
-                    className="w-full min-h-[38px] rounded-lg bg-[var(--hp-accent)] text-xs font-bold text-white"
+                    className="w-full min-h-[38px] rounded-lg bg-[var(--hp-accent)] text-xs font-bold text-[var(--hp-accent-text)]"
                   >
                     {equippedMap[previewItem.category] === previewItem.id ? 'Unequip' : 'Equip Now'}
                   </button>
@@ -579,7 +579,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                       type="button"
                       disabled={busyItemId === previewItem.id}
                       onClick={() => void handleBuy(previewItem)}
-                      className="flex-1 min-h-[38px] rounded-lg bg-[var(--hp-accent)] text-xs font-bold text-white disabled:opacity-60"
+                      className="flex-1 min-h-[38px] rounded-lg bg-[var(--hp-accent)] text-xs font-bold text-[var(--hp-accent-text)] disabled:opacity-60"
                     >
                       Buy Item
                     </button>
@@ -613,7 +613,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                   setPage(1);
                 }}
                 className={`min-h-[36px] rounded-lg px-4 text-xs font-bold transition-colors ${
-                  tab === 'shop' ? 'bg-[var(--hp-accent)] text-white' : 'text-[var(--hp-muted)] hover:text-white'
+                  tab === 'shop' ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]' : 'text-[var(--hp-muted)] hover:text-white'
                 }`}
               >
                 Shop All
@@ -637,7 +637,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                   setPage(1);
                 }}
                 className={`min-h-[36px] rounded-lg px-4 text-xs font-bold transition-colors ${
-                  tab === 'locker' ? 'bg-[var(--hp-accent)] text-white' : 'text-[var(--hp-muted)] hover:text-white'
+                  tab === 'locker' ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]' : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
                 My Locker ({formatHopCoins(ownedSet.size)})
@@ -647,8 +647,8 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                 onClick={() => setTab('hype_codes')}
                 className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-4 text-xs font-bold transition-colors ${
                   tab === 'hype_codes'
-                    ? 'bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#071426]'
-                    : 'text-[#00CFFF] hover:text-white'
+                    ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
+                    : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
                 <Zap className="h-3.5 w-3.5" />
@@ -683,14 +683,14 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
             />
           ) : tab === 'hype_codes' ? (
             <div className="space-y-5">
-              <div className="rounded-2xl border border-[#00CFFF]/40 bg-gradient-to-br from-[#071426] via-[#0d223e] to-[#091b33] p-5">
+              <div className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2 text-base font-extrabold text-white">
-                      <Zap className="h-5 w-5 text-[#00CFFF]" />
+                    <div className="flex items-center gap-2 text-base font-extrabold text-[var(--hp-text)]">
+                      <Zap className="h-5 w-5 text-[var(--hp-text)]" />
                       <span>Premium Hype Code Vault</span>
                     </div>
-                    <p className="mt-1 text-xs text-[#B8E7FF]/85">
+                    <p className="mt-1 text-xs text-[var(--hp-muted)]">
                       High-tier single-use promo codes that grant instant Hype points. Deliberately rare &amp; expensive — earned by dedicated viewers.
                     </p>
                   </div>
@@ -705,7 +705,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                     return (
                       <div
                         key={tier.id}
-                        className="flex flex-col justify-between rounded-2xl border border-[#123B68] bg-[#050f1e]/80 p-4 transition hover:border-[#00CFFF]/65"
+                        className="flex flex-col justify-between rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-bg)] p-4 transition hover:border-[var(--hp-border-strong)]"
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
@@ -723,11 +723,11 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                               {formatHopCoins(tier.priceCoins)}
                             </span>
                           </div>
-                          <div className="mt-2.5 text-base font-extrabold text-white">{tier.name}</div>
+                          <div className="mt-2.5 text-base font-extrabold text-[var(--hp-text)]">{tier.name}</div>
                           <div className="mt-0.5 text-xs font-bold" style={{ color: tier.accentHex }}>
                             +{formatHopCoins(tier.hypeAmount)} Hype Points
                           </div>
-                          <p className="mt-1.5 text-[11px] leading-relaxed text-[#B8E7FF]/75">
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--hp-muted)]">
                             {tier.description}
                           </p>
                         </div>
@@ -737,8 +737,8 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                           onClick={() => setPendingPayPalTier(tier)}
                           className={`mt-4 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
                             affordable
-                              ? 'bg-gradient-to-r from-[#1677FF] to-[#00CFFF] text-[#071426] hover:opacity-95'
-                              : 'border border-[#123B68] bg-[#0a1d36] text-[#75AFFF]'
+                              ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] hover:opacity-90'
+                              : 'border border-[var(--hp-border)] bg-[var(--hp-surface-2)] text-[var(--hp-muted)]'
                           } disabled:opacity-60`}
                         >
                           {!affordable && <Lock className="h-3.5 w-3.5" />}
@@ -1049,7 +1049,7 @@ export const HopStoreView: React.FC<HopStoreViewProps> = ({
                           className={`min-h-[34px] w-full rounded-lg text-[11px] font-bold transition-colors ${
                             equipped
                               ? 'border border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                              : 'bg-[var(--hp-accent)] text-white hover:opacity-90'
+                              : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)] hover:opacity-90'
                           }`}
                         >
                           {equipped ? 'Equipped' : 'Equip'}

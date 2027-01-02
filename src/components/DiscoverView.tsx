@@ -282,7 +282,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 }}
                 className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${
                   editModeActive
-                    ? 'bg-[var(--hp-brand)] text-white'
+                    ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]'
                     : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                 }`}
               >
@@ -398,7 +398,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   }}
                   className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
                     selectedEditCategory === 'All' && editModeActive
-                      ? 'bg-[var(--hp-brand)] text-white'
+                      ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]'
                       : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >
@@ -418,7 +418,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       }}
                       className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
                         isSelected
-                          ? 'bg-[var(--hp-brand)] text-white'
+                          ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]'
                           : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                       }`}
                     >
@@ -595,7 +595,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     onClick={() => setTrendingCategory(cat)}
                     className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                       trendingCategory === cat
-                        ? 'bg-[var(--hp-accent)] text-white'
+                        ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                         : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                     }`}
                   >
@@ -960,7 +960,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                           </span>
                         )}
                         {video.editCategory && (
-                          <span className="truncate rounded bg-[var(--hp-brand)]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          <span className="truncate rounded bg-[var(--hp-brand)]/90 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--hp-accent-text)]">
                             {video.editCategory}
                           </span>
                         )}

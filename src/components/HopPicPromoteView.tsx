@@ -167,7 +167,7 @@ export const HopPicPromoteView: React.FC<HopPicPromoteViewProps> = ({
           <button
             type="button"
             onClick={onRequireAuth}
-            className="mt-5 min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2.5 text-sm font-medium text-white hover:opacity-90"
+            className="mt-5 min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2.5 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90"
           >
             Sign in to Promote
           </button>
@@ -314,7 +314,7 @@ export const HopPicPromoteView: React.FC<HopPicPromoteViewProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+                  className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-5 py-2 text-sm font-medium text-[var(--hp-accent-text)] hover:opacity-90 disabled:opacity-60"
                 >
                   {loading ? 'Creating...' : 'Create Campaign & Checkout'}
                 </button>

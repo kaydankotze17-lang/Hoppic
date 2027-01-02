@@ -88,7 +88,7 @@ export const RegionalNoticeCard: React.FC<RegionalNoticeCardProps> = ({
           <button
             type="button"
             onClick={() => setEditing((v) => !v)}
-            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-3.5 py-2 text-xs font-medium text-white hover:opacity-90 whitespace-nowrap"
+            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-3.5 py-2 text-xs font-medium text-[var(--hp-accent-text)] hover:opacity-90 whitespace-nowrap"
           >
             Wrong Country?
           </button>
@@ -109,7 +109,7 @@ export const RegionalNoticeCard: React.FC<RegionalNoticeCardProps> = ({
             type="button"
             disabled={saving}
             onClick={() => void handleSaveRegion()}
-            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60"
+            className="min-h-[44px] rounded-xl bg-[var(--hp-brand)] px-4 py-2 text-xs font-medium text-[var(--hp-accent-text)] hover:opacity-90 disabled:opacity-60"
           >
             {saving ? 'Updating...' : 'Apply Region Correction'}
           </button>

@@ -4333,7 +4333,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     <button
                       type="submit"
                       disabled={savingCustomLiveUrl}
-                      className="min-h-[38px] shrink-0 rounded-lg bg-[var(--hp-brand)] px-3 text-xs font-semibold text-white disabled:opacity-50"
+                      className="min-h-[38px] shrink-0 rounded-lg bg-[var(--hp-brand)] px-3 text-xs font-semibold text-[var(--hp-accent-text)] disabled:opacity-50"
                     >
                       {savingCustomLiveUrl ? 'Saving...' : 'Save URL'}
                     </button>

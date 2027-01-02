@@ -164,7 +164,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[var(--hp-brand)] px-5 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-60"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[var(--hp-brand)] px-5 text-xs font-bold text-[var(--hp-accent-text)] transition hover:brightness-110 disabled:opacity-60"
           >
             <Check className="h-3.5 w-3.5" />
             <span>{saving ? 'Saving...' : 'Save Changes'}</span>
@@ -267,7 +267,7 @@ export const AppearanceStudioView: React.FC<AppearanceStudioViewProps> = ({
                   onClick={() => previewUpdate(themeId, { ...draft, transparencyMode: mode })}
                   className={`min-h-[38px] rounded-lg text-xs font-semibold capitalize transition ${
                     draft.transparencyMode === mode
-                      ? 'bg-[var(--hp-brand)] text-white shadow-sm'
+                      ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)] shadow-sm'
                       : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                   }`}
                 >

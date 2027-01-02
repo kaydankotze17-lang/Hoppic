@@ -1542,7 +1542,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void handleUpdateReport(rep.id)}
-                                className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white"
+                                className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
                               >
                                 Save Decision
                               </button>
@@ -1644,7 +1644,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void loadUsers()}
-                    className="min-h-[42px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white"
+                    className="min-h-[42px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)]"
                   >
                     Search Users
                   </button>
@@ -1746,7 +1746,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => void handleUserAction(u.id, 'update_role', userRoleDraft[u.id] || u.role)}
-                                  className="min-h-[36px] rounded-lg bg-[var(--hp-brand)] px-3 font-semibold text-white"
+                                  className="min-h-[36px] rounded-lg bg-[var(--hp-brand)] px-3 font-semibold text-[var(--hp-accent-text)]"
                                 >
                                   Set Role
                                 </button>
@@ -1952,7 +1952,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                         onClick={() => setStaffAppFilter(st)}
                         className={`min-h-[32px] rounded-lg px-2.5 text-xs font-medium ${
                           staffAppFilter === st
-                            ? 'bg-[var(--hp-brand)] text-white'
+                            ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]'
                             : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)]'
                         }`}
                       >
@@ -2076,7 +2076,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => void handleAssignStaffPermissions(app.id)}
-                                  className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-90"
+                                  className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-90"
                                 >
                                   Assign Permissions
                                 </button>
@@ -2100,7 +2100,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       type="button"
                       onClick={() => setModQueueSubTab('age')}
                       className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold ${
-                        modQueueSubTab === 'age' ? 'bg-[var(--hp-brand)] text-white' : 'text-[var(--hp-muted)]'
+                        modQueueSubTab === 'age' ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]' : 'text-[var(--hp-muted)]'
                       }`}
                     >
                       <UserCheck className="h-3.5 w-3.5" />
@@ -2112,7 +2112,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       type="button"
                       onClick={() => setModQueueSubTab('creators')}
                       className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold ${
-                        modQueueSubTab === 'creators' ? 'bg-[var(--hp-brand)] text-white' : 'text-[var(--hp-muted)]'
+                        modQueueSubTab === 'creators' ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]' : 'text-[var(--hp-muted)]'
                       }`}
                     >
                       <Sparkles className="h-3.5 w-3.5" />
@@ -2124,7 +2124,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       type="button"
                       onClick={() => setModQueueSubTab('teams')}
                       className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold ${
-                        modQueueSubTab === 'teams' ? 'bg-[var(--hp-brand)] text-white' : 'text-[var(--hp-muted)]'
+                        modQueueSubTab === 'teams' ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]' : 'text-[var(--hp-muted)]'
                       }`}
                     >
                       <Award className="h-3.5 w-3.5" />
@@ -2136,7 +2136,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       type="button"
                       onClick={() => setModQueueSubTab('promote')}
                       className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold ${
-                        modQueueSubTab === 'promote' ? 'bg-[var(--hp-brand)] text-white' : 'text-[var(--hp-muted)]'
+                        modQueueSubTab === 'promote' ? 'bg-[var(--hp-brand)] text-[var(--hp-accent-text)]' : 'text-[var(--hp-muted)]'
                       }`}
                     >
                       <Megaphone className="h-3.5 w-3.5" />
@@ -2383,7 +2383,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       className="min-h-[42px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs"
                     />
                   </div>
-                  <button type="submit" className="min-h-[40px] rounded-lg bg-[var(--hp-brand)] px-5 text-xs font-semibold text-white">
+                  <button type="submit" className="min-h-[40px] rounded-lg bg-[var(--hp-brand)] px-5 text-xs font-semibold text-[var(--hp-accent-text)]">
                     Record Enforcement Decision
                   </button>
                 </form>
@@ -2512,7 +2512,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleRunIndexer()}
-                        className="min-h-[40px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white hover:opacity-90"
+                        className="min-h-[40px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] hover:opacity-90"
                       >
                         Run Catalog Indexer Now
                       </button>
@@ -2607,7 +2607,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => void handleRetryProcessingJob(job.id)}
-                                    className="min-h-[34px] rounded-lg bg-[var(--hp-brand)] px-3 text-xs font-semibold text-white"
+                                    className="min-h-[34px] rounded-lg bg-[var(--hp-brand)] px-3 text-xs font-semibold text-[var(--hp-accent-text)]"
                                   >
                                     Retry Job
                                   </button>
@@ -2838,7 +2838,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                       placeholder="Legal sign-off / regulation reference..."
                       className="min-h-[40px] w-full rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs"
                     />
-                    <button type="submit" className="min-h-[40px] rounded-lg bg-[var(--hp-brand)] px-5 text-xs font-semibold text-white">
+                    <button type="submit" className="min-h-[40px] rounded-lg bg-[var(--hp-brand)] px-5 text-xs font-semibold text-[var(--hp-accent-text)]">
                       Save Regional Policy
                     </button>
                     {regPreviewResult && (
@@ -2877,7 +2877,7 @@ export const StaffDashboardView: React.FC<StaffDashboardViewProps> = ({
                         <button
                           type="submit"
                           disabled={savingPublicUrl}
-                          className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-white disabled:opacity-50"
+                          className="min-h-[38px] rounded-lg bg-[var(--hp-brand)] px-4 text-xs font-semibold text-[var(--hp-accent-text)] disabled:opacity-50"
                         >
                           {savingPublicUrl ? 'Saving...' : 'Save Live URL'}
                         </button>

@@ -160,7 +160,7 @@ export const HopXpPanel: React.FC<HopXpPanelProps> = ({
       {isOwnProfile && summary.latestMilestoneLevel && (
         <div className="hp-glass flex items-center justify-between gap-3 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)]/65 px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-white">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)]">
               <Trophy className="h-5 w-5" />
             </div>
             <div>
@@ -231,7 +231,7 @@ export const HopXpPanel: React.FC<HopXpPanelProps> = ({
             onClick={() => setSubTab('achievements')}
             className={`min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
               subTab === 'achievements'
-                ? 'bg-[var(--hp-accent)] text-white'
+                ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                 : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
             }`}
           >
@@ -243,7 +243,7 @@ export const HopXpPanel: React.FC<HopXpPanelProps> = ({
               onClick={() => setSubTab('history')}
               className={`min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
                 subTab === 'history'
-                  ? 'bg-[var(--hp-accent)] text-white'
+                  ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                   : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
@@ -255,7 +255,7 @@ export const HopXpPanel: React.FC<HopXpPanelProps> = ({
             onClick={() => setSubTab('rules')}
             className={`min-h-[36px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
               subTab === 'rules'
-                ? 'bg-[var(--hp-accent)] text-white'
+                ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                 : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
             }`}
           >
@@ -348,7 +348,7 @@ export const HopXpPanel: React.FC<HopXpPanelProps> = ({
                         title={isFeatured ? 'Unpin from profile' : 'Feature on profile (max 3)'}
                         className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors ${
                           isFeatured
-                            ? 'bg-[var(--hp-accent)] text-white'
+                            ? 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'
                             : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
                         }`}
                       >
