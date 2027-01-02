@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   Award,
   BellRing,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Coins,
   FileText,
@@ -523,6 +525,7 @@ export default function App() {
   const [feedTotalCount, setFeedTotalCount] = useState(0);
   const [feedHasMore, setFeedHasMore] = useState(false);
   const [loadingMoreFeed, setLoadingMoreFeed] = useState(false);
+  const [sidebarMoreOpen, setSidebarMoreOpen] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [myVideos, setMyVideos] = useState<VideoRecord[]>([]);
@@ -1257,58 +1260,41 @@ export default function App() {
 
   const mobileNavItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'communities', label: 'Communities', icon: Hash },
-    { id: 'pulse', label: 'Pulse', icon: Sparkles },
+    { id: 'communities', label: 'Groups', icon: Hash },
     { id: 'upload', label: 'Create', icon: PlusSquare },
     { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge },
     { id: 'profile', label: 'Profile', icon: User },
   ];
 
-  const desktopNavGroups: Array<{
-    heading: string;
-    items: Array<{ id: PrimaryTab; label: string; icon: typeof Home; badge?: string; badgeTone?: 'alert' | 'coin' }>;
+  const desktopPrimaryItems: Array<{
+    id: PrimaryTab;
+    label: string;
+    icon: typeof Home;
+    badge?: string;
+    badgeTone?: 'alert' | 'coin';
   }> = [
-    {
-      heading: 'Feed',
-      items: [
-        { id: 'home', label: 'Home', icon: Home },
-        { id: 'discover', label: 'Search & Trending', icon: Search },
-        { id: 'pulse', label: 'Pulse', icon: Sparkles },
-        { id: 'communities', label: 'Communities', icon: Hash },
-        { id: 'friends', label: 'Friends', icon: Users },
-        { id: 'live', label: 'HopPic LIVE', icon: Radio },
-      ],
-    },
-    {
-      heading: 'Rewards & Fun',
-      items: [
-        {
-          id: 'store',
-          label: 'HopStore',
-          icon: ShoppingBag,
-          badge: currentUser ? formatHopCoins(currentUser.hopCoins) : '1K+',
-          badgeTone: 'coin',
-        },
-        { id: 'challenges', label: 'HopChallenges', icon: Trophy },
-        { id: 'quests', label: 'Daily Quests', icon: ListChecks },
-        { id: 'leaderboard', label: 'Leaderboards', icon: Award },
-        { id: 'pets', label: 'HopPets', icon: PawPrint },
-        { id: 'ai', label: 'HopPic AI', icon: Sparkles },
-      ],
-    },
-    {
-      heading: 'Account',
-      items: [
-        { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge, badgeTone: 'alert' },
-        { id: 'profile', label: 'Profile', icon: User },
-        { id: 'upload', label: 'Create & Upload', icon: PlusSquare },
-        { id: 'settings', label: 'Settings', icon: Settings },
-        ...(canSeeStaff ? [{ id: 'staff' as PrimaryTab, label: 'Staff Dashboard', icon: Shield }] : []),
-      ],
-    },
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'discover', label: 'Discover', icon: Search },
+    { id: 'communities', label: 'Communities', icon: Hash },
+    { id: 'inbox', label: 'Inbox', icon: Inbox, badge: unreadBadge, badgeTone: 'alert' },
+    { id: 'pulse', label: 'Pulse', icon: Sparkles },
+    { id: 'live', label: 'LIVE', icon: Radio },
+    { id: 'profile', label: 'Profile', icon: User },
   ];
 
-  const desktopUtilityLinks: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+  const desktopSecondaryItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+    { id: 'friends', label: 'Friends', icon: Users },
+    { id: 'store', label: 'HopStore', icon: ShoppingBag },
+    { id: 'settings', label: 'Settings', icon: Settings },
+    ...(canSeeStaff ? [{ id: 'staff' as PrimaryTab, label: 'Staff Dashboard', icon: Shield }] : []),
+  ];
+
+  const desktopMoreItems: Array<{ id: PrimaryTab; label: string; icon: typeof Home }> = [
+    { id: 'challenges', label: 'HopChallenges', icon: Trophy },
+    { id: 'quests', label: 'Daily Quests', icon: ListChecks },
+    { id: 'leaderboard', label: 'Leaderboards', icon: Award },
+    { id: 'pets', label: 'HopPets', icon: PawPrint },
+    { id: 'ai', label: 'HopPic AI', icon: Sparkles },
     ...(canSeeDevStation ? [{ id: 'dev-station' as PrimaryTab, label: 'Dev Station', icon: Code2 }] : []),
     { id: 'appearance', label: 'Appearance Studio', icon: Layers },
     { id: 'promote', label: 'HopPic Promote', icon: Megaphone },
@@ -1319,39 +1305,121 @@ export default function App() {
     { id: 'legal', label: 'Legal & Policies', icon: FileText },
   ];
 
+  const isMoreTabActive = desktopMoreItems.some((item) => !soundLibraryOpen && activeTab === item.id);
+  const hasUnreadUpdates = Boolean(
+    updatesState &&
+      (currentUser
+        ? updatesState.hasUnacknowledged
+        : updatesState.latestUpdateVersion !== guestDismissedUpdateVer),
+  );
+
   return (
     <div className="hp-app-shell fixed inset-0 flex w-full flex-col lg:flex-row overflow-hidden bg-[var(--hp-bg)] text-[var(--hp-text)]">
       {/* DESKTOP LEFT SIDEBAR NAVIGATION */}
-      <aside className="hp-glass hidden lg:flex w-60 shrink-0 flex-col overflow-hidden border-r border-[var(--hp-border)] p-3.5">
-        <div className="shrink-0 px-1.5 pb-2">
-          <HopPicLogo size="md" showWordmark variant="badge" />
-          <p className="mt-1 text-xs text-[var(--hp-muted)]">Your world. One swipe away.</p>
-          {currentUser && (
+      <aside className="hidden lg:flex w-[228px] shrink-0 flex-col border-r border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-4">
+        <button
+          type="button"
+          onClick={() => {
+            setSoundLibraryOpen(false);
+            setActiveTab('home');
+          }}
+          className="mb-5 flex shrink-0 items-center px-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-accent)] rounded-lg"
+          aria-label="HopPic Home"
+        >
+          <HopPicLogo size="sm" showWordmark variant="badge" />
+        </button>
+
+        <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto no-scrollbar space-y-0.5 pr-0.5">
+          {desktopPrimaryItems.map((item) => {
+            const Icon = item.icon;
+            const active = !soundLibraryOpen && activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSoundLibraryOpen(false);
+                  if (item.id === 'profile') setViewingProfileId(null);
+                  setActiveTab(item.id);
+                }}
+                className={`group flex h-10 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[14px] transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                    : 'text-[var(--hp-muted)] font-medium hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-[var(--hp-text)]' : 'text-[var(--hp-muted)] group-hover:text-[var(--hp-text)]'}`} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge && (
+                  <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 font-mono-nums text-[10px] font-bold text-white leading-none">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="py-3 px-0.5">
             <button
               type="button"
               onClick={() => {
                 setSoundLibraryOpen(false);
-                setActiveTab('store');
+                setCreateOverlayOpen(true);
               }}
-              className="mt-2 flex w-full items-center justify-between rounded-lg border border-amber-500/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--hp-accent)] px-4 text-[13px] font-semibold text-[var(--hp-accent-text)] transition-opacity hover:opacity-90 active:scale-[0.98]"
             >
-              <span className="inline-flex items-center gap-1.5">
-                <Coins className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
-                <span className="font-mono-nums">{formatHopCoins(currentUser.hopCoins)}</span>
-              </span>
-              <span className="text-[10px] uppercase tracking-wider text-amber-700/80 dark:text-amber-100/80">HopCoins</span>
+              <PlusSquare className="h-4 w-4 shrink-0" />
+              <span>Create</span>
             </button>
-          )}
-        </div>
+          </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-3">
-          {desktopNavGroups.map((group) => (
-            <div key={group.heading}>
-              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]/85">
-                {group.heading}
-              </p>
-              <nav aria-label={group.heading === 'Feed' ? 'Primary navigation' : `${group.heading} navigation`} className="space-y-0.5">
-                {group.items.map((item) => {
+          <div className="border-t border-[var(--hp-border)] pt-2.5 space-y-0.5">
+            {desktopSecondaryItems.map((item) => {
+              const Icon = item.icon;
+              const active = !soundLibraryOpen && activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSoundLibraryOpen(false);
+                    setActiveTab(item.id);
+                  }}
+                  className={`group flex h-9 w-full items-center gap-3 rounded-xl px-2.5 text-[13px] transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                      : 'text-[var(--hp-muted)] font-medium hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setSidebarMoreOpen((v) => !v)}
+              aria-expanded={sidebarMoreOpen || isMoreTabActive}
+              className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
+                isMoreTabActive
+                  ? 'text-[var(--hp-text)] font-semibold'
+                  : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
+              }`}
+            >
+              <span>More</span>
+              {sidebarMoreOpen || isMoreTabActive ? (
+                <ChevronUp className="h-4 w-4 shrink-0" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              )}
+            </button>
+
+            {(sidebarMoreOpen || isMoreTabActive) && (
+              <div className="space-y-0.5 pb-1 pl-1">
+                {desktopMoreItems.map((item) => {
                   const Icon = item.icon;
                   const active = !soundLibraryOpen && activeTab === item.id;
                   return (
@@ -1360,149 +1428,94 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setSoundLibraryOpen(false);
-                        if (item.id === 'upload') {
-                          setCreateOverlayOpen(true);
-                          return;
-                        }
-                        if (item.id === 'profile') setViewingProfileId(null);
                         setActiveTab(item.id);
                       }}
-                      className={`group relative flex min-h-[34px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-[13px] font-medium transition-all whitespace-nowrap ${
+                      className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[var(--hp-brand-soft)] text-[var(--hp-text)] font-semibold'
-                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/70 hover:text-[var(--hp-text)]'
+                          ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
+                          : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/50 hover:text-[var(--hp-text)]'
                       }`}
                     >
-                      {active && (
-                        <span
-                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
-                          style={{ backgroundColor: 'var(--hp-accent)' }}
-                        />
-                      )}
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon
-                          className="h-4 w-4 shrink-0"
-                          style={active ? { color: 'var(--hp-accent)' } : undefined}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.badge && (
-                        <span
-                          className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono-nums text-[10px] font-bold ${
-                            item.badgeTone === 'alert'
-                              ? 'bg-rose-500 text-white'
-                              : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{item.label}</span>
                     </button>
                   );
                 })}
-              </nav>
-            </div>
-          ))}
-
-          <div className="border-t border-[var(--hp-border)] pt-2">
-            <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hp-muted)]/85">
-              Platform
-            </p>
-            <nav aria-label="Platform tools navigation" className="space-y-0.5">
-              {desktopUtilityLinks.map((item) => {
-                const Icon = item.icon;
-                const active = !soundLibraryOpen && activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSoundLibraryOpen(false);
-                      setActiveTab(item.id);
-                    }}
-                    className={`flex min-h-[30px] w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)] font-semibold'
-                        : 'text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+              </div>
+            )}
           </div>
-        </div>
+        </nav>
 
-        <div className="mt-2 shrink-0 space-y-1 border-t border-[var(--hp-border)] pt-2.5">
-          <button
-            type="button"
-            onClick={toggleThemeQuick}
-            aria-label={`Cycle theme (current: ${activeTheme})`}
-            className="flex min-h-[36px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-          >
-            <span className="flex items-center gap-2">
-              {activeTheme === 'white' ? (
-                <Sun className="h-3.5 w-3.5" />
-              ) : activeTheme === 'forest' ? (
-                <Trees className="h-3.5 w-3.5" />
-              ) : (
-                <Moon className="h-3.5 w-3.5" />
-              )}
-              <span>
-                Theme:{' '}
-                {activeTheme === 'charcoal'
-                  ? 'Grey & White'
-                  : activeTheme === 'white'
-                  ? 'White'
-                  : activeTheme === 'forest'
-                  ? 'Forest'
-                  : 'Sapphire'}
+        <div className="mt-2 shrink-0 space-y-2.5 border-t border-[var(--hp-border)] pt-3">
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setSoundLibraryOpen(false);
+                setActiveTab('store');
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]/60 hover:text-[var(--hp-text)]"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Coins className="h-3.5 w-3.5 text-amber-400" />
+                <span>HopCoins</span>
               </span>
-            </span>
-            <span className="text-[var(--hp-muted)]">Next</span>
-          </button>
+              <span className="font-mono-nums font-semibold text-[var(--hp-text)]">
+                {formatHopCoins(currentUser.hopCoins)}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setAndroidModalOpen(true)}
-            className="flex min-h-[36px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-          >
-            <Smartphone className="h-3.5 w-3.5" />
-            <span>Get Android &amp; iOS App</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setUpdatesOpen(true)}
-            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]"
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <BellRing className="h-3.5 w-3.5 shrink-0 text-[var(--hp-muted)]" />
-              <span className="truncate whitespace-nowrap">Updates &amp; Policies</span>
-            </span>
-            {updatesState &&
-              (currentUser
-                ? updatesState.hasUnacknowledged
-                : updatesState.latestUpdateVersion !== guestDismissedUpdateVer) && (
-                <span className="rounded bg-[var(--hp-accent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--hp-accent-text)]">
-                  NEW
-                </span>
+          <div className="flex items-center justify-between gap-1 px-0.5">
+            <button
+              type="button"
+              onClick={toggleThemeQuick}
+              aria-label={`Cycle theme (current: ${activeTheme})`}
+              title={`Theme: ${activeTheme === 'charcoal' ? 'Graphite & White' : activeTheme === 'white' ? 'White' : activeTheme === 'forest' ? 'Forest' : 'Sapphire'}`}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+            >
+              {activeTheme === 'white' ? (
+                <Sun className="h-4 w-4" />
+              ) : activeTheme === 'forest' ? (
+                <Trees className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
               )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSafetyModalTab('guidelines');
-              setSafetyModalOpen(true);
-            }}
-            className="flex min-h-[36px] w-full items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-xs font-medium text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Safety &amp; Guidelines</span>
-          </button>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAndroidModalOpen(true)}
+              aria-label="Get Android & iOS App"
+              title="Get Android & iOS App"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+            >
+              <Smartphone className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpdatesOpen(true)}
+              aria-label="Updates & Policies"
+              title="Updates & Policies"
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+            >
+              <BellRing className="h-4 w-4" />
+              {hasUnreadUpdates && (
+                <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[var(--hp-text)]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSafetyModalTab('guidelines');
+                setSafetyModalOpen(true);
+              }}
+              aria-label="Safety & Guidelines"
+              title="Safety & Guidelines"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
+            >
+              <ShieldCheck className="h-4 w-4" />
+            </button>
+          </div>
 
           {currentUser ? (
             <button
@@ -1512,19 +1525,19 @@ export default function App() {
                 setViewingProfileId(null);
                 setActiveTab('profile');
               }}
-              className="flex min-h-[42px] w-full items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
+              className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-3 text-left text-xs hover:bg-[var(--hp-surface-2)]"
             >
               <div className="min-w-0">
                 <div className="truncate font-semibold text-[var(--hp-text)]">@{currentUser.username}</div>
-                <div className="truncate text-[var(--hp-muted)]">{formatRoleLabel(currentUser.role)}</div>
+                <div className="truncate text-[11px] text-[var(--hp-muted)]">{formatRoleLabel(currentUser.role)}</div>
               </div>
-              <span className="shrink-0 font-semibold text-[var(--hp-text)]">Account</span>
+              <User className="h-4 w-4 shrink-0 text-[var(--hp-muted)]" />
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="min-h-[42px] w-full rounded-lg bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)]"
+              className="min-h-[40px] w-full rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface-2)] px-4 text-[13px] font-semibold text-[var(--hp-text)] transition hover:bg-[var(--hp-accent)] hover:text-[var(--hp-accent-text)]"
             >
               Sign In
             </button>
@@ -1656,7 +1669,7 @@ export default function App() {
                       }
                     }}
                     aria-label="Dismiss update notice"
-                    className="rounded-lg border border-white/15 px-2 py-1.5 text-[11px] text-[#B8E7FF] hover:bg-white/10 hover:text-white"
+                    className="rounded-lg border border-[var(--hp-border)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
                   >
                     Dismiss
                   </button>
@@ -1669,9 +1682,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setUpdatesOpen(true)}
-                  className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#00CFFF]/55 bg-[#071426]/92 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md transition hover:border-[#00CFFF] hover:bg-[#0d2749]"
+                  className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--hp-text)] shadow-lg transition hover:bg-[var(--hp-surface-2)]"
                 >
-                  <BellRing className="h-3.5 w-3.5 text-[#00CFFF]" />
+                  <BellRing className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
                   <span>Policy Update — Review</span>
                 </button>
               </div>
@@ -2219,15 +2232,15 @@ export default function App() {
         )}
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (solid opaque flex sibling — never overlays or bleeds content behind) */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (solid opaque 5-tab bar — clean Graphite & White) */}
       <nav
         aria-label="Mobile primary navigation"
         className={`hp-mobile-nav shrink-0 z-40 ${
           activeTab === 'inbox' && mobileInConversation ? 'hidden' : 'grid'
-        } grid-cols-6 items-center lg:hidden ${
+        } grid-cols-5 items-center lg:hidden ${
           !soundLibraryOpen && activeTab === 'home' && videos.length > 0
-            ? 'border-t border-white/15 bg-[#000000] text-white'
-            : 'border-t border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)]'
+            ? 'border-t border-white/10 bg-[#0C0D0F] text-white'
+            : 'border-t border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)]'
         }`}
       >
         {mobileNavItems.map((item) => {
@@ -2238,6 +2251,7 @@ export default function App() {
             <button
               key={item.id}
               type="button"
+              aria-label={item.id === 'upload' ? 'Create' : undefined}
               onClick={() => {
                 setSoundLibraryOpen(false);
                 if (item.id === 'upload') {
@@ -2252,18 +2266,18 @@ export default function App() {
                   ? 'text-white'
                   : overlayNav
                   ? active
-                    ? 'text-[#00CFFF] font-semibold drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
-                    : 'text-white/75 hover:text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                    ? 'text-white font-semibold'
+                    : 'text-white/55 hover:text-white'
                   : active
-                  ? 'text-[var(--hp-brand-strong)] font-semibold'
+                  ? 'text-[var(--hp-text)] font-semibold'
                   : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
               }`}
             >
               {active && item.id !== 'upload' && (
-                <span className="absolute top-0 h-[2.5px] w-8 rounded-b-full bg-[var(--hp-brand-strong)] transition-all" />
+                <span className={`absolute top-0 h-[2px] w-7 rounded-b-full transition-all ${overlayNav ? 'bg-white' : 'bg-[var(--hp-text)]'}`} />
               )}
               {item.id === 'upload' ? (
-                <span className="flex h-8 w-11 items-center justify-center rounded-xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-sm transition-transform">
+                <span className={`flex h-9 w-12 items-center justify-center rounded-xl shadow-sm transition-transform ${overlayNav ? 'bg-white text-[#121315]' : 'bg-[var(--hp-accent)] text-[var(--hp-accent-text)]'}`}>
                   <Icon className="h-5 w-5" />
                 </span>
               ) : (
@@ -2469,14 +2483,14 @@ export default function App() {
           aria-label="2026 Wrapped prompt"
           className="fixed inset-0 z-[125] flex items-center justify-center bg-[#040c18]/80 p-4 backdrop-blur-md"
         >
-          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#00CFFF]/45 bg-gradient-to-br from-[#071426] via-[#0d223e] to-[#081931] p-6 text-center text-white shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1677FF] to-[#00CFFF] shadow-lg">
-              <Gift className="h-7 w-7 text-[#071426]" />
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-6 text-center text-[var(--hp-text)] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--hp-accent)] text-[var(--hp-accent-text)] shadow-lg">
+              <Gift className="h-7 w-7" />
             </div>
-            <h2 className="mt-4 font-display text-2xl font-extrabold tracking-tight">
+            <h2 className="mt-4 font-display text-2xl font-bold tracking-tight">
               Your 2026 Wrapped is ready
             </h2>
-            <p className="mt-2 text-sm text-[#B8E7FF]/85">
+            <p className="mt-2 text-sm text-[var(--hp-muted)]">
               Do you want to see your 2026 HopPic Wrapped right now? It includes chill music and a locked snapshot of your year. This prompt will only show once.
             </p>
             <div className="mt-6 grid grid-cols-2 gap-3">
@@ -2495,7 +2509,7 @@ export default function App() {
                   }).catch(() => {});
                   applyUserUpdate({ ...currentUser, wrappedDecision2026: 'declined' });
                 }}
-                className="min-h-[44px] rounded-xl border border-[#123B68] bg-[#0a1d36] px-4 text-sm font-bold text-[#B8E7FF] transition hover:bg-[#123B68]"
+                className="min-h-[44px] rounded-xl border border-[var(--hp-border)] bg-[var(--hp-bg)] px-4 text-sm font-semibold text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
               >
                 No thanks
               </button>
@@ -2515,7 +2529,7 @@ export default function App() {
                   }).catch(() => {});
                   applyUserUpdate({ ...currentUser, wrappedDecision2026: 'accepted' });
                 }}
-                className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#1677FF] to-[#00CFFF] px-4 text-sm font-extrabold text-[#071426] shadow-lg transition hover:opacity-95"
+                className="min-h-[44px] rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)] shadow-lg transition hover:opacity-90"
               >
                 Yes, show it
               </button>

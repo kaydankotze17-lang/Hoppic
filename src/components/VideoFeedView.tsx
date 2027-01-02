@@ -1825,7 +1825,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
           <div
             role="group"
             aria-label="Comments panel height"
-            className="flex items-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)]/70 p-0.5 text-[10px]"
+            className="flex xl:hidden items-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)]/70 p-0.5 text-[10px]"
           >
             {(['compact', 'standard', 'tall'] as const).map((mode) => (
               <button
@@ -1842,16 +1842,6 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               </button>
             ))}
           </div>
-          {!commentsOpenMobile && (
-            <button
-              type="button"
-              onClick={() => setCommentsCollapsedDesktop(true)}
-              aria-label="Collapse comments panel"
-              className="hidden xl:flex h-8 w-8 items-center justify-center rounded-lg text-[var(--hp-muted)] hover:bg-[var(--hp-surface-2)]"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          )}
           {commentsOpenMobile && (
             <button
               type="button"
@@ -2117,11 +2107,12 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
   );
 
   return (
-    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--hp-bg)]">
-      {/* Desktop Stage + Right Conversation Dock (Full-Screen) */}
-      <div className="flex h-full w-full items-center justify-center gap-0 lg:gap-4 lg:p-0">
+    <div className="relative flex h-full w-full overflow-hidden bg-[var(--hp-bg)]">
+      {/* Desktop Cinema Stage + Full-Height Right Comments Dock */}
+      <div className="flex h-full w-full min-w-0 items-center overflow-hidden">
+        <div className="relative flex h-full min-w-0 flex-1 items-center justify-center gap-5 bg-[var(--hp-bg)] lg:bg-[#0C0D0F] lg:px-6 lg:py-4">
         <div
-          className={`relative h-full w-full overflow-hidden lg:h-full lg:max-h-none lg:w-auto lg:min-w-[min(100%,calc(100vh*9/16))] lg:flex-1 lg:max-w-[calc(100vh*9/16)] lg:rounded-none lg:border-0 ${
+          className={`relative h-full w-full overflow-hidden lg:flex-none lg:h-[min(100%,calc(100vh-2rem))] lg:w-auto lg:max-w-full lg:aspect-[9/16] lg:rounded-2xl lg:border lg:border-white/10 lg:shadow-[0_24px_80px_rgba(0,0,0,0.65)] ${
             videos.length > 0 ? 'bg-black' : 'bg-[var(--hp-surface)]'
           }`}
         >
@@ -2214,7 +2205,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenDiscover()}
-                    className={`hidden sm:inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`hidden sm:inline-flex lg:hidden min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       videos.length > 0
                         ? 'text-white/80 hover:bg-white/10 hover:text-white'
                         : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
@@ -2227,7 +2218,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenCommunities}
-                    className={`hidden sm:inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`hidden sm:inline-flex lg:hidden min-h-[28px] shrink-0 items-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       videos.length > 0
                         ? 'text-white/80 hover:bg-white/10 hover:text-white'
                         : 'text-[var(--hp-muted)] hover:text-[var(--hp-text)]'
@@ -2261,11 +2252,11 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                     title="HopMoments"
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
                       videos.length > 0
-                        ? 'border border-[#00CFFF]/40 bg-black/50 text-white backdrop-blur-md hover:bg-black/70'
+                        ? 'border border-white/15 bg-black/50 text-white backdrop-blur-md hover:bg-black/70'
                         : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)]'
                     }`}
                   >
-                    <Sparkles className="h-4 w-4 text-[#00CFFF]" />
+                    <Sparkles className="h-4 w-4 text-white/90" />
                   </button>
                 )}
                 {onTopicChange && (
@@ -2917,7 +2908,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                             if (parentIdx >= 0) scrollToIndex(parentIdx);
                             else onOpenCreatorProfile(video.replyToSnapshot!.creatorId);
                           }}
-                          className="pointer-events-auto mb-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[#75AFFF]/35 bg-[#071426]/85 px-2.5 py-1 text-[11px] font-medium text-[#B8E7FF] backdrop-blur-md"
+                          className="pointer-events-auto mb-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-white/20 bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur-md"
                         >
                           <Repeat2 className="h-3 w-3 shrink-0" />
                           <span className="truncate">
@@ -2933,7 +2924,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               key={collab.userId}
                               type="button"
                               onClick={() => onOpenCreatorProfile(collab.userId)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#00CFFF]/35 bg-[#071426]/85 px-2 py-0.5 text-[11px] font-semibold text-[#B8E7FF] backdrop-blur-sm hover:bg-[#123B68]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm hover:bg-white/15"
                             >
                               <span>Collab · @{collab.username}</span>
                               {collab.roleLabel && <span className="text-white/70">({collab.roleLabel})</span>}
@@ -2946,9 +2937,9 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setCommentsOpenMobile(true)}
-                          className="pointer-events-auto mb-2 block max-w-sm rounded-xl border border-[#75AFFF]/35 bg-[#071426]/85 px-3 py-2 text-left text-xs text-white backdrop-blur-md"
+                          className="pointer-events-auto mb-2 block max-w-sm rounded-xl border border-white/20 bg-black/75 px-3 py-2 text-left text-xs text-white backdrop-blur-md"
                         >
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#00CFFF]">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-white/70">
                             {video.creatorPrompt.postType === 'prompt' ? 'Community Prompt' : 'Creator Question'}
                           </div>
                           <div className="mt-0.5 font-medium">{video.creatorPrompt.promptText}</div>
@@ -2961,8 +2952,8 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         const hasVoted = Boolean(poll.viewerVotedOptionId);
                         const showResults = !open || hasVoted || poll.showResultsBeforeVote;
                         return (
-                          <div className="pointer-events-auto mb-2.5 max-w-sm rounded-xl border border-[#75AFFF]/35 bg-[#071426]/90 p-3 text-white backdrop-blur-md">
-                            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-[#00CFFF]">
+                          <div className="pointer-events-auto mb-2.5 max-w-sm rounded-xl border border-white/20 bg-black/80 p-3 text-white backdrop-blur-md">
+                            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-white/75">
                               <span>{poll.postType === 'quiz' ? 'Interactive Quiz' : 'Live Poll'}</span>
                               <span className="font-mono-nums text-white/75">
                                 {poll.totalVotes} {poll.totalVotes === 1 ? 'vote' : 'votes'} · {open ? 'Open' : 'Closed'}
@@ -2980,19 +2971,19 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                                     onClick={() => void handleVotePoll(video, opt.id)}
                                     className={`relative flex w-full items-center justify-between overflow-hidden rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
                                       selected
-                                        ? 'border-[#00CFFF] bg-[#1677FF]/35 font-semibold'
+                                        ? 'border-white bg-white/20 font-semibold'
                                         : 'border-white/15 bg-white/5 hover:bg-white/10'
                                     }`}
                                   >
                                     {showResults && (
                                       <span
-                                        className="pointer-events-none absolute inset-y-0 left-0 bg-[#1677FF]/25"
+                                        className="pointer-events-none absolute inset-y-0 left-0 bg-white/15"
                                         style={{ width: `${opt.pct}%` }}
                                       />
                                     )}
                                     <span className="relative z-10 truncate">{opt.label}</span>
                                     {showResults && (
-                                      <span className="relative z-10 font-mono-nums text-[11px] text-[#B8E7FF]">
+                                      <span className="relative z-10 font-mono-nums text-[11px] text-white/85">
                                         {opt.pct}%
                                       </span>
                                     )}
@@ -3023,7 +3014,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               className="h-8 w-8 rounded-full object-cover ring-1 ring-white/45"
                             />
                           ) : (
-                            <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-[#0C2545] text-xs font-bold text-white">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-[#23262B] text-xs font-bold text-white">
                               {(video.creatorDisplayName || video.creatorUsername || 'H').slice(0, 1).toUpperCase()}
                             </span>
                           )}
@@ -3062,7 +3053,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                       )}
 
                       {video.hashtags.length > 0 && (
-                        <p className="mt-1 text-[11px] font-medium text-[#B8E7FF]/90 truncate">
+                        <p className="mt-1 text-[11px] font-medium text-white/75 truncate">
                           {video.hashtags.map((h) => `#${h}`).join(' · ')}
                         </p>
                       )}
@@ -3072,7 +3063,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                           <div
                             role="toolbar"
                             aria-label="Live video reactions and Creator Kudos"
-                            className="mb-2 max-w-[330px] rounded-2xl border border-[#75AFFF]/35 bg-[#071426]/95 p-2 backdrop-blur-md shadow-2xl"
+                            className="mb-2 max-w-[330px] rounded-2xl border border-white/20 bg-[#18191C]/95 p-2 backdrop-blur-md shadow-2xl"
                           >
                             <div className="flex flex-wrap items-center gap-1">
                               {CONTENT_REACTION_TYPES.map((rType) => {
@@ -3086,7 +3077,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                                     onClick={() => void handleLiveReaction(video, rType)}
                                     aria-label={`React ${meta.label}`}
                                     className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs transition-colors ${
-                                      selected ? 'bg-[#1677FF] text-white' : 'text-white/90 hover:bg-white/10'
+                                      selected ? 'bg-white text-[#121315]' : 'text-white/90 hover:bg-white/10'
                                     }`}
                                   >
                                     <span>{meta.emoji}</span>
@@ -3096,7 +3087,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                               })}
                             </div>
                             <div className="mt-2 border-t border-white/10 pt-1.5">
-                              <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#B8E7FF]">
+                              <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-white/65">
                                 Send Free Creator Kudos ({video.kudosSummary?.totalCount || 0})
                               </div>
                               <div className="mt-1 flex flex-wrap gap-1">
@@ -3111,7 +3102,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                                       onClick={() => void handleToggleKudos(video, kType)}
                                       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors ${
                                         active
-                                          ? 'border-[#00CFFF] bg-[#1677FF]/45 text-white'
+                                          ? 'border-white bg-white text-[#121315]'
                                           : 'border-white/15 bg-white/5 text-white/85 hover:bg-white/15'
                                       }`}
                                     >
@@ -3211,7 +3202,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
                         className="absolute inset-x-0 bottom-0 z-20 h-[6px] cursor-pointer bg-white/15"
                       >
                         <div
-                          className="h-full bg-gradient-to-r from-[#00CFFF] to-[#75AFFF] transition-[width] duration-150"
+                          className="h-full bg-white/90 transition-[width] duration-150"
                           style={{ width: `${progressById[video.id] || 0}%` }}
                         />
                       </div>
@@ -3308,7 +3299,7 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
               <button
                 type="button"
                 onClick={handleUndoLastHidden}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-[#60a5fa] hover:bg-white/25"
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25"
               >
                 <RotateCcw className="h-3 w-3" />
                 Undo
@@ -3319,130 +3310,138 @@ export const VideoFeedView: React.FC<VideoFeedViewProps> = ({
 
         {/* DESKTOP UP/DOWN VIDEO STEPPER CONTROLS */}
         {videos.length > 1 && (
-          <div className="hidden lg:flex flex-col gap-2">
+          <div className="hidden lg:flex w-16 shrink-0 flex-col items-center gap-3">
             <button
               type="button"
               onClick={() => scrollToIndex(clampedIndex - 1)}
               disabled={clampedIndex === 0}
               aria-label="Previous video"
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] disabled:opacity-35"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)] disabled:opacity-30"
             >
               <ChevronUp className="h-5 w-5" />
             </button>
-            <div className="text-center font-mono-nums text-xs text-[var(--hp-muted)]">
-              {clampedIndex + 1}/
-              {(totalVideosCount && totalVideosCount > videos.length
-                ? totalVideosCount
-                : videos.length
-              ).toLocaleString()}
+            <div className="flex flex-col items-center gap-1 font-mono-nums text-[11px] leading-none">
+              <span className="font-semibold text-[var(--hp-text)]">
+                {(clampedIndex + 1).toLocaleString()}
+              </span>
+              <span className="h-px w-6 bg-[var(--hp-border-strong)]" />
+              <span className="text-[var(--hp-muted)] whitespace-nowrap">
+                {(totalVideosCount && totalVideosCount > videos.length
+                  ? totalVideosCount
+                  : videos.length
+                ).toLocaleString()}
+              </span>
             </div>
             <button
               type="button"
               onClick={() => scrollToIndex(clampedIndex + 1)}
               disabled={clampedIndex >= videos.length - 1}
               aria-label="Next video"
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-surface-2)] disabled:opacity-35"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-text)] transition-colors hover:bg-[var(--hp-surface-2)] disabled:opacity-30"
             >
               <ChevronDown className="h-5 w-5" />
             </button>
           </div>
         )}
 
-        {/* DESKTOP FLOATING RIGHT DOCK: TRANSLUCENT COMMENTS + SPONSORED CARD */}
-        {currentVideo && !feedRestricted && (
-          commentsCollapsedDesktop ? (
-            <div className="hidden xl:flex flex-col items-center gap-2">
+        {/* COLLAPSED COMMENTS RE-OPEN PILL (EDGE-DOCKED) */}
+        {currentVideo && !feedRestricted && commentsCollapsedDesktop && (
+          <button
+            type="button"
+            onClick={() => setCommentsCollapsedDesktop(false)}
+            className="hidden xl:flex absolute right-4 top-4 z-30 min-h-[40px] items-center gap-2 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--hp-text)] shadow-lg transition-colors hover:bg-[var(--hp-surface-2)]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <MessageCircle className="h-4 w-4" />
+            <span>Comments ({comments.length})</span>
+          </button>
+        )}
+        </div>
+
+        {/* DESKTOP FULL-HEIGHT FLUSH-RIGHT COMMENTS DOCK */}
+        {currentVideo && !feedRestricted && !commentsCollapsedDesktop && (
+          <aside className="hidden xl:flex h-full w-[380px] 2xl:w-[410px] shrink-0 flex-col border-l border-[var(--hp-border)] bg-[var(--hp-surface)]">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--hp-border)] px-4 py-3 text-xs text-[var(--hp-muted)]">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-[var(--hp-text)] truncate">{currentVideo.title}</div>
+                <div className="mt-0.5 truncate">
+                  {(currentVideo.sourceAttribution || '').replace(/^(External|YouTube)\s*·\s*/i, '') || `@${currentVideo.creatorUsername}`}
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setCommentsCollapsedDesktop(false)}
-                className="hp-panel-surface flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--hp-border-strong)] px-3.5 py-2 text-xs font-semibold text-[var(--hp-text)] shadow-lg"
+                onClick={() => setCommentsCollapsedDesktop(true)}
+                aria-label="Hide comments panel"
+                title="Hide comments"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--hp-muted)] transition-colors hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
               >
-                <ChevronLeft className="h-4 w-4" />
-                <MessageCircle className="h-4 w-4" />
-                <span>Comments ({comments.length})</span>
+                <X className="h-4 w-4" />
               </button>
             </div>
-          ) : (
-            <div className="hidden xl:flex flex-col gap-3">
-              <aside
-                className={`hp-panel-surface flex w-[360px] flex-col overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] shadow-2xl transition-all ${
-                  commentHeight === 'compact'
-                    ? 'h-[430px]'
-                    : commentHeight === 'tall'
-                    ? 'h-[calc(100vh-2rem)] max-h-[840px]'
-                    : 'h-[620px] max-h-[calc(100vh-3rem)]'
-                }`}
-              >
-                <div className="border-b border-[var(--hp-border)] px-4 py-2.5 text-xs text-[var(--hp-muted)]">
-                  <div className="font-semibold text-[var(--hp-text)] truncate">{currentVideo.title}</div>
-                  <div className="mt-0.5 truncate">{(currentVideo.sourceAttribution || '').replace(/^(External|YouTube)\s*·\s*/i, '')}</div>
-                </div>
-                <div className="flex-1 overflow-hidden">{ConversationPanel}</div>
-              </aside>
+            <div className="flex-1 min-h-0 overflow-hidden">{ConversationPanel}</div>
 
-              {sponsoredPlacement && !sponsoredDismissed && (
-                <div className="hp-panel-surface w-[360px] rounded-2xl border border-[var(--hp-border-strong)] p-3.5 text-xs shadow-lg">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--hp-brand)]">
-                      {sponsoredPlacement.label} · @{sponsoredPlacement.promotion.creatorUsername}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSponsoredDismissed(true)}
-                      aria-label="Hide sponsored card"
-                      className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <p className="mt-1 font-medium text-[var(--hp-text)] truncate">
-                    {sponsoredPlacement.promotion.promotionTitle}
-                  </p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const idx = videos.findIndex((v) => v.id === sponsoredPlacement.video.id);
-                        if (idx >= 0) scrollToIndex(idx);
-                        else onOpenCreatorProfile(sponsoredPlacement.promotion.creatorId);
-                      }}
-                      className="min-h-[32px] rounded-lg bg-[var(--hp-brand)] px-3 text-[11px] font-medium text-white"
-                    >
-                      Watch Creator Clip
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAdReportOpen((v) => !v)}
-                      className="min-h-[32px] rounded-lg border border-[var(--hp-border)] px-2.5 text-[11px] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
-                    >
-                      Report ad
-                    </button>
-                  </div>
-                  {adReportSent && (
-                    <p className="mt-1.5 text-[11px] text-emerald-400">Ad report submitted for review.</p>
-                  )}
-                  {adReportOpen && (
-                    <div className="mt-2 space-y-2 border-t border-[var(--hp-border)] pt-2">
-                      <input
-                        type="text"
-                        value={adReportReason}
-                        onChange={(e) => setAdReportReason(e.target.value)}
-                        className="w-full min-h-[32px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-bg)] px-2.5 text-[11px]"
-                        placeholder="Why report this sponsored clip?"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleSubmitAdReport(sponsoredPlacement.promotion.id)}
-                        className="min-h-[30px] rounded-lg border border-[var(--hp-border-strong)] px-2.5 text-[11px] font-medium"
-                      >
-                        Submit Ad Report
-                      </button>
-                    </div>
-                  )}
+            {sponsoredPlacement && !sponsoredDismissed && (
+              <div className="border-t border-[var(--hp-border)] bg-[var(--hp-bg)]/70 p-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--hp-text)]">
+                    {sponsoredPlacement.label} · @{sponsoredPlacement.promotion.creatorUsername}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSponsoredDismissed(true)}
+                    aria-label="Hide sponsored card"
+                    className="text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              )}
-            </div>
-          )
+                <p className="mt-1 font-medium text-[var(--hp-muted)] truncate">
+                  {sponsoredPlacement.promotion.promotionTitle}
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idx = videos.findIndex((v) => v.id === sponsoredPlacement.video.id);
+                      if (idx >= 0) scrollToIndex(idx);
+                      else onOpenCreatorProfile(sponsoredPlacement.promotion.creatorId);
+                    }}
+                    className="min-h-[32px] rounded-lg bg-[var(--hp-accent)] px-3 text-[11px] font-semibold text-[var(--hp-accent-text)]"
+                  >
+                    Watch Creator Clip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdReportOpen((v) => !v)}
+                    className="min-h-[32px] rounded-lg border border-[var(--hp-border)] px-2.5 text-[11px] text-[var(--hp-muted)] hover:text-[var(--hp-text)]"
+                  >
+                    Report ad
+                  </button>
+                </div>
+                {adReportSent && (
+                  <p className="mt-1.5 text-[11px] text-emerald-400">Ad report submitted for review.</p>
+                )}
+                {adReportOpen && (
+                  <div className="mt-2 space-y-2 border-t border-[var(--hp-border)] pt-2">
+                    <input
+                      type="text"
+                      value={adReportReason}
+                      onChange={(e) => setAdReportReason(e.target.value)}
+                      className="w-full min-h-[32px] rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 text-[11px]"
+                      placeholder="Why report this sponsored clip?"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSubmitAdReport(sponsoredPlacement.promotion.id)}
+                      className="min-h-[30px] rounded-lg border border-[var(--hp-border-strong)] px-2.5 text-[11px] font-medium"
+                    >
+                      Submit Ad Report
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
         )}
       </div>
 

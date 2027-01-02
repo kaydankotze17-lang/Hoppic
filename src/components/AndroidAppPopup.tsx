@@ -126,7 +126,9 @@ export const AndroidAppPopup: React.FC<AndroidAppPopupProps> = ({
     };
   }, [appInfo, visitorPlatform]);
 
-  const showTimedPopup = delayElapsed && !dismissed && !isInstalled && !isNativeWrapper && !modalOpen;
+  // Never interrupt viewing with an unsolicited timer popup; the app download modal
+  // stays one click away in the sidebar footer and Settings.
+  const showTimedPopup = false;
 
   return (
     <>

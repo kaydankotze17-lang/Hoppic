@@ -478,17 +478,17 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
               setEffectsDrawerOpen(false);
               setScreen('camera');
             }}
-            className="flex h-20 flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#121926] text-white transition hover:bg-[#1a2436] active:scale-[0.98]"
+            className="flex h-20 flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#18191C] text-white transition hover:bg-[#23262B] active:scale-[0.98]"
           >
-            <Camera className="h-6 w-6 text-[#00CFFF]" />
+            <Camera className="h-6 w-6 text-white" />
             <span className="text-xs font-bold">Open Camera</span>
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex h-20 flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#121926] text-white transition hover:bg-[#1a2436] active:scale-[0.98]"
+            className="flex h-20 flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-[#18191C] text-white transition hover:bg-[#23262B] active:scale-[0.98]"
           >
-            <Upload className="h-6 w-6 text-emerald-400" />
+            <Upload className="h-6 w-6 text-white/85" />
             <span className="text-xs font-bold">Choose from Device</span>
           </button>
         </div>
@@ -502,7 +502,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
             <button
               type="button"
               onClick={() => setEffectsDrawerOpen((v) => !v)}
-              className="text-[11px] font-semibold text-[#00CFFF]"
+              className="text-[11px] font-semibold text-white/85 hover:text-white"
             >
               {effectsDrawerOpen ? 'Hide all' : `All ${FACE_FILTERS.length} filters`}
             </button>
@@ -516,7 +516,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   type="button"
                   onClick={() => setActiveFilterId(f.id)}
                   className={`flex flex-col items-center gap-1 rounded-xl border p-1 transition ${
-                    active ? 'border-[#00CFFF] bg-[#00CFFF]/10' : 'border-white/5 bg-[#101622] hover:border-white/20'
+                    active ? 'border-white bg-white/12' : 'border-white/5 bg-[#18191C] hover:border-white/20'
                   }`}
                 >
                   <FilterThumbnail filter={f} size="sm" />
@@ -541,7 +541,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
               >
                 {t}
                 {mediaTab === t && (
-                  <span className="absolute inset-x-0 -bottom-[9px] h-[2px] rounded-full bg-[#00CFFF]" />
+                  <span className="absolute inset-x-0 -bottom-[9px] h-[2px] rounded-full bg-white" />
                 )}
               </button>
             ))}
@@ -597,7 +597,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   <span
                     className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 text-[11px] font-bold ${
                       selected
-                        ? 'border-white bg-[#00CFFF] text-[#06101f]'
+                        ? 'border-white bg-white text-[#121315]'
                         : 'border-white/90 bg-black/40 text-transparent'
                     }`}
                   >
@@ -640,7 +640,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-white/10 bg-[#06090f] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+        <div className="flex items-center justify-between border-t border-white/10 bg-[#121315] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           <button
             type="button"
             onClick={() => {
@@ -652,7 +652,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           >
             <span
               className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
-                selectMultiple ? 'border-[#00CFFF] bg-[#00CFFF] text-[#06101f]' : 'border-white/75'
+                selectMultiple ? 'border-white bg-white text-[#121315]' : 'border-white/75'
               }`}
             >
               {selectMultiple && <Check className="h-3 w-3" />}
@@ -663,7 +663,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           <button
             type="button"
             onClick={handleNextFromPicker}
-            className="min-h-[42px] rounded-xl bg-[#1677FF] px-6 text-xs font-bold text-white hover:brightness-110"
+            className="min-h-[42px] rounded-xl bg-white px-6 text-xs font-semibold text-[#121315] hover:opacity-90"
           >
             {selectedIds.length > 0 ? `Next (${selectedIds.length})` : 'Next'}
           </button>
@@ -679,7 +679,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
     <div
       role="dialog"
       aria-label="Live Camera Recorder"
-      className="hp-page-enter fixed inset-0 z-[70] flex h-[100dvh] flex-col overflow-hidden bg-[#06101f] text-white"
+      className="hp-page-enter fixed inset-0 z-[70] flex h-[100dvh] flex-col overflow-hidden bg-[#0C0D0F] text-white"
     >
       {hiddenFileInput}
 
@@ -707,7 +707,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           {segments.map((seg, i) => (
             <div
               key={`seg_${i}`}
-              className="h-full border-r border-black/60 bg-[#00CFFF]"
+              className="h-full border-r border-black/60 bg-white"
               style={{ width: `${Math.min(100, (seg.durationSec / Math.max(1, maxDurationSec)) * 100)}%` }}
             />
           ))}
@@ -737,7 +737,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
             }}
             className="inline-flex min-h-[38px] max-w-[190px] items-center gap-2 rounded-xl bg-black/45 px-3.5 text-xs font-semibold text-white hover:bg-black/60"
           >
-            <Music2 className="h-4 w-4 shrink-0 text-[#00CFFF]" />
+            <Music2 className="h-4 w-4 shrink-0 text-white" />
             <span className="truncate">{selectedSoundTitle === 'Original Audio' ? 'Add Sound' : selectedSoundTitle}</span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
           </button>
@@ -786,7 +786,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           className="flex flex-col items-center gap-0.5 text-white"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40">
-            <Timer className={`h-5 w-5 ${timerSec > 0 ? 'text-[#00CFFF]' : ''}`} />
+            <Timer className={`h-5 w-5 ${timerSec > 0 ? 'text-white' : 'text-white/75'}`} />
           </span>
           <span className="text-[10px] font-semibold">{timerSec > 0 ? `${timerSec}s` : 'Timer'}</span>
         </button>
@@ -800,7 +800,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           className="flex flex-col items-center gap-0.5 text-white"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/40">
-            <Gauge className={`h-5 w-5 ${speed !== 1 ? 'text-[#00CFFF]' : ''}`} />
+            <Gauge className={`h-5 w-5 ${speed !== 1 ? 'text-white' : 'text-white/75'}`} />
           </span>
           <span className="text-[10px] font-semibold">{speed}x</span>
         </button>
@@ -813,7 +813,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
           <button
             type="button"
             onClick={() => void startCamera(facingMode)}
-            className="rounded-lg bg-[#1677FF] px-3.5 py-1.5 text-xs font-bold text-white"
+            className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-[#121315]"
           >
             Retry Camera
           </button>
@@ -822,10 +822,10 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
 
       {/* Sound Picker Drawer */}
       {soundDrawerOpen && (
-        <div className="absolute inset-x-3 bottom-44 z-20 max-h-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#091526]/95 p-3">
+        <div className="absolute inset-x-3 bottom-44 z-20 max-h-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#18191C]/95 p-3 backdrop-blur-md">
           <div className="mb-2 flex items-center justify-between text-xs font-bold">
             <span>Select Sound</span>
-            <button type="button" onClick={() => setSoundDrawerOpen(false)} className="text-[#00CFFF]">
+            <button type="button" onClick={() => setSoundDrawerOpen(false)} className="text-white/90 hover:text-white">
               Done
             </button>
           </div>
@@ -839,7 +839,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   setSoundDrawerOpen(false);
                 }}
                 className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs ${
-                  selectedSoundTitle === s.title ? 'bg-[#1677FF]/25 text-[#7cc4ff] font-bold' : 'hover:bg-white/10'
+                  selectedSoundTitle === s.title ? 'bg-white text-[#121315] font-semibold' : 'hover:bg-white/10'
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
@@ -855,10 +855,10 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
 
       {/* Real Illustrated Face Filters Grid Drawer (NO horizontal scroll, NO flat gradients!) */}
       {effectsDrawerOpen && (
-        <div className="absolute inset-x-3 bottom-44 z-20 max-h-[42dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#091526]/96 p-3">
+        <div className="absolute inset-x-3 bottom-44 z-20 max-h-[42dvh] overflow-y-auto rounded-2xl border border-white/15 bg-[#18191C]/96 p-3 backdrop-blur-md">
           <div className="mb-2.5 flex items-center justify-between">
             <span className="text-xs font-bold">Face Filters & Effects</span>
-            <button type="button" onClick={() => setEffectsDrawerOpen(false)} className="text-xs font-semibold text-[#00CFFF]">
+            <button type="button" onClick={() => setEffectsDrawerOpen(false)} className="text-xs font-semibold text-white/90 hover:text-white">
               Done
             </button>
           </div>
@@ -868,8 +868,8 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                 key={c.id}
                 type="button"
                 onClick={() => setFilterCat(c.id)}
-                className={`min-h-[32px] rounded-lg text-[11px] font-bold transition ${
-                  filterCat === c.id ? 'bg-[#1677FF] text-white' : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                className={`min-h-[32px] rounded-lg text-[11px] font-semibold transition ${
+                  filterCat === c.id ? 'bg-white text-[#121315]' : 'bg-white/10 text-white/75 hover:bg-white/15'
                 }`}
               >
                 {c.label}
@@ -885,7 +885,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
                   type="button"
                   onClick={() => setActiveFilterId(f.id)}
                   className={`flex flex-col items-center gap-1 rounded-xl border p-1 transition ${
-                    active ? 'border-[#00CFFF] bg-[#00CFFF]/15' : 'border-white/5 bg-white/[0.04] hover:border-white/20'
+                    active ? 'border-white bg-white/15' : 'border-white/5 bg-white/[0.04] hover:border-white/20'
                   }`}
                 >
                   <FilterThumbnail filter={f} size="sm" />
@@ -906,7 +906,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
               type="button"
               onClick={() => setDurationMode(m.id)}
               className={`min-h-[32px] rounded-xl px-3.5 text-xs font-bold transition ${
-                durationMode === m.id ? 'bg-white text-[#06101f]' : 'bg-black/35 text-white/90 hover:bg-black/50'
+                durationMode === m.id ? 'bg-white text-[#121315]' : 'bg-black/35 text-white/90 hover:bg-black/50'
               }`}
             >
               {m.label}
@@ -923,8 +923,8 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
             }}
             className="flex flex-col items-center gap-1"
           >
-            <span className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${effectsDrawerOpen ? 'border-[#00CFFF] bg-[#00CFFF]/20' : 'border-white/30 bg-black/40'}`}>
-              <Sparkles className="h-5 w-5 text-[#00CFFF]" />
+            <span className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${effectsDrawerOpen ? 'border-white bg-white/20' : 'border-white/30 bg-black/40'}`}>
+              <Sparkles className="h-5 w-5 text-white" />
             </span>
             <span className="text-[11px] font-semibold">Filters</span>
           </button>
@@ -959,7 +959,7 @@ export const CreateStudioOverlay: React.FC<CreateStudioOverlayProps> = ({
               <button
                 type="button"
                 onClick={handleFinishSegments}
-                className="flex h-11 items-center gap-1 rounded-xl bg-[#1677FF] px-3.5 text-xs font-bold text-white"
+                className="flex h-11 items-center gap-1 rounded-xl bg-white px-3.5 text-xs font-semibold text-[#121315]"
               >
                 <Check className="h-4 w-4" />
                 <span>Next</span>

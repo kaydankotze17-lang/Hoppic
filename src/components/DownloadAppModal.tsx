@@ -125,7 +125,7 @@ export const DownloadAppModal: React.FC<DownloadAppModalProps> = ({
                   download={recommended.fileName || undefined}
                   target={recommended.downloadUrl.startsWith('https://') ? '_blank' : undefined}
                   rel={recommended.downloadUrl.startsWith('https://') ? 'noopener noreferrer' : undefined}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1677FF] px-4 text-sm font-bold text-white transition hover:brightness-110"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--hp-accent)] px-4 text-sm font-semibold text-[var(--hp-accent-text)] transition hover:opacity-90"
                 >
                   <Download className="h-4 w-4" />
                   <span>Download for {PLATFORM_LABELS[detected].name}</span>

@@ -228,26 +228,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-24 lg:px-8 lg:py-8 space-y-6">
       {/* Upgraded Editorial Header + Live Search Form + Edit Discover Switcher */}
-      <div className="relative overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-gradient-to-br from-[#071426] via-[#0e2240] to-[#123B68] p-5 sm:p-6 shadow-xl">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#00CFFF]/15 blur-3xl"
-        />
+      <div className="relative overflow-hidden rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 sm:p-6">
         <div className="relative flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#00CFFF]">
-              <Sparkles className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
+              <Sparkles className="h-3 w-3 text-[var(--hp-text)]" />
               {editModeActive ? 'Craft Showcase' : 'Explore HopPic'}
             </span>
-            <h1 className="mt-1.5 flex items-center gap-2 text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <h1 className="mt-1.5 flex items-center gap-2 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--hp-text)]">
               {editModeActive ? (
-                <Scissors className="h-6 w-6 text-[#00CFFF]" />
+                <Scissors className="h-6 w-6 text-[var(--hp-text)]" />
               ) : (
-                <TrendingUp className="h-6 w-6 text-[#00CFFF]" />
+                <TrendingUp className="h-6 w-6 text-[var(--hp-text)]" />
               )}
               <span>{editModeActive ? 'Edit Discover' : 'Discover & Trending'}</span>
             </h1>
-            <p className="mt-1 max-w-xl text-xs sm:text-sm text-white/75">
+            <p className="mt-1 max-w-xl text-xs sm:text-sm text-[var(--hp-muted)]">
               {editModeActive
                 ? 'Curated edits ranked by saves, reposts, craft quality, and creator diversity.'
                 : 'Breakout videos, trending sounds, rising creators, and live communities — updated continuously.'}
@@ -530,24 +526,24 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   />
                 )}
                 {!spot.posterUrl && (
-                  <div className="h-64 sm:h-80 w-full bg-gradient-to-br from-[#1677FF]/45 via-[#0D223E] to-[#071426]" />
+                  <div className="h-64 sm:h-80 w-full bg-gradient-to-br from-[#2C2F36] via-[#1C1E22] to-[#0C0D0F]" />
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
                 <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/25 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                   <div className="max-w-xl space-y-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-black">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#121315]">
                       <Flame className="h-3 w-3" />
                       #1 Trending Spotlight
                     </span>
-                    <h2 className="text-xl sm:text-3xl font-black tracking-tight text-white line-clamp-2">
+                    <h2 className="text-xl sm:text-3xl font-bold tracking-tight text-white line-clamp-2">
                       {spot.title}
                     </h2>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-white/80">
                       <button
                         type="button"
                         onClick={() => onOpenCreatorProfile(spot.creatorId)}
-                        className="font-bold text-[#00CFFF] hover:underline"
+                        className="font-semibold text-white hover:underline"
                       >
                         @{spot.creatorUsername}
                       </button>
@@ -563,7 +559,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenVideoInFeed(spot.id)}
-                    className="inline-flex shrink-0 min-h-[46px] items-center justify-center gap-2 rounded-xl bg-white px-6 text-sm font-extrabold text-[#071426] shadow-xl transition-transform hover:scale-[1.03]"
+                    className="inline-flex shrink-0 min-h-[44px] items-center justify-center gap-2 rounded-xl bg-white px-6 text-sm font-semibold text-[#121315] shadow-xl transition-opacity hover:opacity-90"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     <span>Watch Now</span>

@@ -72,13 +72,13 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
         const fd = new FormData();
         fd.append('caption', caption.trim());
         fd.append('audience', audience);
-        fd.append('backgroundTone', '#123B68');
+        fd.append('backgroundTone', '#1C1E22');
         fd.append('media', mediaFile);
         await apiRequest('/api/moments', { method: 'POST', body: fd });
       } else {
         await apiRequest('/api/moments', {
           method: 'POST',
-          body: JSON.stringify({ caption: caption.trim(), audience, backgroundTone: '#123B68' }),
+          body: JSON.stringify({ caption: caption.trim(), audience, backgroundTone: '#1C1E22' }),
         });
       }
       setCaption('');
@@ -133,23 +133,23 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#071426]/85 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="HopMoments viewer"
     >
-      <div className="hp-panel-surface w-full max-w-md rounded-2xl border border-[#00CFFF]/35 bg-[#071426] p-5 text-[var(--hp-text)] shadow-2xl">
+      <div className="hp-panel-surface w-full max-w-md rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-5 text-[var(--hp-text)] shadow-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--hp-border)] pb-3">
           <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-[#00CFFF]" />
-            <span className="text-sm font-bold text-[#B8E7FF]">HopMoments (24h)</span>
+            <Clock className="h-4 w-4 text-[var(--hp-text)]" />
+            <span className="text-sm font-bold text-[var(--hp-text)]">HopMoments (24h)</span>
           </div>
           <div className="flex items-center gap-2">
             {currentUserId && (
               <button
                 type="button"
                 onClick={() => setComposerOpen((v) => !v)}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#1677FF] px-3 text-xs font-semibold text-white"
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[var(--hp-accent)] px-3 text-xs font-semibold text-[var(--hp-accent-text)]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{composerOpen ? 'View Moments' : 'Post Moment'}</span>
@@ -199,7 +199,7 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="min-h-[40px] w-full rounded-lg bg-[#1677FF] text-xs font-semibold text-white"
+              className="min-h-[40px] w-full rounded-lg bg-[var(--hp-accent)] text-xs font-semibold text-[var(--hp-accent-text)]"
             >
               {submitting ? 'Publishing...' : 'Publish 24h Moment'}
             </button>
@@ -211,7 +211,7 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
                 {active.avatarUrl ? (
                   <img src={active.avatarUrl} alt={active.displayName} className="h-9 w-9 rounded-full object-cover" />
                 ) : (
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#123B68] text-xs font-bold text-[#B8E7FF]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--hp-surface-2)] text-xs font-bold text-[var(--hp-text)]">
                     {active.displayName.slice(0, 2).toUpperCase()}
                   </div>
                 )}
@@ -225,7 +225,7 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
                       {active.audience === 'friends' ? 'Friends' : 'Public'}
                     </span>
                     <span>·</span>
-                    <span className="text-[#00CFFF]">{formatRemaining(active.expiresAt)}</span>
+                    <span className="text-[var(--hp-text)]">{formatRemaining(active.expiresAt)}</span>
                   </div>
                 </div>
               </div>
@@ -241,7 +241,7 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
               )}
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[var(--hp-border)] bg-gradient-to-br from-[#123B68] to-[#071426] p-4 min-h-[200px] flex flex-col items-center justify-center text-center">
+            <div className="overflow-hidden rounded-xl border border-[var(--hp-border)] bg-gradient-to-br from-[#23262B] to-[#121315] p-4 min-h-[200px] flex flex-col items-center justify-center text-center">
               {active.mediaUrl && active.mediaType === 'image' && (
                 <img
                   src={active.mediaUrl}
@@ -258,7 +258,7 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
                 />
               )}
               {active.caption && (
-                <p className="text-sm font-medium text-[#B8E7FF]">{active.caption}</p>
+                <p className="text-sm font-medium text-[var(--hp-text)]">{active.caption}</p>
               )}
             </div>
 
@@ -275,7 +275,7 @@ export const HopMomentsModal: React.FC<HopMomentsModalProps> = ({
                       onClick={() => void handleReact(rt)}
                       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs ${
                         selected
-                          ? 'border border-[#00CFFF] bg-[#1677FF]/30 text-[#B8E7FF]'
+                          ? 'border border-[var(--hp-accent)] bg-[var(--hp-accent)] text-[var(--hp-accent-text)] font-semibold'
                           : 'border border-[var(--hp-border)] bg-[var(--hp-bg)] text-[var(--hp-muted)]'
                       }`}
                     >

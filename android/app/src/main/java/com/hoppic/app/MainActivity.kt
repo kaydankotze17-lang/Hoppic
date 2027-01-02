@@ -79,10 +79,10 @@ class MainActivity : AppCompatActivity() {
     private var blankScreenWatchdog: Runnable? = null
     private var receiversRegistered = false
 
-    private val bgDark = Color.parseColor("#1F2023")
+    private val bgDark = Color.parseColor("#121315")
     private val accentPrimary = Color.parseColor("#F5F6F7")
-    private val accentText = Color.parseColor("#18191B")
-    private val mutedGrey = Color.parseColor("#A8ADB5")
+    private val accentText = Color.parseColor("#121315")
+    private val mutedGrey = Color.parseColor("#9EA3AE")
 
     private val internalReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {

@@ -679,7 +679,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="checkbox"
                   checked={agreedToPolicies}
                   onChange={(e) => setAgreedToPolicies(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#1677FF]"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--hp-accent)]"
                 />
                 <span>
                   I agree to HopPic&apos;s{' '}
@@ -688,7 +688,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onClick={() =>
                       setPolicyPreviewDoc((curr) => (curr === 'guidelines' ? null : 'guidelines'))
                     }
-                    className="font-semibold text-[#00CFFF] underline"
+                    className="font-semibold text-[var(--hp-text)] underline decoration-white/40 underline-offset-2 hover:decoration-white"
                   >
                     Community Guidelines
                   </button>
@@ -698,7 +698,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onClick={() =>
                       setPolicyPreviewDoc((curr) => (curr === 'terms' ? null : 'terms'))
                     }
-                    className="font-semibold text-[#00CFFF] underline"
+                    className="font-semibold text-[var(--hp-text)] underline decoration-white/40 underline-offset-2 hover:decoration-white"
                   >
                     Terms of Service
                   </button>
@@ -708,7 +708,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onClick={() =>
                       setPolicyPreviewDoc((curr) => (curr === 'privacy' ? null : 'privacy'))
                     }
-                    className="font-semibold text-[#00CFFF] underline"
+                    className="font-semibold text-[var(--hp-text)] underline decoration-white/40 underline-offset-2 hover:decoration-white"
                   >
                     Privacy Policy
                   </button>{' '}
@@ -722,8 +722,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 return (
                   <div className="max-h-48 overflow-y-auto rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3 text-[11px] space-y-2">
                     <div className="flex items-center justify-between gap-2 border-b border-[var(--hp-border)] pb-1.5">
-                      <span className="inline-flex items-center gap-1 font-bold text-[#B8E7FF]">
-                        <FileText className="h-3.5 w-3.5 text-[#00CFFF]" />
+                      <span className="inline-flex items-center gap-1 font-bold text-[var(--hp-text)]">
+                        <FileText className="h-3.5 w-3.5 text-[var(--hp-muted)]" />
                         {doc.title} ({doc.lastUpdated})
                       </span>
                       <button

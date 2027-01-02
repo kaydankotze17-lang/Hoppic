@@ -2,35 +2,35 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --hp-bg: #1F2023;
-  --hp-bg-deep: #16171A;
-  --hp-surface: #2A2C30;
-  --hp-surface-2: #35383D;
-  --hp-surface-elevated: #303237;
-  --hp-border: rgba(255, 255, 255, 0.11);
-  --hp-border-strong: rgba(255, 255, 255, 0.22);
+  --hp-bg: #121315;
+  --hp-bg-deep: #0C0D0F;
+  --hp-surface: #18191C;
+  --hp-surface-2: #23262B;
+  --hp-surface-elevated: #202226;
+  --hp-border: rgba(255, 255, 255, 0.09);
+  --hp-border-strong: rgba(255, 255, 255, 0.18);
   --hp-accent: #F5F6F7;
-  --hp-accent-text: #18191B;
-  --hp-cyan: #A8ADB5;
-  --hp-violet: #9CA3AF;
+  --hp-accent-text: #121315;
+  --hp-cyan: #D4D7DD;
+  --hp-violet: #9EA3AE;
   --hp-ice: #F5F6F7;
-  --hp-brand: #E5E7EB;
+  --hp-brand: #F5F6F7;
   --hp-brand-strong: #FFFFFF;
-  --hp-brand-soft: rgba(255, 255, 255, 0.10);
+  --hp-brand-soft: rgba(255, 255, 255, 0.08);
   --hp-text: #F5F6F7;
-  --hp-muted: #A8ADB5;
+  --hp-muted: #9EA3AE;
   --hp-text-muted: var(--hp-muted);
   --hp-accent-2: var(--hp-brand-strong);
   --hp-danger-text: #F28B82;
-  --hp-danger-bg: rgba(242, 139, 130, 0.14);
-  --hp-danger-border: rgba(242, 139, 130, 0.35);
+  --hp-danger-bg: rgba(242, 139, 130, 0.12);
+  --hp-danger-border: rgba(242, 139, 130, 0.30);
   --hp-warn-text: #FDD663;
   --hp-font-body: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --hp-font-display: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --hp-panel-bg: rgba(42, 44, 48, 0.88);
+  --hp-panel-bg: rgba(24, 25, 28, 0.94);
   --hp-panel-blur: 14px;
-  --hp-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.28);
-  --hp-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --hp-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.32);
+  --hp-shadow-md: 0 14px 36px rgba(0, 0, 0, 0.48);
   --hp-custom-bg: none;
 }
 
