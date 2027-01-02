@@ -14,6 +14,7 @@ import {
 } from './server/auth';
 import { getEnvVar, runWithRuntimeEnv, type RuntimeEnv } from './server/runtimeEnv';
 import { runBoundedWorkerScrapeBatch, syncScrapeCountsFromVideos } from './server/scraperCore';
+import { ensureSeedExternalVideos } from './shared/seedExternalVideos';
 import {
   createCleanInitialDatabase,
   ensureExternalSourceAccount,
@@ -47,9 +48,29 @@ interface ExecutionCtxLike {
 }
 
 const CACHE_TTL_MS = 4000;
+const WARMUP_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 let cachedDb: StoredDatabase | null = null;
 let cachedAtMs = 0;
-let warmupScheduled = false;
+let warmupInFlight = false;
+let lastWarmupAttemptMs = 0;
+
+function ensureWorkerFeedSeed(db: StoredDatabase): number {
+  const account = ensureExternalSourceAccount(db);
+  const added = ensureSeedExternalVideos(
+    db,
+    {
+      id: account.id,
+      username: account.username,
+      displayName: account.displayName,
+      avatarUrl: account.avatarUrl || '',
+    },
+    20,
+  );
+  if (added > 0) {
+    syncScrapeCountsFromVideos(db);
+  }
+  return added;
+}
 
 function withSecurityHeaders(response: Response, extra?: Record<string, string>): Response {
   const headers = new Headers(response.headers);
@@ -87,14 +108,17 @@ function isNoStoreStaticPath(pathname: string, contentType: string): boolean {
 async function loadWorkerDatabase(env: WorkerEnv, forceFresh = false): Promise<StoredDatabase> {
   const now = Date.now();
   if (!forceFresh && cachedDb && now - cachedAtMs < CACHE_TTL_MS) {
+    ensureWorkerFeedSeed(cachedDb);
     return cachedDb;
   }
 
   if (!isSupabaseConfigured(env)) {
     if (!cachedDb) {
       const initial = createCleanInitialDatabase(0, env);
-      ensureExternalSourceAccount(initial);
+      ensureWorkerFeedSeed(initial);
       cachedDb = initial;
+    } else {
+      ensureWorkerFeedSeed(cachedDb);
     }
     cachedAtMs = now;
     return cachedDb;
@@ -108,11 +132,17 @@ async function loadWorkerDatabase(env: WorkerEnv, forceFresh = false): Promise<S
   let db: StoredDatabase;
   if (!loaded.state) {
     db = createCleanInitialDatabase(0, env);
-    ensureExternalSourceAccount(db);
+    ensureWorkerFeedSeed(db);
     await savePlatformStateToSupabase(db, env);
   } else {
     db = normalizeExistingDb(loaded.state, env);
-    ensureExternalSourceAccount(db);
+    const seededCount = ensureWorkerFeedSeed(db);
+    if (seededCount > 0) {
+      // Persist asynchronously so read requests never block on Supabase write latency
+      void savePlatformStateToSupabase(db, env).catch((err) => {
+        console.warn('[HopPic Worker] Seed persistence deferred:', err);
+      });
+    }
   }
 
   cachedDb = db;
@@ -172,12 +202,22 @@ export default {
                 db = await loadWorkerDatabase(env, true);
               }
             }
-            if (!warmupScheduled && db.videos.length === 0 && pathname === '/api/feed') {
-              warmupScheduled = true;
+            const nowMs = Date.now();
+            if (
+              pathname === '/api/feed' &&
+              !warmupInFlight &&
+              db.videos.length < 300 &&
+              nowMs - lastWarmupAttemptMs >= WARMUP_RETRY_COOLDOWN_MS
+            ) {
+              warmupInFlight = true;
+              lastWarmupAttemptMs = nowMs;
               const warmTask = runBoundedWorkerScrapeBatch(db, 40)
                 .then(() => saveWorkerDatabase(db, env))
                 .catch((err) => {
-                  console.warn('[HopPic Worker] Initial external feed warm-up skipped:', err);
+                  console.warn('[HopPic Worker] Background external feed expansion skipped:', err);
+                })
+                .finally(() => {
+                  warmupInFlight = false;
                 });
               if (ctx?.waitUntil) {
                 ctx.waitUntil(warmTask);

@@ -54,7 +54,7 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
               <div
                 key={toast.id}
                 role="status"
-                className="hp-toast-in group flex items-center gap-3 rounded-2xl border border-white/12 bg-[#0b1628]/92 px-3.5 py-3 text-white shadow-[0_18px_48px_-12px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-transform duration-200 hover:-translate-y-0.5"
+                className="hp-toast-in group flex items-center gap-3 rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3.5 py-3 text-[var(--hp-text)] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.6)] transition-transform duration-200 hover:-translate-y-0.5"
               >
                 <button
                   type="button"
@@ -66,7 +66,7 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
                       isLike
                         ? 'bg-rose-500/20 text-rose-400'
                         : isMsg
-                        ? 'bg-[#1677FF]/25 text-[#75AFFF]'
+                        ? 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
                         : 'bg-amber-500/20 text-amber-300'
                     }`}
                   >
@@ -79,10 +79,10 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-semibold tracking-tight text-white">
+                    <div className="truncate text-[13px] font-semibold tracking-tight text-[var(--hp-text)]">
                       {toast.title}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-white/70">
+                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--hp-muted)]">
                       {toast.body}
                     </p>
                   </div>
@@ -91,7 +91,7 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
                   type="button"
                   aria-label="Dismiss notification"
                   onClick={() => onDismissToast(toast.id)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/50 transition hover:bg-white/10 hover:text-white"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--hp-muted)] transition hover:bg-[var(--hp-surface-2)] hover:text-[var(--hp-text)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -109,14 +109,14 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
           aria-labelledby="staff-live-announcement-title"
           className="hp-backdrop-in fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="hp-modal-in relative my-auto w-full max-w-md overflow-hidden rounded-[28px] border border-white/12 bg-[#0b192f] p-6 text-white shadow-[0_32px_80px_-20px_rgba(0,0,0,0.8)]">
+          <div className="hp-modal-in relative my-auto w-full max-w-md overflow-hidden rounded-[28px] border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-6 text-[var(--hp-text)] shadow-[0_32px_80px_-20px_rgba(0,0,0,0.8)]">
             <div
               className={`pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full blur-3xl ${
                 activeAnnouncement.severity === 'urgent'
                   ? 'bg-rose-500/20'
                   : activeAnnouncement.severity === 'celebration'
                   ? 'bg-emerald-500/20'
-                  : 'bg-[#1677FF]/25'
+                  : 'bg-white/10'
               }`}
             />
 
@@ -124,7 +124,7 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
               type="button"
               aria-label="Close staff announcement"
               onClick={onDismissAnnouncement}
-              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-white/8 text-white/70 transition hover:bg-white/15 hover:text-white"
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--hp-surface-2)] text-[var(--hp-muted)] transition hover:text-[var(--hp-text)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -136,7 +136,7 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
                     ? 'bg-rose-500/20 text-rose-300'
                     : activeAnnouncement.severity === 'celebration'
                     ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-[#1677FF]/25 text-[#75AFFF]'
+                    : 'bg-[var(--hp-surface-2)] text-[var(--hp-text)]'
                 }`}
               >
                 {activeAnnouncement.severity === 'urgent' ? (
@@ -148,10 +148,10 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
                 )}
               </div>
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hp-muted)]">
                   HopPic Announcement
                 </div>
-                <div className="text-xs font-medium text-white/85">
+                <div className="text-xs font-medium text-[var(--hp-text)]">
                   @{activeAnnouncement.authorUsername}
                 </div>
               </div>
@@ -159,18 +159,18 @@ export const LivePopupsOverlay: React.FC<LivePopupsOverlayProps> = ({
 
             <h2
               id="staff-live-announcement-title"
-              className="relative mt-4 text-xl font-bold leading-snug tracking-tight text-white"
+              className="relative mt-4 text-xl font-bold leading-snug tracking-tight text-[var(--hp-text)]"
             >
               {activeAnnouncement.title}
             </h2>
-            <p className="relative mt-2 whitespace-pre-wrap text-sm leading-relaxed text-white/75">
+            <p className="relative mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[var(--hp-muted)]">
               {activeAnnouncement.message}
             </p>
 
             <button
               type="button"
               onClick={onDismissAnnouncement}
-              className="relative mt-6 w-full min-h-[44px] rounded-2xl bg-white text-sm font-semibold text-[#071426] shadow-lg transition hover:bg-white/90 active:scale-[0.99]"
+              className="relative mt-6 w-full min-h-[44px] rounded-2xl bg-[var(--hp-accent)] text-sm font-semibold text-[var(--hp-accent-text)] shadow-lg transition hover:opacity-90 active:scale-[0.99]"
             >
               Got it
             </button>

@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -78,8 +79,10 @@ class MainActivity : AppCompatActivity() {
     private var blankScreenWatchdog: Runnable? = null
     private var receiversRegistered = false
 
-    private val bgDark = Color.parseColor("#06101f")
-    private val accentBlue = Color.parseColor("#1677FF")
+    private val bgDark = Color.parseColor("#1F2023")
+    private val accentPrimary = Color.parseColor("#F5F6F7")
+    private val accentText = Color.parseColor("#18191B")
+    private val mutedGrey = Color.parseColor("#A8ADB5")
 
     private val internalReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -166,7 +169,9 @@ class MainActivity : AppCompatActivity() {
         WebView.setWebContentsDebuggingEnabled(true)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.setBackgroundDrawableResource(android.R.color.transparent)
+        // Use an opaque window background matching HopPic's default theme to avoid
+        // Android 12-15 WebView compositor blending glitches over hardware video layers.
+        window.setBackgroundDrawable(ColorDrawable(bgDark))
         window.decorView.setBackgroundColor(bgDark)
 
         // Direct WebView inside FrameLayout (NO SwipeRefreshLayout wrapper — fixes targetSdk 35
@@ -690,12 +695,10 @@ class MainActivity : AppCompatActivity() {
     private fun kickCompositorRepaint(view: WebView?) {
         val target = view ?: return
         target.post {
-            target.requestLayout()
-            target.invalidate()
-            target.evaluateJavascript(
-                "(function(){try{document.documentElement.style.transform='translateZ(0)';requestAnimationFrame(function(){document.documentElement.style.transform='';});}catch(e){}})();",
-                null
-            )
+            if (!isFinishing && !isDestroyed) {
+                target.requestLayout()
+                target.invalidate()
+            }
         }
     }
 
@@ -760,7 +763,7 @@ class MainActivity : AppCompatActivity() {
     private fun verifyPageRendered(view: WebView?, url: String, attempt: Int = 0) {
         val target = view ?: return
         target.evaluateJavascript(
-            "(function(){var r=document.getElementById('root');return r && r.childElementCount > 0 ? '1' : '0';})()"
+            "(function(){var r=document.getElementById('root');if(!r||r.childElementCount===0)return '0';var rect=r.getBoundingClientRect();return rect.height>20?'1':'0';})()"
         ) { result ->
             if (isFinishing || isDestroyed) return@evaluateJavascript
             if (result == "\"1\"" || result == "1") {
@@ -815,7 +818,7 @@ class MainActivity : AppCompatActivity() {
             addView(TextView(this@MainActivity).apply {
                 text = "Loading HopPic..."
                 textSize = 14f
-                setTextColor(Color.parseColor("#9CC5FF"))
+                setTextColor(mutedGrey)
                 gravity = Gravity.CENTER
                 setPadding(0, 28, 0, 0)
             })
@@ -832,7 +835,7 @@ class MainActivity : AppCompatActivity() {
         offlineSubtitle = TextView(this@MainActivity).apply {
             text = "Check your internet connection and tap Retry to reopen HopPic."
             textSize = 14f
-            setTextColor(Color.parseColor("#9CC5FF"))
+            setTextColor(mutedGrey)
             gravity = Gravity.CENTER
             setPadding(0, 24, 0, 48)
         }
@@ -849,8 +852,8 @@ class MainActivity : AppCompatActivity() {
 
             addView(Button(this@MainActivity).apply {
                 text = "Retry Connection"
-                setTextColor(Color.WHITE)
-                setBackgroundColor(accentBlue)
+                setTextColor(accentText)
+                setBackgroundColor(accentPrimary)
                 setPadding(56, 24, 56, 24)
                 setOnClickListener {
                     didAutoCacheReset = false

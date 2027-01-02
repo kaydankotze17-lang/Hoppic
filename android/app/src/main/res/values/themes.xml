@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.HopPic" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:windowBackground">#06101f</item>
-        <item name="android:statusBarColor">#06101f</item>
-        <item name="android:navigationBarColor">#06101f</item>
+        <item name="android:windowBackground">#1F2023</item>
+        <item name="android:statusBarColor">#1F2023</item>
+        <item name="android:navigationBarColor">#1F2023</item>
     </style>
 </resources>
